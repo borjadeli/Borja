@@ -109,6 +109,9 @@ class Ficha:
     falsadores: list[dict] = field(default_factory=list)
     factores_carga: dict = field(default_factory=dict)   # {factor: intensidad 0/0.5/1} (F4/r12 #2: cap por factor toda la cartera)
     conocido_hasta: str | None = None   # known_at del hecho más nuevo que vio la tesis (vigencia por evento)
+    fecha_deep: str | None = None       # YYYY-MM-DD en que se (re)escribió la ficha — la REFERENCIA de vigencia
+                                        # (triangulación 2ª IA): el poller compara eventos contra max(conocido_hasta,
+                                        # fecha_deep) → un re-deep frena el loop de EN_REVISION; da TTL a extranjeros sin XBRL
     datos_conflicted: bool = False      # r9: banderas CONFLICTED (acciones feed≠XBRL, etc.) → NO comprable sin re-verificar
     # reloj RÁPIDO (del código) — None hasta recalcular
     puente: Puente | None = None
@@ -408,7 +411,8 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         dossier_id=dossier_id, visto_hasta=visto_hasta, estado="VIGENTE", tope_duro=None,
         escenarios=escen, dilucion_total=dil, deuda_neta=deuda_neta, acciones=acciones, caja=caja,
         instrumentos=instrumentos,
-        falsadores=falsadores, conocido_hasta=conocido_hasta, datos_conflicted=datos_conflicted,
+        falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=hoy.isoformat(),
+        datos_conflicted=datos_conflicted,
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])
     if precio is not None:

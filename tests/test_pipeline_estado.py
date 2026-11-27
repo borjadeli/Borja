@@ -68,12 +68,47 @@ def test_poller_invalida_vigencia_y_junta_duros():
     assert len(res.duros) == 1 and res.duros[0].ticker == "WOLF" and res.duros[0].items == ["1.03"]
 
 
-def test_revalidaciones_encola_no_tenencias_con_cap():
+def test_fecha_deep_frena_el_loop():
+    # F1 (2ª IA): conocido_hasta viejo (julio) pero re-deepeada (fecha_deep nov) → un filing de octubre NO la re-marca.
+    from dataclasses import dataclass as _dc
+
+    from backend.agentes.poller import pollear
+
+    @_dc
+    class _F:
+        ticker: str
+        estado: str
+        conocido_hasta: str
+        fecha_deep: str
+        latido: object = None
+
+    class _FF:
+        def __init__(self, tipo, items, fecha):
+            self.tipo, self.items, self.fecha, self.accession_number = tipo, items, fecha, "a"
+
+    f = {"MP": _F("MP", "VIGENTE", "2026-07-31", "2026-11-20")}        # re-deepeada el 20-nov
+    filings = {"MP": [_FF("10-Q", "", "2026-10-15")]}                  # evento ANTERIOR al re-deep
+    res = pollear(f, filings_fn=lambda tk: filings.get(tk, []))
+    assert "MP" not in res.en_revision and f["MP"].estado == "VIGENTE"   # no re-marca (ref = fecha_deep)
+
+
+def test_revalidaciones_encola_por_estado_no_por_transicion():
+    # F1 (2ª IA): se encola por ESTADO (toda EN_REVISION, no solo las de esta llamada), más viejas primero, cap.
+    from types import SimpleNamespace as _NS
+
     from backend.agentes.poller import revalidaciones_a_encolar
-    # MP es tenencia → la cubre la regla de salida; el resto (no-tenencia) se revalida, capeado a 2.
-    out = revalidaciones_a_encolar(["MP", "AXTI", "CRDO", "WOLF"], posiciones={"MP"}, cap=2)
-    assert "MP" not in out and out == ["AXTI", "CRDO"]
-    assert revalidaciones_a_encolar([], posiciones=set()) == []
+
+    def _f(estado, fd):
+        return _NS(estado=estado, fecha_deep=fd, conocido_hasta=None)
+    fichas = {
+        "MP": _f("EN_REVISION", "2026-10-01"),    # tenencia → la cubre la salida
+        "AXTI": _f("EN_REVISION", "2026-09-01"),  # la MÁS vieja → primera
+        "CRDO": _f("EN_REVISION", "2026-11-01"),
+        "WOLF": _f("VIGENTE", "2026-01-01"),      # VIGENTE → no
+    }
+    out = revalidaciones_a_encolar(fichas, posiciones={"MP"}, cap=1)
+    assert out == ["AXTI"]                          # la más vieja, cap 1, sin la tenencia
+    assert revalidaciones_a_encolar({}, posiciones=set()) == []
 
 
 def test_revalidaciones_por_tiempo_solo_extranjeros_viejos():
@@ -82,12 +117,12 @@ def test_revalidaciones_por_tiempo_solo_extranjeros_viejos():
 
     from backend.agentes.poller import revalidaciones_por_tiempo
 
-    def _f(estado, ch):
-        return _NS(estado=estado, conocido_hasta=ch)
+    def _f(estado, fd):
+        return _NS(estado=estado, fecha_deep=fd, conocido_hasta=None)
 
     fichas = {
         "BESI.AS": _f("VIGENTE", "2026-09-01"),   # extranjero viejo (>30d) → TTL (pero es tenencia abajo)
-        "7826.T": _f("VIGENTE", None),            # extranjero sin fecha → se trata como viejo → TTL
+        "7826.T": _f("VIGENTE", "2026-08-01"),    # el MÁS viejo → primero
         "KSPI": _f("VIGENTE", "2026-11-20"),      # extranjero FRESCO (<30d) → NO
         "MP": _f("VIGENTE", "2026-01-01"),        # US (lo cubre el poller por evento) → NO
         "DLO": _f("EN_REVISION", "2026-01-01"),   # no VIGENTE → NO

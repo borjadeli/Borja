@@ -152,9 +152,10 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                 from backend.agentes.poller import revalidaciones_a_encolar, revalidaciones_por_tiempo
                 from backend.agentes.research_queue import ResearchQueue
                 q = ResearchQueue()
-                for tk in revalidaciones_a_encolar(rp.en_revision, posiciones=_posiciones()):
+                # por ESTADO (todas las EN_REVISION, no solo las de esta llamada) → cacha las que quedaron trabadas.
+                for tk in revalidaciones_a_encolar(fichas, posiciones=_posiciones()):
                     q.encolar(tk, origen="REVALIDACION", prioridad="P2",
-                              motivo="ficha pasó a EN_REVISION por filing material (revalidar fundamentals)")
+                              motivo="ficha EN_REVISION por filing material (revalidar fundamentals)")
                 # EXTRANJEROS: el poller por evento no los ve (sin filings SEC) → revalidación por TIEMPO (TTL).
                 for tk in revalidaciones_por_tiempo(fichas, posiciones=_posiciones(), hoy=date.today()):
                     q.encolar(tk, origen="TTL", prioridad="P2",

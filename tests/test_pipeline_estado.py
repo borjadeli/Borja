@@ -68,6 +68,29 @@ def test_poller_invalida_vigencia_y_junta_duros():
     assert len(res.duros) == 1 and res.duros[0].ticker == "WOLF" and res.duros[0].items == ["1.03"]
 
 
+def test_dilucion_424b_marca_en_revision():
+    # F4 (2ª IA): un 424B (oferta/dilución) entre dos 10-Q debe marcar EN_REVISION (acciones viejas → candado cerrado).
+    from dataclasses import dataclass as _dc
+
+    from backend.agentes.poller import pollear
+
+    @_dc
+    class _F:
+        ticker: str
+        estado: str
+        conocido_hasta: str
+        fecha_deep: str = ""
+        latido: object = None
+
+    class _FF:
+        def __init__(self, tipo, items, fecha):
+            self.tipo, self.items, self.fecha, self.accession_number = tipo, items, fecha, "a"
+
+    f = {"OKLO": _F("OKLO", "VIGENTE", "2026-07-31")}
+    res = pollear(f, filings_fn=lambda tk: [_FF("424B5", "", "2026-10-15")] if tk == "OKLO" else [])
+    assert "OKLO" in res.en_revision and f["OKLO"].estado == "EN_REVISION"
+
+
 def test_fecha_deep_frena_el_loop():
     # F1 (2ª IA): conocido_hasta viejo (julio) pero re-deepeada (fecha_deep nov) → un filing de octubre NO la re-marca.
     from dataclasses import dataclass as _dc

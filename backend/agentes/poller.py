@@ -43,7 +43,9 @@ def pollear(fichas: dict, *, filings_fn, hoy: date | None = None) -> ResultadoPo
         # REFERENCIA = max(conocido_hasta, fecha_deep): un re-deep (fecha_deep=hoy) frena el loop de un 8-K viejo
         # entre dos 10-Q (triangulación 2ª IA, F1). También da referencia a extranjeros sin XBRL (conocido_hasta=None).
         ref = max(getattr(f, "conocido_hasta", None) or "", getattr(f, "fecha_deep", None) or "")
-        recientes = [e for e in eventos if e.tier == "REVISION"
+        # F4 (2ª IA): DILUCION cuenta igual que REVISION — un 424B/ATM/S-3 entre dos 10-Q deja el share count viejo y
+        # la zona COMPRA artificialmente barata → EN_REVISION cierra el candado hasta re-deepear con acciones frescas.
+        recientes = [e for e in eventos if e.tier in ("REVISION", "DILUCION")
                      and (_fecha_de(e) is None or not ref or (e.fecha or "") > ref)]
         if recientes and getattr(f, "estado", None) == "VIGENTE":
             f.estado = "EN_REVISION"

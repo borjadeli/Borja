@@ -40,7 +40,7 @@ def correr(dias: int = 7) -> None:
         print("sin fichas que vigilar")
         PipelineEstado().marcar("poller")   # igual marca: el pipeline corrió
         return
-    filings_fn = lambda tk: get_recent_filings(tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3"), dias=dias)  # noqa: E731
+    filings_fn = lambda tk: get_recent_filings(tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4"), dias=dias)  # noqa: E731
     res = pollear(fichas, filings_fn=filings_fn, hoy=date.today())
     for tk in res.en_revision:              # persistir las que pasaron a EN_REVISION
         store.set(fichas[tk]) if tk in fichas else None

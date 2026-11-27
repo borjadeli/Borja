@@ -140,7 +140,7 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
             from backend.services.edgar import get_recent_filings
             store = StoreFichas(); fichas = store.todos()
             rp = pollear(fichas, filings_fn=lambda tk: get_recent_filings(
-                tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3"), dias=7), hoy=date.today())
+                tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4"), dias=7), hoy=date.today())
             for tk in rp.en_revision:
                 store.set(fichas[tk])
             store.guardar()

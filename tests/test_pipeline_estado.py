@@ -165,6 +165,23 @@ def test_revalidaciones_encola_por_estado_no_por_transicion():
     assert revalidaciones_a_encolar({}, posiciones=set()) == []
 
 
+def test_obligacion_de_reval_persiste_sobre_el_cupo():
+    # P0-reval (triangulación): el cupo limita cuántas se atienden por ciclo, NO cuáles desaparecen. Una ficha que
+    # sigue EN_REVISION sigue siendo candidata el ciclo siguiente (obligación persistente, no "detectada y olvidada").
+    from types import SimpleNamespace as _NS
+
+    from backend.agentes.poller import revalidaciones_a_encolar
+
+    def _f(fd):
+        return _NS(estado="EN_REVISION", fecha_deep=fd, conocido_hasta=None)
+    fichas = {"A": _f("2026-09-01"), "B": _f("2026-09-05"), "C": _f("2026-09-10"), "D": _f("2026-09-15")}
+    ciclo1 = revalidaciones_a_encolar(fichas, posiciones=set(), cap=2)
+    assert ciclo1 == ["A", "B"]                      # las 2 más viejas este ciclo
+    # A y B se resolvieron (VIGENTE); C y D SIGUEN en revisión → el ciclo siguiente las toma (no desaparecieron).
+    fichas["A"].estado = fichas["B"].estado = "VIGENTE"
+    assert revalidaciones_a_encolar(fichas, posiciones=set(), cap=2) == ["C", "D"]
+
+
 def test_revalidaciones_por_tiempo_solo_extranjeros_viejos():
     from datetime import date as _d
     from types import SimpleNamespace as _NS

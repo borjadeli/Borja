@@ -26,6 +26,20 @@ def test_pass_preserva_conocido_hasta(tmp_path):
     assert f is not None and f.conocido_hasta == "2026-11-20"
 
 
+def test_p0_sin_acciones_la_ficha_no_es_comprable(tmp_path):
+    # P0-candado-1 (triangulación): sin acciones válidas la ficha EXISTE pero datos_conflicted → NO comprable
+    # (antes `acciones or 1.0` fabricaba 1.0 y la ficha parecía limpia).
+    from backend.agentes.ficha_store import admisible_duro_por_ticker, comprable_por_ticker
+    from tests.test_packet_pm import _Dossier, _Inv, _E, _Fals, _ESC
+    store = StoreFichas(tmp_path / "f.json")
+    dossier = _Dossier(_Inv("satelite"), [_E(**e) for e in _ESC], _Fals("x", "2027-06-30"))
+    f = escribir_ficha_desde_dossier("MP", dossier, "pass", store=store,
+                                     datos={"deuda_neta": 0.0, "precio": 18.0})   # SIN acciones
+    assert f is not None and f.datos_conflicted is True                           # existe, marcada conflicted
+    assert comprable_por_ticker({"MP": f})["MP"] is False                         # NO comprable
+    assert admisible_duro_por_ticker({"MP": f})["MP"] is False                    # ni admisible dura
+
+
 def test_fail_marca_rota_la_ficha_previa(tmp_path):
     store = StoreFichas(tmp_path / "f.json")
     held = _ficha("MP", 18.0)                       # ficha previa VIGENTE

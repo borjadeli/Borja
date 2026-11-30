@@ -29,6 +29,7 @@ class ResumenPosicion:
     falsador: str | None = None
     falsador_estado: str | None = None
     tesis: str | None = None
+    fecha_deep: str | None = None       # cuándo se investigó la tesis (edad de la ficha — la IA: el PM debe verla)
 
 
 @dataclass
@@ -63,7 +64,7 @@ def _resumen_de_ficha(f, *, peso: float) -> ResumenPosicion:
         exige_el_precio=(p.exige_el_precio if p else None), precio=(p.precio if p else None),
         gatillo_compra=(g.compra if g else None), gatillo_recorte=(g.recorte if g else None),
         falsador=fals.get("afirmacion"), falsador_estado=fals.get("estado"),
-        tesis=(f.tesis_resumen or "")[:240])
+        tesis=(f.tesis_resumen or "")[:240], fecha_deep=getattr(f, "fecha_deep", None))
 
 
 def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: float, equity: float,
@@ -137,7 +138,12 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
         if fs.score is None or fs.ticker.upper() in con_ficha or fs.ticker.upper() in pos_u:
             continue
         pack.oportunidades_top.append({"ticker": fs.ticker.upper(), "score": fs.score, "cluster": fs.cluster,
-                                       "v": fs.v, "m": fs.m, "c": fs.c, "a": fs.a})
+                                       "v": fs.v, "m": fs.m, "c": fs.c, "a": fs.a,
+                                       "brecha_raw": getattr(fs, "brecha_raw", None),
+                                       "runway_meses": getattr(fs, "runway_meses", None),
+                                       "market_cap": getattr(fs, "market_cap", None),
+                                       "ev_ventas": getattr(fs, "ev_ventas", None),
+                                       "crecimiento_yoy": getattr(fs, "crecimiento_yoy", None)})
         if len(pack.oportunidades_top) >= 15:     # 10→15 (operador 2026-11-24): más candidatos para ampliar
             break
     return pack
@@ -147,29 +153,46 @@ def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
          f"Equity ${pack.equity:,.0f} · caja {pack.caja_pct:.0%} · ETFs estacionamiento {pack.etf_pct:.0%}", ""]
-    L.append("TENENCIAS (1 línea c/u — tesis / zona / retorno esperado / pérdida bear / falsador):")
+    L.append("TENENCIAS (1 línea c/u — tesis / zona / retorno esperado / pérdida bear / falsador / edad de la tesis):")
     for r in pack.posiciones:
         L.append(f"- {r.ticker} {r.peso:.1%} [{r.estado_tesis}/{r.zona}] ret_esp "
                  f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · bear "
                  f"{r.perdida_bear if r.perdida_bear is not None else '—'} · {r.exige_el_precio or ''}"
-                 + (f" · falsador: {r.falsador}" if r.falsador else ""))
+                 + (f" · falsador: {r.falsador}" if r.falsador else "")
+                 + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else ""))
     if pack.banca_en_zona:
-        L.append("\nBANCA EN ZONA DE COMPRA (candidatas a entrada, tesis vigente):")
+        L.append("\nBANCA EN ZONA DE COMPRA (candidatas a entrada, tesis vigente — con tesis, pérdida bear y falsador):")
         for r in pack.banca_en_zona:
-            L.append(f"- {r.ticker} precio {r.precio} ≤ compra {r.gatillo_compra} · ret_esp {r.retorno_esperado}")
+            L.append(f"- {r.ticker} precio {r.precio} ≤ compra {r.gatillo_compra} · ret_esp "
+                     f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
+                     f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
+                     + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else ""))
+            if r.tesis:
+                L.append(f"    tesis: {r.tesis}")
+            if r.falsador:
+                L.append(f"    falsador: {r.falsador}")
     if pack.radar:
         L.append("\nRADAR (fichas VIGENTE fuera de zona de compra — cuánto falta para entrar, ordenado por cercanía):")
         for r in pack.radar:
             dist = f"+{(r.precio / r.gatillo_compra - 1) * 100:.0f}%" if (r.precio and r.gatillo_compra) else "—"
             L.append(f"- {r.ticker} [{r.zona}] precio {r.precio} vs compra {r.gatillo_compra} ({dist} del gatillo) · "
                      f"ret_esp {r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
-                     f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}")
+                     f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
+                     + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else ""))
     if pack.oportunidades_top:
         L.append("\nOPORTUNIDADES NUEVAS (sin ficha, abajo del corte de auto-deep) — si alguna te interesa, "
                  "SOLICITAR_DEEP (no se puede comprar sin ficha):")
         for o in pack.oportunidades_top:
+            def _f(x, suf="", pct=False):
+                if x is None:
+                    return "N/D"
+                return f"{x*100:.0f}%" if pct else (f"{x}{suf}")
+            mc = f"${o['market_cap']/1e9:.1f}B" if o.get("market_cap") else "N/D"
             L.append(f"- {o['ticker']} score {o['score']} [{o.get('cluster')}] · "
                      f"V {o.get('v')} · M {o.get('m')} · C {o.get('c')} · A {o.get('a')}")
+            L.append(f"    datos: mkt_cap {mc} · EV/ventas {_f(o.get('ev_ventas'),'x')} · "
+                     f"crec_yoy {_f(o.get('crecimiento_yoy'), pct=True)} · brecha {_f(o.get('brecha_raw'), pct=True)} · "
+                     f"runway {_f(o.get('runway_meses'),'m')}")
     if pack.alertas:
         L.append("\nALERTAS:")
         for a in pack.alertas:

@@ -130,10 +130,13 @@ def candidato_desde_metricas(ticker: str, *, cluster: str | None, metricas: dict
     momentum = None if g_ent is None else round(g_ent + (0.1 if (cov and cov >= 1.0) else 0.0), 4)
     if momentum is None and brecha is not None:     # pre-revenue con contrato: momentum = la cobertura de backlog
         momentum = round(min(1.0, (cov or 0.0) / 3.0), 4) if cov else 0.3
+    ev_ventas = (ev / rev) if (ev and rev and rev > 0) else None
     return CandidatoOportunidad(
         ticker=ticker.upper(), cluster=cluster, brecha_raw=brecha, momentum_raw=momentum,
         cuello_estado=cuello_estado, cuello_rol=cuello_rol, prioridad_macro=prioridad_macro,
-        runway_meses=runway_meses, dilucion_overhang=dilucion_overhang)
+        runway_meses=runway_meses, dilucion_overhang=dilucion_overhang,
+        market_cap=metricas.get("market_cap"), ev_ventas=(round(ev_ventas, 2) if ev_ventas else None),
+        crecimiento_yoy=g_ent)
 
 
 # --------------------------------------------------------------------------- ranking de ficha-less
@@ -152,6 +155,10 @@ class CandidatoOportunidad:
     dilucion_overhang: bool = False
     deuda_neta_sobre_equity: float | None = None
     bonus: float = 0.0
+    # datos crudos para mostrarle al PM (no entran al score; solo informan)
+    market_cap: float | None = None
+    ev_ventas: float | None = None
+    crecimiento_yoy: float | None = None
 
 
 @dataclass
@@ -163,6 +170,12 @@ class FilaScore:
     m: float | None
     c: float
     a: float
+    # datos económicos CRUDOS (triangulación: el PM debe poder JUZGAR el score, no solo ver su resultado).
+    brecha_raw: float | None = None     # g_entregado − g_exigido (la brecha real, no el percentil)
+    runway_meses: float | None = None
+    market_cap: float | None = None
+    ev_ventas: float | None = None      # EV / ventas (múltiplo crudo)
+    crecimiento_yoy: float | None = None
 
 
 def rankear_oportunidades(candidatos: list[CandidatoOportunidad], *, min_peers: int = 4) -> list[FilaScore]:
@@ -195,7 +208,9 @@ def rankear_oportunidades(candidatos: list[CandidatoOportunidad], *, min_peers: 
                                     deuda_neta_sobre_equity=c.deuda_neta_sobre_equity)
         s = score_ficha_less(v=v_pct.get(c.ticker), m=m_pct.get(c.ticker), c=cs, a=a, bonus=c.bonus)
         filas.append(FilaScore(ticker=c.ticker, cluster=c.cluster, score=s,
-                               v=v_pct.get(c.ticker), m=m_pct.get(c.ticker), c=cs, a=a))
+                               v=v_pct.get(c.ticker), m=m_pct.get(c.ticker), c=cs, a=a,
+                               brecha_raw=c.brecha_raw, runway_meses=c.runway_meses,
+                               market_cap=c.market_cap, ev_ventas=c.ev_ventas, crecimiento_yoy=c.crecimiento_yoy))
     filas.sort(key=lambda f: (f.score is None, -(f.score or 0.0)))
     return filas
 

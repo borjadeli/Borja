@@ -61,6 +61,17 @@ def test_packet_arma_posiciones_banca_y_alertas():
     assert [o["ticker"] for o in pack.oportunidades_top] == ["NUEVA"]   # ficha-less top score
 
 
+def test_shortlist_muestra_datos_economicos_crudos():
+    # P1 visibilidad (triangulación): el PM debe ver los datos que producen el score, no solo el score.
+    fs = FilaScore("NUEVA", "nuclear", 0.8, 0.9, 0.7, 0.6, 1.0,
+                   brecha_raw=0.12, runway_meses=18, market_cap=5e9, ev_ventas=3.4, crecimiento_yoy=0.40)
+    pack = construir_packet(fichas={}, posiciones={}, caja_pct=1.0, equity=100000.0, scores=[fs])
+    o = pack.oportunidades_top[0]
+    assert o["ev_ventas"] == 3.4 and o["brecha_raw"] == 0.12 and o["market_cap"] == 5e9
+    txt = render_packet(pack)
+    assert "EV/ventas 3.4x" in txt and "brecha 12%" in txt and "mkt_cap $5.0B" in txt
+
+
 def test_radar_muestra_vigentes_fuera_de_zona_compra():
     # auditoría: una ficha VIGENTE que NO es tenencia y NO está en COMPRA aparece en el RADAR (antes desaparecía).
     radar_f = _ficha("CRDO", 50.0)                   # caro → zona MANTENER/RECORTE (no COMPRA)

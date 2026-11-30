@@ -227,9 +227,32 @@ class Seleccion:
     espera: list[tuple[str, str]] = field(default_factory=list)
 
 
+def _rotar_exploracion(candidatos: list[str], cupo: int, *, cursor_path=None) -> list[str]:
+    """Elige `cupo` nombres de `candidatos` ROTANDO por un cursor persistido → cada corrida toca nombres distintos
+    (así la cola power-law sin score no queda siempre afuera). Sin cursor (tests) → los primeros `cupo`."""
+    if cupo <= 0 or not candidatos:
+        return []
+    import json
+    from pathlib import Path
+    p = Path(cursor_path) if cursor_path else (Path(__file__).resolve().parent.parent.parent / "data" / "exploracion_cursor.json")
+    try:
+        ult = set(json.loads(p.read_text()).get("ultimos", []))
+    except Exception:  # noqa: BLE001
+        ult = set()
+    frescos = [t for t in candidatos if t not in ult] or candidatos   # si ya se vieron todos, reinicia la vuelta
+    elegidos = frescos[:cupo]
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({"ultimos": sorted(ult | set(elegidos))[-200:]}, ensure_ascii=False), encoding="utf-8")
+    except Exception:  # noqa: BLE001 — el cursor no es crítico
+        pass
+    return elegidos
+
+
 def asignar_carriles(*, posiciones: set[str], fichas_zona: dict[str, str], fichas_estado: dict[str, str],
-                     scores: list[FilaScore], cupo_oportunidad: int = 4,
-                     blackout: set[str] | None = None, contratos_nuevos: set[str] | None = None) -> Seleccion:
+                     scores: list[FilaScore], cupo_oportunidad: int = 4, cupo_exploracion: int = 1,
+                     blackout: set[str] | None = None, contratos_nuevos: set[str] | None = None,
+                     cursor_exploracion=None) -> Seleccion:
     """Reparte el deep en carriles (doc 80 §D). `fichas_zona`: ticker→zona (COMPRA/MANTENER/RECORTE/SALIDA) de las
     fichas vigentes. `blackout`: nombres YA analizados a ≤14d de earnings (no se re-analizan). `contratos_nuevos`:
     nombres con un contrato de ingresos firme/condicional FRESCO (#3c) → deep GARANTIZADO (un contrato firme es un
@@ -265,4 +288,10 @@ def asignar_carriles(*, posiciones: set[str], fichas_zona: dict[str, str], ficha
     cola = vencidas_en_zona + ranked_ficha_less
     sel.oportunidad = cola[:max(0, cupo_oportunidad)]
     sel.espera = [(tk, "sobre el cupo de oportunidad") for tk in cola[max(0, cupo_oportunidad):]]
+
+    # EXPLORACIÓN (triangulación: los nombres SIN score — pre-revenue sin RPO, extranjeras, sin comparables = la cola
+    # power-law — nunca llegaban al PM. Un cupo chico, rotando, les da acceso. Es también grupo de control del score).
+    ya = posiciones | con_ficha | blackout | set(sel.oportunidad) | set(sel.contrato_nuevo)
+    sin_score = [f.ticker.upper() for f in scores if f.score is None and f.ticker.upper() not in ya]
+    sel.exploracion = _rotar_exploracion(sin_score, max(0, cupo_exploracion), cursor_path=cursor_exploracion)
     return sel

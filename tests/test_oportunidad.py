@@ -110,6 +110,24 @@ def test_asignar_carriles():
     assert ("NUEVA3", "sobre el cupo de oportunidad") in sel.espera
 
 
+def test_carril_exploracion_mete_los_sin_score(tmp_path):
+    # triangulación: los nombres SIN score (pre-revenue/extranjeras/sin comparables = cola power-law) llegan al PM
+    # vía el carril de EXPLORACIÓN (antes exploracion existía pero nunca se llenaba).
+    cur = tmp_path / "cursor.json"
+    sel = asignar_carriles(
+        posiciones=set(), fichas_zona={}, fichas_estado={},
+        scores=[_fila("CONSCORE", 0.9), _fila("SIN1", None), _fila("SIN2", None)],
+        cupo_oportunidad=4, cupo_exploracion=1, cursor_exploracion=cur)
+    assert sel.oportunidad == ["CONSCORE"]            # el con score va a oportunidad
+    assert len(sel.exploracion) == 1 and sel.exploracion[0] in ("SIN1", "SIN2")   # un sin-score a exploración
+    # rota: la próxima corrida toma el OTRO (el cursor recuerda el ya visto)
+    sel2 = asignar_carriles(
+        posiciones=set(), fichas_zona={}, fichas_estado={},
+        scores=[_fila("SIN1", None), _fila("SIN2", None)],
+        cupo_oportunidad=4, cupo_exploracion=1, cursor_exploracion=cur)
+    assert sel2.exploracion[0] != sel.exploracion[0]
+
+
 def test_blackout_excluye():
     sel = asignar_carriles(
         posiciones=set(), fichas_zona={"OKLO": "COMPRA"}, fichas_estado={"OKLO": "VIGENTE"},

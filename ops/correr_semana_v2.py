@@ -169,6 +169,7 @@ def _seleccion_oportunidad(*, met: dict, cuellos: dict, posiciones: set, ips, co
     scores = rankear_oportunidades(cand)
     sel = asignar_carriles(posiciones=posiciones, fichas_zona=fichas_zona, fichas_estado=fichas_estado,
                            scores=scores, cupo_oportunidad=int(ips.cfg.get("cupo_oportunidad", 4)),
+                           cupo_exploracion=int(ips.cfg.get("cupo_exploracion", 1)),   # carril de la cola power-law
                            contratos_nuevos=set(contratos))     # r9a #3c: carril contrato_nuevo
     return sel, scores, len(fichas)
 
@@ -397,7 +398,9 @@ def main() -> int:
             # con carriles explícitos → NO se vuelve a capear en el embudo (si no, el 2º corte tiraba nombres que ya
             # salieron de la shortlist → desaparecían de las dos vías). A DEEP van solo oportunidad + contrato (la BANCA
             # ya tiene ficha vigente → es comprable y visible vía banca_en_zona SIN re-deepear).
-            forzar_deep = {t.upper() for t in (sel_op.oportunidad + sel_op.contrato_nuevo)}
+            forzar_deep = {t.upper() for t in (sel_op.oportunidad + sel_op.contrato_nuevo + sel_op.exploracion)}
+            if sel_op.exploracion:
+                print(f"EXPLORACIÓN → deep (cola power-law sin score): {sel_op.exploracion}")
             # De la shortlist ficha-less se sacan los que el PM ya ve por otra vía (deep en curso o banca en zona).
             fuera_shortlist = forzar_deep | {t.upper() for t in sel_op.banca}
             scores_op = [fs for fs in _sc if fs.ticker.upper() not in fuera_shortlist]

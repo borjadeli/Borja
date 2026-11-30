@@ -182,6 +182,21 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                 for tk in revalidaciones_por_tiempo(fichas, posiciones=_posiciones(), hoy=date.today()):
                     q.encolar(tk, origen="TTL", prioridad="P2",
                               motivo="extranjero sin filings SEC — revalidación por tiempo (TTL)")
+                # Fase 2: EVALUAR los leads del ledger (web liviano) → los materiales encolan revalidación / dejan
+                # alerta al PM. Acotado por el tope global del mes (base._gate_presupuesto) + un cupo por corrida.
+                try:
+                    from backend.agentes.evaluador_eventos import drenar_eventos
+                    from backend.agentes.evento_ledger import EventoLedger
+                    tesis = {tk.upper(): (getattr(f, "tesis_resumen", "") or "") for tk, f in fichas.items()}
+                    res_ev = drenar_eventos(EventoLedger(), tesis_fn=lambda tk: tesis.get(tk.upper(), ""), cap=5)
+                    for tk in res_ev["revalidar"]:
+                        q.encolar(tk, origen="REVALIDACION", prioridad="P2",
+                                  motivo="evento material (evaluado con web) → revalidar la tesis")
+                    if res_ev["evaluados"]:
+                        print(f"  eventos evaluados: {res_ev['evaluados']} · revalidar={sorted(res_ev['revalidar'])} "
+                              f"· alertas={len(res_ev['alertas'])} · ${res_ev['costo']:.2f}")
+                except Exception as e:  # noqa: BLE001 — la evaluación de eventos no debe tumbar el ciclo
+                    print(f"  aviso: no pude evaluar eventos del ledger: {e}")
             except Exception as e:  # noqa: BLE001 — encolar no debe tumbar el ciclo
                 print(f"  aviso: no pude encolar revalidaciones: {e}")
             salidas = evaluar_reglas_salida(

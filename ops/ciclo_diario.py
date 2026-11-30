@@ -185,7 +185,25 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
             q = ResearchQueue()
             if not q.pendientes():
                 return []
-            r = drenar(q, deep_fn=_deep_real, presupuesto_disponible=drenar_presupuesto, costo_estimado=2.0)
+            # F3 (2ª IA): el drenaje NO puede gastar $6/día ciego (~$126/mes vs tope $100) — mata el sobre del comité
+            # semanal, que entra en modo corte y saltea el deep por evento de las TENENCIAS. Capea contra lo que queda
+            # del MES (misma fuente que el semanal, llm_calls) reservando un colchón para el comité agendado.
+            disponible = drenar_presupuesto
+            try:
+                from backend.agentes.ips import IPS
+                from backend.agentes.presupuesto import disponible_para_cola, gastado_mes_usd
+                cfg = IPS.cargar().cfg
+                disponible = disponible_para_cola(
+                    gastado_mes=gastado_mes_usd(date.today()),
+                    tope_mes=float(cfg.get("presupuesto_usd_mes", 100.0)),
+                    reserva_comite=float(cfg.get("reserva_comite_semanal_usd", 25.0)),
+                    tope_diario=drenar_presupuesto)
+            except Exception as e:  # noqa: BLE001 — si no se puede leer el mes, cae al tope diario (fail-safe)
+                print(f"  aviso: no pude leer el gasto del mes (uso tope diario): {e}")
+            if disponible < 2.0:
+                print(f"  drenaje saltado: presupuesto del mes agotado (disponible ${disponible:.2f} para la cola)")
+                return []
+            r = drenar(q, deep_fn=_deep_real, presupuesto_disponible=disponible, costo_estimado=2.0)
             return r.corridos
 
         res = correr_ciclo(poller_fn=_poller, latido_fn=_latido, drenar_fn=_drenar, pm_fn=None)

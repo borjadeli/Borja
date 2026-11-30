@@ -108,6 +108,8 @@ turnover_max_semana: 0.25      # rotación máxima semanal (suma de |Δpeso|) �
 #  sizea LIBRE bajo el IPS, sin cap especial de zona. El cap de 3% se sacó: era determinismo de más y contradecía
 #  §H + la directiva del operador — forzaba recortes que el PM no quería.)
 presupuesto_usd_mes: 100.0    # subido de 40 → 100 (2026-11-16): fase de construcción, el operador autoriza gastar más
+reserva_comite_semanal_usd: 25.0   # F3 (2ª IA): colchón del mes que el drenaje diario NO toca, para que el comité
+                                   #   semanal (deep por evento de TENENCIAS) no quede sin sobre y caiga en modo corte
 presupuesto_bootstrap_usd: 25.0     # tope PROPIO de la primera pasada del universo (separado del mensual)
 
 # --- Nota macro del OPERADOR (reemplaza al agente Macro, 2026-11-25) ---

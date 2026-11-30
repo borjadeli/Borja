@@ -70,3 +70,15 @@ def test_4c_fail_closed_si_no_se_lee_el_gasto(monkeypatch):
     monkeypatch.setattr(presupuesto, "gastado_mes_usd", lambda *a, **k: None)   # lectura falla
     ld = presupuesto.ledger_mensual(40.0, date(2026, 10, 1))
     assert ld.sobre_semanal == 0.0 and ld.modo() == "solo_reuso"    # no se gasta, solo reutilización
+
+
+def test_disponible_para_cola_capea_contra_el_mes():
+    from backend.agentes.presupuesto import disponible_para_cola
+    # tope mes 100, reserva comité 25, gastado 60 → quedan 15 para la cola; el tope diario 6 manda (min).
+    assert disponible_para_cola(gastado_mes=60.0, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 6.0
+    # gastado 90 → quedan −15 → 0 (no arriesga el colchón del comité).
+    assert disponible_para_cola(gastado_mes=90.0, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 0.0
+    # gastado 72 → quedan 3 < tope diario 6 → 3 (el mes manda).
+    assert disponible_para_cola(gastado_mes=72.0, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 3.0
+    # sin lectura del mes → cae al tope diario (fail-safe).
+    assert disponible_para_cola(gastado_mes=None, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 6.0

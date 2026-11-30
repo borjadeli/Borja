@@ -102,6 +102,17 @@ def gastado_mes_usd(hoy: date | None = None, *, session=None) -> float | None:
         return None
 
 
+def disponible_para_cola(*, gastado_mes: float | None, tope_mes: float, reserva_comite: float,
+                         tope_diario: float) -> float:
+    """F3 (2ª IA): cuánto puede gastar el drenaje diario de la cola SIN romper el tope mensual ni el colchón del comité
+    semanal. = min(tope_diario, max(0, tope_mes − gastado − reserva_comite)). Si no se pudo leer el gasto (None) →
+    fail-closed hacia el tope diario (no se arriesga el mes: devuelve el tope diario, el caller decide). Pura, $0."""
+    if gastado_mes is None:
+        return tope_diario
+    restante = max(0.0, tope_mes - gastado_mes - reserva_comite)
+    return min(tope_diario, restante)
+
+
 def _semanas_restantes_mes(hoy: date) -> int:
     """Semanas (calendario, ≥1) que quedan en el mes de `hoy`, contando la actual."""
     import calendar

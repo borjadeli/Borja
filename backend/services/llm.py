@@ -181,6 +181,8 @@ def call_llm_json(
     if not model.startswith("claude-opus-4"):   # Opus 4.x deprecó `temperature`
         create_kwargs["temperature"] = temperature
 
+    from backend.agentes.presupuesto import verificar_tope_o_abortar  # backstop global (review IA1 #4.5)
+    verificar_tope_o_abortar("llm.legacy")
     response = client.messages.create(**create_kwargs)
 
     text = "".join(block.text for block in response.content if hasattr(block, "text"))
@@ -370,6 +372,8 @@ def call_llm_json_with_web_search(
     if not model.startswith("claude-opus-4"):   # Opus 4.x deprecó `temperature`
         create_kwargs["temperature"] = temperature
 
+    from backend.agentes.presupuesto import verificar_tope_o_abortar  # backstop global (review IA1 #4.5)
+    verificar_tope_o_abortar("llm.legacy")
     response = client.messages.create(**create_kwargs)
 
     # Contar búsquedas realizadas y recolectar texto final

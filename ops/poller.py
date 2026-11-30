@@ -40,12 +40,22 @@ def correr(dias: int = 7) -> None:
         print("sin fichas que vigilar")
         PipelineEstado().marcar("poller")   # igual marca: el pipeline corrió
         return
-    filings_fn = lambda tk: get_recent_filings(tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4"), dias=dias)  # noqa: E731
+    # F5 (review IA1 #5.2): el poller HORARIO también debe medir COBERTURA — si no, marca 'fresco' con EDGAR caído y
+    # neutraliza el gate (el candado quedaría abierto sobre datos viejos). Mismo wrapper que el ciclo diario.
+    from backend.services.edgar import get_cik
+
+    def filings_fn(tk):
+        if not get_cik(tk):
+            raise RuntimeError(f"no se pudo resolver CIK de {tk} (EDGAR caído / nombre no-SEC)")
+        return get_recent_filings(tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4"), dias=dias)
     res = pollear(fichas, filings_fn=filings_fn, hoy=date.today())
     for tk in res.en_revision:              # persistir las que pasaron a EN_REVISION
         store.set(fichas[tk]) if tk in fichas else None
     store.guardar()
-    PipelineEstado().marcar("poller")       # dead-man's-switch: el poller está vivo
+    if res.cobertura_ok():
+        PipelineEstado().marcar("poller")   # dead-man's-switch: solo 'fresco' si VIO ≥95% de los tickers
+    else:
+        print(f"poller: cobertura {res.consultados - res.errores}/{res.consultados} < 95% — NO marco fresco")
 
     # F2: reglas de salida — DURO en una POSICIÓN (tier A) + falsador DURO CONFIRMED (tier B) + CEO/deslistado (C).
     posiciones = _posiciones()

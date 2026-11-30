@@ -14,13 +14,12 @@ import logging
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from backend.agentes.base import PRECIOS
-
 _plog = logging.getLogger("agentes.presupuesto")
 
 
 def peor_caso_usd(model: str, *, max_tokens: int, max_uses: int, input_estimado: int) -> float:
     """Costo de peor caso de una llamada (para reservar antes de ejecutar)."""
+    from backend.agentes.base import PRECIOS   # lazy: evita el ciclo base↔presupuesto (el gate vive acá)
     p = PRECIOS.get(model) or PRECIOS["claude-opus-5-5"]
     return round(input_estimado / 1e6 * p["input"]
                  + max_tokens / 1e6 * p["output"]
@@ -113,6 +112,36 @@ def registrar_gasto_no_persistido(usd: float) -> None:
     """Un costo que NO se pudo escribir en llm_calls (fail-silent) igual debe contar contra el tope global."""
     global _GASTO_NO_PERSISTIDO
     _GASTO_NO_PERSISTIDO += max(0.0, float(usd or 0.0))
+
+
+class PresupuestoAgotado(RuntimeError):
+    """Se alcanzó el TOPE GLOBAL del mes — no se autoriza una nueva llamada LLM (backstop del presupuesto)."""
+
+
+_CAP_MES_CACHE: float | None = None
+
+
+def cap_mes() -> float | None:
+    """Tope mensual del IPS, cacheado. None si NUNCA se pudo leer (review IA1 #4.4: NO asumir $100 — un fallback
+    permisivo podría autorizar hasta $100 cuando el operador configuró $40). El caller trata None como fail-closed."""
+    global _CAP_MES_CACHE
+    if _CAP_MES_CACHE is None:
+        try:
+            from backend.agentes.ips import IPS
+            _CAP_MES_CACHE = float(IPS.cargar().cfg.get("presupuesto_usd_mes", 100.0))
+        except Exception:  # noqa: BLE001 — no se pudo leer → None (fail-closed en el gate), no un default permisivo
+            return None
+    return _CAP_MES_CACHE
+
+
+def verificar_tope_o_abortar(agente: str = "llm") -> None:
+    """BACKSTOP global (chokepoint ÚNICO, review IA1 #4.5): antes de CUALQUIER llamada LLM real (Agente Y las funciones
+    legacy de services/llm.py), si el mes alcanzó el tope → PresupuestoAgotado. Fail-closed: cap None o gasto None → aborta."""
+    from datetime import date
+    c = cap_mes()
+    if c is None or not hay_margen_mes(cap_mes=c, gastado_mes=gastado_mes_usd(date.today())):
+        raise PresupuestoAgotado(f"{agente}: tope global del mes alcanzado (${c if c is not None else '?'}) — "
+                                 f"no se autoriza la llamada")
 
 
 def hay_margen_mes(*, cap_mes: float, gastado_mes: float | None, no_persistido: float | None = None) -> bool:

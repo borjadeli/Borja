@@ -94,12 +94,22 @@ def test_hay_margen_mes_fail_closed():
 
 def test_gate_presupuesto_aborta_sobre_el_tope(monkeypatch):
     # el backstop aborta una llamada real cuando el mes alcanzó el tope (fail-closed si no se lee).
-    import backend.agentes.base as base
     from backend.agentes.base import Agente, PresupuestoAgotado
-    monkeypatch.setattr(base, "_CAP_MES_CACHE", 100.0)
     import backend.agentes.presupuesto as pres
+    monkeypatch.setattr(pres, "_CAP_MES_CACHE", 100.0)
     monkeypatch.setattr(pres, "gastado_mes_usd", lambda *a, **k: 120.0)   # ya pasado el tope
     ag = Agente("analista", "v1", "claude-opus-5-5")                      # cliente real (None) → aplica el gate
     import pytest
     with pytest.raises(PresupuestoAgotado):
         ag.estructurado(system="s", user="u", payload_schema={"type": "object"})
+
+
+def test_cap_mes_none_es_fail_closed(monkeypatch):
+    # review IA1 #4.4: si no se puede leer el cap del IPS → None → el gate ABORTA (no asume $100 permisivo).
+    import backend.agentes.presupuesto as pres
+    from backend.agentes.base import PresupuestoAgotado
+    monkeypatch.setattr(pres, "_CAP_MES_CACHE", None)
+    monkeypatch.setattr(pres, "cap_mes", lambda: None)
+    import pytest
+    with pytest.raises(PresupuestoAgotado):
+        pres.verificar_tope_o_abortar("test")

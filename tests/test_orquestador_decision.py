@@ -101,6 +101,20 @@ def test_p0_1_autoridad_verificacion_fail_bloquea(tmp_path):
     assert any("Verificador FAIL" in a and "autoridad" in a for a in res.alertas)
 
 
+def test_p0_gate2_re_gate_post_auditor_sigue_bloqueando_fail(tmp_path):
+    # P0-gate-2 (triangulación núcleo): el re-gate tras la vuelta del Auditor debe usar el MISMO contexto (verifs) →
+    # un FAIL sigue bloqueando en la 2ª vuelta. Antes el re-gate corría SIN verifs → el FAIL dejaba de bloquear.
+    obj = AuditObjecion(tipo="concentracion", detalle="revisá el tamaño", severidad="media")
+    orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
+    # el PM, tras la objeción, INSISTE en comprar OKLO (que está en FAIL).
+    reevaluar = lambda _objs: _decision([_accion("OKLO", 0.1, "comprar")])
+    res = orq.procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
+                       contexto=_ctx(), ciclo="c", verif_por_ticker={"OKLO": "fail"},
+                       reevaluar_auditor_fn=reevaluar)
+    assert "OKLO" not in res.pesos_finales                         # el FAIL sigue bloqueado tras el re-gate
+    assert res.reevaluado_por_auditor is True
+
+
 def test_p0_1_review_entra_pero_marcado(tmp_path):
     # REVIEW: BORJA permite actuar, pero queda MARCADO (el PM no termina en posición grande; cap a cargo del operador).
     res = _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,

@@ -195,7 +195,10 @@ class OrquestadorDecision:
                                             alertas=["PM reevaluó tras el Auditor y decidió NO operar ahora"])
                     self._registrar(res, nueva, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier)
                     return res
-                res = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable, pipeline_fresco, admis_duro, clase_tk)
+                # P0-gate-2 (triangulación núcleo): el re-gate post-Auditor DEBE usar el MISMO contexto de autorización
+                # que las otras rondas — faltaba `verifs` → la re-evaluación corría sin la autoridad de verificación
+                # (un FAIL podía dejar de bloquear en la 2ª vuelta). Todos los caminos aplican el mismo contexto.
+                res = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
                 decision = nueva
                 res.reevaluado_por_auditor = True
                 # re-auditar la decisión REVISADA (queda en el ledger; NO vuelve a loopear aunque objete)

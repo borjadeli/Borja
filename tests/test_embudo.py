@@ -174,6 +174,28 @@ def _cand(tk, **kw):
     return (tk, SenalesTriage(**base), "")
 
 
+def test_p0a_forzados_sin_recapeo_no_desaparecen():
+    # P0-A (triangulación núcleo): con la selección ya hecha arriba (cupo_oportunidad=None), TODOS los forzados van a
+    # deep — antes el 2º corte capeaba de nuevo y tiraba nombres que ya habían salido de la shortlist.
+    cands = []
+    for tk in ("A", "B", "C", "D", "E", "F", "G"):   # 7 forzados > el viejo cupo de 6
+        c = _cand(tk)
+        c[1].forzado_oportunidad = True
+        cands.append(c)
+    sel = seleccionar_para_deep(cands, cupo=0, eventos_solo_posiciones=True, cupo_oportunidad=None)
+    assert {"A", "B", "C", "D", "E", "F", "G"} <= sel["deep"]   # ninguno desapareció
+    assert not sel["espera"]                                    # nada a la espera (sin re-capeo)
+
+
+def test_p0a_cupo_explicito_manda_a_espera_no_desaparece():
+    # con un cupo EXPLÍCITO, el excedente va a ESPERA (registrado), nunca desaparece (invariante).
+    cands = [( _cand(tk)[0], _cand(tk)[1], "") for tk in ("A", "B", "C")]
+    for _tk, s, _ in cands:
+        s.forzado_oportunidad = True
+    sel = seleccionar_para_deep(cands, cupo=0, eventos_solo_posiciones=True, cupo_oportunidad=2)
+    assert len(sel["deep"]) == 2 and len(sel["espera"]) == 1   # 2 a deep, 1 a espera — ninguno perdido
+
+
 def test_seleccion_posicion_y_evento_fuerte_van_a_deep():
     cands = [_cand("POS", es_posicion=True), _cand("EVT", tiene_evento_fuerte=True), _cand("NADA")]
     sel = seleccionar_para_deep(cands, cupo=0)

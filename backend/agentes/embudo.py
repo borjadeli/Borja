@@ -202,6 +202,11 @@ def _seleccionar_carriles(candidatos, *, invertible_fn=None, gigante_barato_fn=N
     gigantes_watch = [(tk, "gigante caído (deep → ¿barato? → ALERTA)") for _z, tk in gig_rank[:cupo_gigantes]]
     no_invertible += [(tk, "gigante caído (sobre el cupo)") for _z, tk in gig_rank[cupo_gigantes:]]
     deep = {tk for tk, _ in posiciones + oportunidad + gigantes_watch}
+    # P0-A (triangulación núcleo): INVARIANTE — un nombre forzado a oportunidad NUNCA debe desaparecer: tiene que estar
+    # en `deep` o en `espera` (excluido EXPLÍCITAMENTE por cupo). Antes el 2º corte lo tiraba sin registro.
+    en_espera = {tk for tk, _m in espera}
+    assert all(tk in deep or tk in en_espera for tk, s, _ in candidatos
+               if getattr(s, "forzado_oportunidad", False)), "un forzado desapareció (ni deep ni espera)"
     return {"forzados": posiciones, "oportunidad": oportunidad, "precio": [], "pre_earnings": [],
             "promovidos": [], "gigantes_watch": gigantes_watch, "espera": espera,
             "no_invertible": no_invertible, "deep": deep}

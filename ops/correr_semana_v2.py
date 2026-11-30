@@ -387,18 +387,22 @@ def main() -> int:
                           f"${cf.monto_usd:,.0f} (hace {cf.dias_desde:.0f}d) bonus +{cf.bonus}")
             sel_op, _sc, _nf = _seleccion_oportunidad(met=valor_met, cuellos=valor_cuellos,
                                                       posiciones=posiciones, ips=ips, contratos=contratos)
-            forzar = {t.upper() for t in (sel_op.oportunidad + sel_op.banca + sel_op.contrato_nuevo)}
-            # El PM ve las oportunidades ficha-less que quedaron ABAJO del corte de auto-deep (las de arriba le
-            # llegan con ficha) → puede SOLICITAR_DEEP las que le interesen (packet, doc 85 / decisión del operador).
-            scores_op = [fs for fs in _sc if fs.ticker.upper() not in forzar]
+            # P0-A (triangulación núcleo): UNA sola selección efectiva. `asignar_carriles` (arriba) YA eligió y capeó
+            # con carriles explícitos → NO se vuelve a capear en el embudo (si no, el 2º corte tiraba nombres que ya
+            # salieron de la shortlist → desaparecían de las dos vías). A DEEP van solo oportunidad + contrato (la BANCA
+            # ya tiene ficha vigente → es comprable y visible vía banca_en_zona SIN re-deepear).
+            forzar_deep = {t.upper() for t in (sel_op.oportunidad + sel_op.contrato_nuevo)}
+            # De la shortlist ficha-less se sacan los que el PM ya ve por otra vía (deep en curso o banca en zona).
+            fuera_shortlist = forzar_deep | {t.upper() for t in sel_op.banca}
+            scores_op = [fs for fs in _sc if fs.ticker.upper() not in fuera_shortlist]
             por_tk = {c[0].upper(): c[1] for c in candidatos}
-            for tk in forzar:
+            for tk in forzar_deep:
                 s = por_tk.get(tk)
                 if s is not None:
                     s.forzado_oportunidad = True           # r9 §D: carril de OPORTUNIDAD (no evento)
             if sel_op.contrato_nuevo:
                 print(f"CONTRATO NUEVO → deep garantizado: {sel_op.contrato_nuevo}")
-            print(f"OPORTUNIDAD → deep ({len(forzar & set(por_tk))}): {sorted(forzar & set(por_tk))}")
+            print(f"OPORTUNIDAD → deep ({len(forzar_deep & set(por_tk))}): {sorted(forzar_deep & set(por_tk))}")
         if args.dry_run:
             _dry_run_universo(candidatos, ips=ips, cupo=args.cupo or 6, posiciones=posiciones,
                               valor=(valor_ratios, valor_met, valor_cuellos) if valor_ratios else None)
@@ -429,7 +433,10 @@ def main() -> int:
                             hoy=date.today(), cupo_cobertura=args.cupo, bootstrap=args.bootstrap,
                             invertible_fn=inv_fn, cupo_forzados=cupo_forz,
                             gigante_barato_fn=gig_fn, cupo_gigantes=cupo_gig, precios_meta=precios_meta,
-                            eventos_solo_posiciones=args.universo, cupo_oportunidad=int(ips.cfg.get("cupo_oportunidad", 4)),
+                            eventos_solo_posiciones=args.universo,
+                            # P0-A: la selección de oportunidad ya se hizo (y capeó) arriba en _seleccion_oportunidad;
+                            # el embudo NO vuelve a capear (cupo_oportunidad=None) → no hay 2º corte que haga desaparecer.
+                            cupo_oportunidad=None,
                             solo_pm=args.solo_pm, scores_oportunidad=scores_op)
         # P0-B (2026-11-30): las fichas del comité se escriben AHORA DENTRO de runner.correr() (antes del PM/gate),
         # no acá después. Así el candado ve la ficha recién creada y se puede COMPRAR lo recién analizado.

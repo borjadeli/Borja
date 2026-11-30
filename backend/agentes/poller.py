@@ -18,6 +18,16 @@ class ResultadoPoll:
     eventos: list[EventoClasificado] = field(default_factory=list)   # materiales (no IGNORAR), por nombre
     en_revision: list[str] = field(default_factory=list)            # tickers que pasaron a EN_REVISION
     duros: list[EventoClasificado] = field(default_factory=list)    # tier DURO (→ regla de salida, F2)
+    consultados: int = 0            # fichas que se intentaron pollear
+    errores: int = 0               # descargas que fallaron (filings_fn lanzó) — F5: distinguir 'vacío' de 'EDGAR caído'
+
+    def cobertura_ok(self, *, umbral: float = 0.95) -> bool:
+        """F5 (2ª IA): ¿se resolvió ≥`umbral` de los tickers? El dead-man's switch solo debe marcar 'fresco' si el
+        poller VIO algo — si EDGAR estuvo caído/limitando, `get_recent_filings` devuelve [] y parecería 'sin eventos',
+        dejando el candado abierto sobre datos viejos. Con 0 fichas, no hay nada que vigilar → True (no bloquea)."""
+        if self.consultados == 0:
+            return True
+        return (self.consultados - self.errores) / self.consultados >= umbral
 
 
 def _fecha_de(e: EventoClasificado) -> date | None:
@@ -34,7 +44,13 @@ def pollear(fichas: dict, *, filings_fn, hoy: date | None = None) -> ResultadoPo
     hoy = hoy or date.today()
     res = ResultadoPoll()
     for tk, f in (fichas or {}).items():
-        eventos = clasificar_filings(tk, filings_fn(tk))
+        res.consultados += 1
+        try:
+            filings = filings_fn(tk)                 # F5: un fallo de descarga LANZA → se cuenta como error (no 'vacío')
+        except Exception:  # noqa: BLE001 — EDGAR caído / rate-limit → NO es 'sin eventos'; baja la cobertura
+            res.errores += 1
+            continue
+        eventos = clasificar_filings(tk, filings)
         if not eventos:
             continue
         res.eventos.extend(eventos)

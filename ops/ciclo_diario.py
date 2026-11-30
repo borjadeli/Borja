@@ -139,12 +139,25 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
             from backend.agentes.datos_reales import valor_fn_falsadores
             from backend.services.edgar import get_recent_filings
             store = StoreFichas(); fichas = store.todos()
-            rp = pollear(fichas, filings_fn=lambda tk: get_recent_filings(
-                tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4"), dias=7), hoy=date.today())
+            # F5 (2ª IA): distinguir 'sin filings' de 'EDGAR caído'. get_recent_filings devuelve [] en ambos; el wrapper
+            # chequea que el CIK resuelva — si no, LANZA → pollear lo cuenta como error (baja la cobertura).
+            from backend.services.edgar import get_cik
+
+            def _filings(tk):
+                if not get_cik(tk):
+                    raise RuntimeError(f"no se pudo resolver CIK de {tk} (EDGAR caído / nombre no-SEC)")
+                return get_recent_filings(tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4"), dias=7)
+            rp = pollear(fichas, filings_fn=_filings, hoy=date.today())
             for tk in rp.en_revision:
                 store.set(fichas[tk])
             store.guardar()
-            PipelineEstado().marcar("poller")
+            # DEAD-MAN'S SWITCH: solo 'fresco' si el poller VIO ≥95% de los tickers (si EDGAR estuvo caído, NO marca →
+            # el candado se cierra en el gate por falta de pipeline fresco, en vez de comprar sobre datos viejos).
+            if rp.cobertura_ok():
+                PipelineEstado().marcar("poller")
+            else:
+                print(f"  poller: cobertura {rp.consultados - rp.errores}/{rp.consultados} < 95% — NO marco fresco "
+                      f"(dead-man's switch: candado se cierra)")
             from ops.poller import _posiciones
             # REVALIDACIÓN (auditoría 2026-11-27): una ficha NO-tenencia que pasa a EN_REVISION se encola para re-análisis
             # barato → la mejora de fundamentals vuelve a la mesa del PM (hoy desaparecía). Best-effort + tope de costo.

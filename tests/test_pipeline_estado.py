@@ -68,6 +68,37 @@ def test_poller_invalida_vigencia_y_junta_duros():
     assert len(res.duros) == 1 and res.duros[0].ticker == "WOLF" and res.duros[0].items == ["1.03"]
 
 
+def test_cobertura_ok_distingue_edgar_caido_de_sin_filings():
+    # F5 (2ª IA): si el filings_fn LANZA (EDGAR caído), baja la cobertura → el dead-man's switch NO marca fresco.
+    from dataclasses import dataclass as _dc
+
+    from backend.agentes.poller import pollear
+
+    @_dc
+    class _F:
+        ticker: str
+        estado: str
+        conocido_hasta: str = "2026-01-01"
+        fecha_deep: str = "2026-01-01"
+        latido: object = None
+
+    fichas = {f"T{i}": _F(f"T{i}", "VIGENTE") for i in range(10)}
+
+    def _ok(tk):            # todos resuelven vacío (sin filings legítimo) → cobertura 100%
+        return []
+    assert pollear(fichas, filings_fn=_ok).cobertura_ok() is True
+
+    def _caido(tk):         # 3 de 10 fallan → cobertura 70% < 95% → NO fresco
+        if tk in ("T0", "T1", "T2"):
+            raise RuntimeError("EDGAR 503")
+        return []
+    rp = pollear(fichas, filings_fn=_caido)
+    assert rp.errores == 3 and rp.consultados == 10 and rp.cobertura_ok() is False
+    # sin fichas → no hay nada que vigilar → no bloquea
+    from backend.agentes.poller import ResultadoPoll
+    assert ResultadoPoll().cobertura_ok() is True
+
+
 def test_dilucion_424b_marca_en_revision():
     # F4 (2ª IA): un 424B (oferta/dilución) entre dos 10-Q debe marcar EN_REVISION (acciones viejas → candado cerrado).
     from dataclasses import dataclass as _dc

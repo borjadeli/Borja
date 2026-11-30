@@ -332,6 +332,12 @@ def main() -> int:
     from backend.database import session_scope
     scores_op: list = []     # oportunidades ficha-less que NO van a deep automático → el PM las ve y puede pedir deep
     if args.solo_pm:
+        # P1 (triangulación): el despertar diario NO recomputa el universo → carga el ÚLTIMO radar semanal persistido
+        # (con su antigüedad) para que el PM igual vea la shortlist y pueda SOLICITAR_DEEP (antes la veía vacía).
+        from backend.agentes.radar_store import cargar_radar
+        scores_op, _radar_as_of = cargar_radar()
+        if scores_op:
+            print(f"solo-pm: radar del universo cargado ({len(scores_op)} nombres, del {_radar_as_of})")
         # DESPERTAR (r10 P0-3): sin comité. Los tickers que necesitan precio/contexto = posiciones del paper ∪
         # nombres con ficha VIGENTE (lo que el PM puede sizar). El research lo saltea el runner (solo_pm=True).
         from backend.agentes.ficha_store import StoreFichas
@@ -395,6 +401,8 @@ def main() -> int:
             # De la shortlist ficha-less se sacan los que el PM ya ve por otra vía (deep en curso o banca en zona).
             fuera_shortlist = forzar_deep | {t.upper() for t in sel_op.banca}
             scores_op = [fs for fs in _sc if fs.ticker.upper() not in fuera_shortlist]
+            from backend.agentes.radar_store import guardar_radar
+            guardar_radar(scores_op, hoy=date.today())   # P1: el PM DIARIO (despertar) carga este radar con su antigüedad
             por_tk = {c[0].upper(): c[1] for c in candidatos}
             for tk in forzar_deep:
                 s = por_tk.get(tk)

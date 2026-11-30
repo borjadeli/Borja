@@ -151,6 +151,15 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
             for tk in rp.en_revision:
                 store.set(fichas[tk])
             store.guardar()
+            # Fase 2 (triangulación): persistir TODO evento detectado en el ledger (nada se olvida; 7.01/8.01 = leads
+            # pendientes de evaluar). Best-effort. La capa que EVALÚA materialidad (web/LLM) drena pendientes() aparte.
+            try:
+                from backend.agentes.evento_ledger import EventoLedger
+                nuevos = EventoLedger().registrar(rp.eventos)
+                if nuevos:
+                    print(f"  eventos nuevos al ledger: {len(nuevos)} ({sorted({e.ticker for e in nuevos})})")
+            except Exception as e:  # noqa: BLE001 — el ledger de eventos no debe tumbar el ciclo
+                print(f"  aviso: no pude registrar eventos en el ledger: {e}")
             # DEAD-MAN'S SWITCH: solo 'fresco' si el poller VIO ≥95% de los tickers (si EDGAR estuvo caído, NO marca →
             # el candado se cierra en el gate por falta de pipeline fresco, en vez de comprar sobre datos viejos).
             if rp.cobertura_ok():

@@ -197,6 +197,26 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                               f"· alertas={len(res_ev['alertas'])} · ${res_ev['costo']:.2f}")
                 except Exception as e:  # noqa: BLE001 — la evaluación de eventos no debe tumbar el ciclo
                     print(f"  aviso: no pude evaluar eventos del ledger: {e}")
+                # Fase 2 — GATE DE CONTEXTO POR PRECIO ('¿por qué cayó?'): una ficha VIGENTE que cayó fuerte podría
+                # leerse como 'más barata = compra' sin saber la razón. Chequeo web: si la tesis puede estar afectada,
+                # se cierra el candado (EN_REVISION) hasta re-deepear. Acotado por el tope global + cupo.
+                try:
+                    from backend.agentes.gate_contexto import contexto_de_precio, nombres_a_chequear
+
+                    def _var(tk):   # variación ~5 ruedas (caída reciente)
+                        h = [d.get("close") for d in (get_price_history_ctx(tk, period="1mo") or []) if d.get("close")]
+                        return (h[-1] / h[-6] - 1.0) if len(h) >= 6 and h[-6] else None
+                    from backend.services.market_data import get_price_history as get_price_history_ctx
+                    for tk in nombres_a_chequear(fichas, _var, umbral_caida=0.15, cap=3):
+                        r = contexto_de_precio(tk, variacion_pct=(_var(tk) or 0.0),
+                                               tesis_resumen=(getattr(fichas[tk], "tesis_resumen", "") or ""))
+                        if r and r.get("tesis_afectada") and fichas[tk].estado == "VIGENTE":
+                            fichas[tk].estado = "EN_REVISION"; store.set(fichas[tk]); store.guardar()
+                            q.encolar(tk, origen="REVALIDACION", prioridad="P1",
+                                      motivo=f"caída de precio con causa (gate contexto): {r.get('razon','')[:120]}")
+                            print(f"  gate contexto: {tk} cayó por causa que toca la tesis → EN_REVISION (candado cerrado)")
+                except Exception as e:  # noqa: BLE001 — el gate de contexto no debe tumbar el ciclo
+                    print(f"  aviso: no pude correr el gate de contexto: {e}")
             except Exception as e:  # noqa: BLE001 — encolar no debe tumbar el ciclo
                 print(f"  aviso: no pude encolar revalidaciones: {e}")
             salidas = evaluar_reglas_salida(

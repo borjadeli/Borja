@@ -69,16 +69,36 @@ def pollear(fichas: dict, *, filings_fn, hoy: date | None = None) -> ResultadoPo
     return res
 
 
+_CLASE_RANK = {"core": 3, "satelite": 2, "especulativa": 1, "watchlist": 0}
+
+
+def prioridad_revalidacion(f) -> tuple:
+    """Prioridad de revalidación (triangulación: el presupuesto limitado va primero a lo que PODRÍA comprarse, no a
+    lo más viejo). Mayor = antes. Orden: (1) CLASE (core>satelite>espec>watchlist), (2) CERCANÍA a la zona de compra
+    (dist_a_compra chica/negativa = cerca de comprable), (3) antigüedad de la tesis como desempate (más vieja antes)."""
+    clase = _CLASE_RANK.get((getattr(f, "clase_d4", None) or "").lower(), 0)
+    lat = getattr(f, "latido", None)
+    dist = getattr(lat, "dist_a_compra", None) if lat else None
+    cercania = -abs(dist) if dist is not None else -9e9   # cerca de la zona (dist≈0) → más alta; sin dato → la más baja
+    antiguedad = getattr(f, "fecha_deep", None) or getattr(f, "conocido_hasta", None) or ""
+    return (clase, cercania, "" if antiguedad == "" else _neg_fecha(antiguedad))
+
+
+def _neg_fecha(fecha_iso: str):
+    """Para ordenar 'más vieja primero' dentro del mismo nivel de prioridad (fecha menor = más prioritaria)."""
+    return tuple(-int(x) for x in fecha_iso[:10].replace("-", " ").split() if x.isdigit())
+
+
 def revalidaciones_a_encolar(fichas, *, posiciones, cap: int = 3) -> list[str]:
-    """Qué NO-tenencias mandar a REVALIDACIÓN (delta-deep barato). Triangulación 2ª IA (F1): se encola por ESTADO, no
-    por transición — TODA no-tenencia que ESTÁ en EN_REVISION (no solo las que pasaron en ESTA llamada del poller),
-    para cachar las que quedaron trabadas. El dedup de la cola evita duplicados; `fecha_deep` frena el loop. Hasta `cap`
-    por corrida, las MÁS VIEJAS primero (por fecha_deep). `fichas` = {ticker: Ficha}. Las tenencias las cubre la salida."""
+    """Qué NO-tenencias mandar a REVALIDACIÓN (delta-deep barato). Por ESTADO (F1): TODA no-tenencia EN_REVISION, no
+    solo las de esta llamada → cacha las trabadas; el dedup de la cola evita duplicados. Hasta `cap` por corrida,
+    ordenadas por PRIORIDAD (clase × cercanía a zona; antigüedad desempata) — la obligación de las que no entran
+    PERSISTE (siguen EN_REVISION → el ciclo siguiente las toma). `fichas` = {ticker: Ficha}. Tenencias → la salida."""
     pos = {t.upper() for t in (posiciones or set())}
-    cand = [(tk.upper(), getattr(f, "fecha_deep", None) or getattr(f, "conocido_hasta", None) or "")
+    cand = [(tk.upper(), prioridad_revalidacion(f))
             for tk, f in (fichas or {}).items()
             if tk.upper() not in pos and getattr(f, "estado", None) == "EN_REVISION"]
-    cand.sort(key=lambda x: x[1])                 # más viejas (fecha_deep menor) primero
+    cand.sort(key=lambda x: x[1], reverse=True)   # mayor prioridad primero
     return [tk for tk, _ in cand[:max(0, cap)]]
 
 

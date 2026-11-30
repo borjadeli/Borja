@@ -165,6 +165,25 @@ def test_revalidaciones_encola_por_estado_no_por_transicion():
     assert revalidaciones_a_encolar({}, posiciones=set()) == []
 
 
+def test_reval_prioriza_clase_y_cercania_sobre_antiguedad():
+    # P1 priorización (triangulación): la revalidación limitada va PRIMERO a lo que podría comprarse — un core cerca
+    # de su zona gana a un watchlist más viejo pero lejos. (La obligación del que no entra persiste.)
+    from types import SimpleNamespace as _NS
+
+    from backend.agentes.poller import revalidaciones_a_encolar
+
+    def _f(clase, dist, fd):
+        return _NS(estado="EN_REVISION", clase_d4=clase, fecha_deep=fd,
+                   latido=_NS(dist_a_compra=dist), conocido_hasta=None)
+    fichas = {
+        "CORE_CERCA": _f("core", 0.02, "2026-11-01"),       # core, casi en zona → máxima prioridad
+        "WATCH_VIEJO": _f("watchlist", 0.50, "2026-01-01"), # más viejo pero watchlist lejos → baja
+        "SAT_MEDIO": _f("satelite", 0.10, "2026-10-01"),
+    }
+    out = revalidaciones_a_encolar(fichas, posiciones=set(), cap=2)
+    assert out == ["CORE_CERCA", "SAT_MEDIO"]               # NO el más viejo (WATCH_VIEJO queda para después)
+
+
 def test_obligacion_de_reval_persiste_sobre_el_cupo():
     # P0-reval (triangulación): el cupo limita cuántas se atienden por ciclo, NO cuáles desaparecen. Una ficha que
     # sigue EN_REVISION sigue siendo candidata el ciclo siguiente (obligación persistente, no "detectada y olvidada").

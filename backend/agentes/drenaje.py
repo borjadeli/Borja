@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from backend.agentes.base import PresupuestoAgotado
+
 # Errores TRANSITORIOS (infra/facturación): NO descartan el nombre — se reintenta. Un error de crédito o rate-limit
 # además FRENA el drenaje (si no hay crédito, cada deep siguiente falla igual y borraría toda la cola — el bug del
 # 2026-11-24: 58 nombres del operador descartados en fila por "credit balance too low").
@@ -50,6 +52,11 @@ def drenar(queue, *, deep_fn, presupuesto_disponible: float, costo_estimado: flo
         queue.marcar(req.id, "CORRIENDO")
         try:
             r = deep_fn(req.ticker, ciego=req.ciego_a_ficha_previa) or {}
+        except PresupuestoAgotado as e:   # review IA1 P0: el tope global NO debe DESCARTAR la solicitud → PENDIENTE + frená
+            queue.marcar(req.id, "PENDIENTE")
+            res.saltados.append({"ticker": req.ticker, "motivo": f"presupuesto del mes agotado (reintenta): {str(e)[:120]}"})
+            res.saltados.append({"ticker": "*", "motivo": "drenaje FRENADO (tope global del mes)"})
+            break
         except Exception as e:  # noqa: BLE001 — un deep que falla no tumba el drenaje
             msg = str(e)
             if _es_transitorio(msg):

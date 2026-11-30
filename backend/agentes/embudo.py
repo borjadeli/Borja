@@ -202,11 +202,12 @@ def _seleccionar_carriles(candidatos, *, invertible_fn=None, gigante_barato_fn=N
     gigantes_watch = [(tk, "gigante caído (deep → ¿barato? → ALERTA)") for _z, tk in gig_rank[:cupo_gigantes]]
     no_invertible += [(tk, "gigante caído (sobre el cupo)") for _z, tk in gig_rank[cupo_gigantes:]]
     deep = {tk for tk, _ in posiciones + oportunidad + gigantes_watch}
-    # P0-A (triangulación núcleo): INVARIANTE — un nombre forzado a oportunidad NUNCA debe desaparecer: tiene que estar
-    # en `deep` o en `espera` (excluido EXPLÍCITAMENTE por cupo). Antes el 2º corte lo tiraba sin registro.
-    en_espera = {tk for tk, _m in espera}
-    assert all(tk in deep or tk in en_espera for tk, s, _ in candidatos
-               if getattr(s, "forzado_oportunidad", False)), "un forzado desapareció (ni deep ni espera)"
+    # P0-A (triangulación núcleo): INVARIANTE — un nombre forzado a oportunidad NUNCA debe desaparecer SIN REGISTRO:
+    # tiene que estar en `deep`, en `espera` (cupo) o en `no_invertible` (exclusión legítima por market cap/ADV —
+    # review IA1: una exclusión válida NO debe abortar la corrida). Antes el 2º corte lo tiraba sin registro.
+    registrado = {tk for tk, _m in espera} | {tk for tk, _m in no_invertible}
+    assert all(tk in deep or tk in registrado for tk, s, _ in candidatos
+               if getattr(s, "forzado_oportunidad", False)), "un forzado desapareció (ni deep ni espera ni no_invertible)"
     return {"forzados": posiciones, "oportunidad": oportunidad, "precio": [], "pre_earnings": [],
             "promovidos": [], "gigantes_watch": gigantes_watch, "espera": espera,
             "no_invertible": no_invertible, "deep": deep}

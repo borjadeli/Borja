@@ -563,3 +563,17 @@ def test_piso_no_alcanzable_bajo_cap_no_abre(tmp_path):
                        contexto=_ctx(), ciclo="c", flags_por_ticker={"OKLO": ["going_concern"]})
     assert "OKLO" not in res.pesos_finales
     assert any("no se abre (no stubs)" in a for a in res.alertas)
+
+
+def test_p0_8_aumento_mal_etiquetado_recortar_pasa_por_el_gate(tmp_path):
+    # review IA1 #8: el PM etiqueta 'recortar' pero el peso SUBE (0%→8%) → es un AUMENTO; debe pasar por el gate
+    # (y lo bloquea el candado si no es comprable), NO colarse como reducción.
+    from backend.agentes.schemas import PMAccion, Falsador, AgentMeta
+    acc = PMAccion(ticker="OKLO", accion="recortar", peso_objetivo=0.08, conviccion_0_1=0.7,
+                   por_que_ese_tamano="x", tesis="t",
+                   falsador=Falsador(afirmacion="a", fecha_limite="2027-01-01", que_lo_mataria="b"),
+                   que_me_haria_vender="c")
+    # candado ON y OKLO NO comprable → el aumento mal etiquetado se bloquea (no termina en cartera).
+    res = _orq(tmp_path).procesar(_decision([acc]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(), ciclo="c",
+                                  comprable_por_ticker={"OKLO": False})
+    assert res.pesos_finales.get("OKLO", 0.0) == 0.0   # no se coló como reducción

@@ -77,13 +77,12 @@ _TIER_PRIO = {"DURO": 0, "REVISION": 1, "DILUCION": 2, "TRIAGE": 3}
 
 
 def drenar_eventos(ledger, *, evaluar_fn=evaluar_evento, tesis_fn=None, cap: int = 5) -> dict:
-    """Atiende hasta `cap` eventos PENDIENTES del ledger (los de mayor impacto potencial primero), los evalúa (web) y
-    marca el ledger. Devuelve {revalidar, alertas, evaluados, costo}. `evaluar_fn` inyectable (tests). `tesis_fn(tk)`
-    = resumen de la tesis vigente (para que la evaluación sepa contra qué contrastar). El tope global del mes lo acota."""
+    """Atiende hasta `cap` eventos PENDIENTES del ledger (mayor impacto + MÁS VIEJOS primero → sin starvation, review
+    IA1 #10.4), los evalúa (web) y GUARDA la evidencia en el ledger. NO rutea la consecuencia acá: eso lo hace
+    `aplicar_consecuencias` (idempotente, recuperable — review IA1 #9). Devuelve {evaluados, costo}. El tope global acota."""
     tesis_fn = tesis_fn or (lambda _tk: "")
-    pend = sorted(ledger.pendientes(), key=lambda e: (_TIER_PRIO.get(e.tier, 9), e.ticker))[:max(0, cap)]
-    revalidar: set[str] = set()
-    alertas: list[dict] = []
+    pend = sorted(ledger.pendientes(),
+                  key=lambda e: (_TIER_PRIO.get(e.tier, 9), e.registrado, e.ticker))[:max(0, cap)]
     costo = 0.0
     evaluados = 0
     for ev in pend:
@@ -95,12 +94,33 @@ def drenar_eventos(ledger, *, evaluar_fn=evaluar_evento, tesis_fn=None, cap: int
             continue
         evaluados += 1
         costo += float(r.get("cost_usd", 0.0) or 0.0)
-        cons = r.get("consecuencia", "nada")
-        ledger.marcar_evaluado(ev.clave, material=bool(r.get("material")), consecuencia=cons)
-        if cons == "revalidar":
-            revalidar.add(ev.ticker.upper())
-        elif cons == "alerta":
-            alertas.append({"ticker": ev.ticker.upper(), "que_cambio": r.get("que_cambio", ""),
-                            "confianza": r.get("confianza"), "fuente": r.get("fuente_url", ""),
-                            "resumen": r.get("resumen", "")})
-    return {"revalidar": revalidar, "alertas": alertas, "evaluados": evaluados, "costo": round(costo, 6)}
+        ledger.marcar_evaluado(ev.clave, material=bool(r.get("material")), consecuencia=r.get("consecuencia", "nada"),
+                               confianza=r.get("confianza"), que_cambio=r.get("que_cambio"),
+                               fuente_url=r.get("fuente_url"), resumen=r.get("resumen"))
+    return {"evaluados": evaluados, "costo": round(costo, 6)}
+
+
+def aplicar_consecuencias(ledger, *, encolar_fn, cerrar_candado_fn=None, alerta_fn=None) -> dict:
+    """Ejecuta las consecuencias de los eventos EVALUADOS cuya acción aún no se aplicó (idempotente, recuperable):
+    `revalidar` → encolar_fn(ticker, motivo) + cerrar_candado_fn(ticker) (review IA1 #10.2: revalidar DEBE cerrar el
+    candado) · `alerta` → alerta_fn(texto). Marca accion_aplicada SOLO si se aplicó OK. Devuelve {revalidar, alertas}."""
+    revalidar: list[str] = []
+    alertas: list[str] = []
+    for e in ledger.pendientes_de_accion():
+        tk = e.ticker.upper()
+        try:
+            if e.consecuencia == "revalidar":
+                motivo = f"evento {e.tipo}{e.items or ''} material ({e.confianza}): {(e.que_cambio or e.resumen or '')[:120]}"
+                encolar_fn(tk, motivo)
+                if cerrar_candado_fn is not None:
+                    cerrar_candado_fn(tk)              # cierra el candado hasta re-deepear
+                revalidar.append(tk)
+            elif e.consecuencia == "alerta":
+                txt = f"{tk}: {(e.que_cambio or e.resumen or 'evento material')} [conf {e.confianza}]{(' ' + e.fuente_url) if e.fuente_url else ''}"
+                if alerta_fn is not None:
+                    alerta_fn(txt)
+                alertas.append(txt)
+            ledger.marcar_accion_aplicada(e.clave)     # solo tras aplicar OK → un fallo se reintenta el próximo ciclo
+        except Exception:  # noqa: BLE001 — un fallo al aplicar no tumba el resto; el evento queda pendiente de acción
+            continue
+    return {"revalidar": revalidar, "alertas": alertas}

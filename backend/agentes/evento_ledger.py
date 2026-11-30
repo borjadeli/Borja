@@ -47,6 +47,12 @@ class EventoRegistrado:
     estado: str = "PENDIENTE"               # PENDIENTE | EVALUADO | DESCARTADO
     material: bool | None = None            # None hasta evaluar (la capa web/LLM); True/False tras evaluar
     consecuencia: str | None = None         # qué abre (revalidar / alerta al PM / nada); NUNCA 'comprar'
+    # evidencia de la evaluación (review IA1 #10.3: guardar lo que justificó la decisión, no re-pagarlo después)
+    confianza: str | None = None            # alta=oficial · media=prensa · baja=rumor (lead sin fuente NO se descarta)
+    que_cambio: str | None = None
+    fuente_url: str | None = None
+    resumen: str | None = None
+    accion_aplicada: bool = False           # review IA1 #9: la consecuencia se aplica DESPUÉS de evaluar (recuperable)
     registrado: str = field(default_factory=_ahora)
     evaluado: str | None = None
 
@@ -93,15 +99,35 @@ class EventoLedger:
         return [e for e in self._por_clave.values()
                 if e.estado == "PENDIENTE" and (tk is None or e.ticker == tk)]
 
-    def marcar_evaluado(self, clave: str, *, material: bool, consecuencia: str | None = None) -> None:
+    def marcar_evaluado(self, clave: str, *, material: bool, consecuencia: str | None = None,
+                        confianza: str | None = None, que_cambio: str | None = None,
+                        fuente_url: str | None = None, resumen: str | None = None) -> None:
+        """Guarda la evaluación (se paga 1 vez). La CONSECUENCIA se aplica aparte (marcar_accion_aplicada), así un
+        fallo al encolar/cerrar candado no pierde el evento ni re-paga el LLM (review IA1 #9)."""
         e = self._por_clave.get(clave)
         if e is None:
             return
         e.estado = "EVALUADO"
         e.material = bool(material)
         e.consecuencia = consecuencia
+        e.confianza = confianza
+        e.que_cambio = que_cambio
+        e.fuente_url = fuente_url
+        e.resumen = resumen
         e.evaluado = _ahora()
         self._reescribir()
+
+    def pendientes_de_accion(self) -> list[EventoRegistrado]:
+        """Eventos EVALUADOS con consecuencia (revalidar/alerta) cuya acción AÚN NO se aplicó → la cola de acciones
+        a ejecutar (idempotente: si el ciclo falló tras evaluar, acá se recupera sin re-pagar el LLM)."""
+        return [e for e in self._por_clave.values()
+                if e.estado == "EVALUADO" and not e.accion_aplicada and e.consecuencia in ("revalidar", "alerta")]
+
+    def marcar_accion_aplicada(self, clave: str) -> None:
+        e = self._por_clave.get(clave)
+        if e is not None:
+            e.accion_aplicada = True
+            self._reescribir()
 
     def _append(self, regs) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)

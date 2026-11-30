@@ -60,3 +60,16 @@ def test_error_transitorio_reintenta_pero_sigue(tmp_path):
     res = drenar(q, deep_fn=_deep, presupuesto_disponible=10.0)
     assert [c["ticker"] for c in res.corridos] == ["OKLO"]          # siguió con la segunda
     assert [r.ticker for r in q.pendientes()] == ["MP"]             # MP quedó para reintentar (no descartado)
+
+
+def test_presupuesto_agotado_no_descarta_y_frena(tmp_path):
+    # review IA1 P0: el tope global del mes (PresupuestoAgotado) NO debe DESCARTAR la solicitud → PENDIENTE + frena.
+    from backend.agentes.base import PresupuestoAgotado
+    q = ResearchQueue(tmp_path / "q.json")
+    for t in ("A", "B", "C"):
+        q.encolar(t, origen="OPERADOR", prioridad="P1")
+    def _deep(ticker, *, ciego):
+        raise PresupuestoAgotado("tope global del mes alcanzado ($100)")
+    res = drenar(q, deep_fn=_deep, presupuesto_disponible=100.0)
+    assert {r.ticker for r in q.pendientes()} == {"A", "B", "C"}   # ninguna descartada
+    assert res.corridos == [] and any("FRENADO" in s["motivo"] for s in res.saltados)

@@ -61,8 +61,10 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
     # P0-candado-1 (triangulación núcleo): un dato INDISPENSABLE ausente NO debe tomar un valor ficticio que haga
     # parecer la ficha "limpia". Sin acciones válidas, la ficha EXISTE (placeholder 1.0 para no crashear el backfill)
     # pero queda datos_conflicted=True → el candado la excluye de comprable/admisible (existe incompleta, NO comprable).
+    import math
     acc = float(datos.get("acciones") or 0.0)
-    conflicted = bool(datos.get("datos_conflicted")) or acc <= 0
+    # review IA1 #7: exigir acciones FINITAS y > 0 (un NaN no cumple acc<=0 y se colaría como 'limpio').
+    conflicted = bool(datos.get("datos_conflicted")) or not (math.isfinite(acc) and acc > 0)
     f = backfill_desde_dossier(tk, dossier, deuda_neta=float(datos.get("deuda_neta") or 0.0),
                                acciones=acc or 1.0, precio=datos.get("precio"),
                                caja=datos.get("caja"), cuello=datos.get("cuello"),

@@ -234,11 +234,14 @@ class OrquestadorDecision:
             tk = a.ticker.upper()
             cur = cartera.get(tk, 0.0)
             tgt = 0.0 if a.accion in ("vender", "caja") else a.peso_objetivo
-            if a.accion in _REDUCCIONES or tgt < cur - 1e-9:
+            # review IA1 P0 #8: clasificar por el CAMBIO DE PESO, NO por la etiqueta — si el PM rotula 'recortar' pero
+            # el peso SUBE (0%→8%), es un AUMENTO y debe pasar por el gate (una etiqueta inconsistente no lo saltea).
+            if tgt < cur - 1e-9:
                 pesos.pop(tk, None) if tgt <= 0 else pesos.__setitem__(tk, tgt)
                 hay_reduccion = True
-            elif a.accion in _AUMENTOS or tgt > cur + 1e-9:
+            elif tgt > cur + 1e-9:
                 aumentos[tk] = tgt
+            # tgt == cur (mantener / recorte-a-sí-mismo) → ni reduce ni aumenta.
         tras_red = {t: w for t, w in pesos.items() if w > 0}
 
         # 2. Clip de aumentos: AUTORIDAD DE VERIFICACIÓN (P0.1, doc 91) + CANDADO (F1/doc 85 + r10) +

@@ -102,6 +102,28 @@ def gastado_mes_usd(hoy: date | None = None, *, session=None) -> float | None:
         return None
 
 
+# ───────────────────────── TOPE GLOBAL DURO del mes (triangulación núcleo, P0 presupuesto) ─────────────────────────
+# El sobre semanal (ledger_mensual) + el capeo del drenaje (disponible_para_cola) ya controlan el RITMO; esto es el
+# BACKSTOP que ningún canal puede pasar: Triage/PM/Auditor/re-evals/loops agénticos también cuentan. Un gasto cuyo
+# registro en llm_calls FALLÓ se acumula en memoria (`_GASTO_NO_PERSISTIDO`) para que igual cuente contra el tope.
+_GASTO_NO_PERSISTIDO: float = 0.0
+
+
+def registrar_gasto_no_persistido(usd: float) -> None:
+    """Un costo que NO se pudo escribir en llm_calls (fail-silent) igual debe contar contra el tope global."""
+    global _GASTO_NO_PERSISTIDO
+    _GASTO_NO_PERSISTIDO += max(0.0, float(usd or 0.0))
+
+
+def hay_margen_mes(*, cap_mes: float, gastado_mes: float | None, no_persistido: float | None = None) -> bool:
+    """¿Queda margen bajo el TOPE GLOBAL del mes? FAIL-CLOSED (IA): si no se pudo leer el gasto (None) → NO hay margen
+    (ante imposibilidad de determinar el presupuesto, no se gasta). `no_persistido` = gasto de registros fallidos."""
+    if gastado_mes is None:
+        return False
+    np = _GASTO_NO_PERSISTIDO if no_persistido is None else no_persistido
+    return (gastado_mes + np) < cap_mes
+
+
 def disponible_para_cola(*, gastado_mes: float | None, tope_mes: float, reserva_comite: float,
                          tope_diario: float) -> float:
     """F3 (2ª IA): cuánto puede gastar el drenaje diario de la cola SIN romper el tope mensual ni el colchón del comité

@@ -33,6 +33,42 @@ def _persistir_costo(meta: AgentMeta) -> None:
                           metadata_json={"prompt_version": meta.prompt_version}))
     except Exception as e:  # noqa: BLE001 — el tracking no debe tumbar al agente
         _log.warning("no pude registrar costo del agente %s: %s", meta.agent, e)
+        # P0 presupuesto (triangulación): un registro fallido NO debe hacer subestimar el gasto → cuenta en memoria.
+        try:
+            from backend.agentes.presupuesto import registrar_gasto_no_persistido
+            registrar_gasto_no_persistido(meta.cost_usd)
+        except Exception:  # noqa: BLE001
+            pass
+
+
+class PresupuestoAgotado(RuntimeError):
+    """Se alcanzó el TOPE GLOBAL del mes — no se autoriza una nueva llamada LLM (backstop del presupuesto)."""
+
+
+# Cap del mes cacheado (se lee del IPS una vez; evita leer el yaml en cada llamada del hot-path).
+_CAP_MES_CACHE: float | None = None
+
+
+def _cap_mes() -> float:
+    global _CAP_MES_CACHE
+    if _CAP_MES_CACHE is None:
+        try:
+            from backend.agentes.ips import IPS
+            _CAP_MES_CACHE = float(IPS.cargar().cfg.get("presupuesto_usd_mes", 100.0))
+        except Exception:  # noqa: BLE001
+            _CAP_MES_CACHE = 100.0
+    return _CAP_MES_CACHE
+
+
+def _gate_presupuesto(agente: str) -> None:
+    """BACKSTOP global (P0 triangulación): antes de CUALQUIER llamada LLM real, si el mes ya alcanzó el tope → aborta.
+    Fail-closed: si no se puede leer el gasto, NO se gasta. Solo con cliente real (el caller lo decide)."""
+    from datetime import date
+
+    from backend.agentes.presupuesto import gastado_mes_usd, hay_margen_mes
+    if not hay_margen_mes(cap_mes=_cap_mes(), gastado_mes=gastado_mes_usd(date.today())):
+        raise PresupuestoAgotado(
+            f"{agente}: tope global del mes alcanzado (${_cap_mes():.0f}) — no se autoriza la llamada")
 
 # Precios base por 1M tokens + % de cache_read por modelo (doc 54 §4).
 PRECIOS: dict[str, dict[str, float]] = {
@@ -120,6 +156,8 @@ class Agente:
 
     def estructurado(self, *, system: str, user: str, payload_schema: dict,
                      max_tokens: int = 1024) -> tuple[dict, AgentMeta]:
+        if self._cliente is None:            # solo con cliente real: el backstop del tope global del mes
+            _gate_presupuesto(self.nombre)
         resp = self._cli().messages.create(
             model=self.model, max_tokens=max_tokens, system=system,
             messages=[{"role": "user", "content": user}],
@@ -146,6 +184,8 @@ class Agente:
         fuentes: list[str] = []
         nudges = 0
         while True:
+            if self._cliente is None:        # backstop en CADA vuelta del loop agéntico (varias llamadas)
+                _gate_presupuesto(self.nombre)
             resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=system,
                                        messages=messages, tools=tools)
             u = resp.usage
@@ -182,6 +222,8 @@ class Agente:
         acc = {"in": 0, "out": 0, "searches": 0, "cost": 0.0, "model": self.model}
         nudges = 0
         while True:
+            if self._cliente is None:        # backstop en cada vuelta
+                _gate_presupuesto(self.nombre)
             resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=system,
                                        messages=messages, tools=tools)
             u = resp.usage

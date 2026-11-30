@@ -82,3 +82,24 @@ def test_disponible_para_cola_capea_contra_el_mes():
     assert disponible_para_cola(gastado_mes=72.0, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 3.0
     # sin lectura del mes → cae al tope diario (fail-safe).
     assert disponible_para_cola(gastado_mes=None, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 6.0
+
+
+def test_hay_margen_mes_fail_closed():
+    from backend.agentes.presupuesto import hay_margen_mes
+    assert hay_margen_mes(cap_mes=100.0, gastado_mes=60.0, no_persistido=0.0) is True    # queda margen
+    assert hay_margen_mes(cap_mes=100.0, gastado_mes=100.0, no_persistido=0.0) is False  # en el tope
+    assert hay_margen_mes(cap_mes=100.0, gastado_mes=90.0, no_persistido=15.0) is False  # + gasto no persistido
+    assert hay_margen_mes(cap_mes=100.0, gastado_mes=None) is False                      # fail-closed: no se lee → no gasta
+
+
+def test_gate_presupuesto_aborta_sobre_el_tope(monkeypatch):
+    # el backstop aborta una llamada real cuando el mes alcanzó el tope (fail-closed si no se lee).
+    import backend.agentes.base as base
+    from backend.agentes.base import Agente, PresupuestoAgotado
+    monkeypatch.setattr(base, "_CAP_MES_CACHE", 100.0)
+    import backend.agentes.presupuesto as pres
+    monkeypatch.setattr(pres, "gastado_mes_usd", lambda *a, **k: 120.0)   # ya pasado el tope
+    ag = Agente("analista", "v1", "claude-opus-5-5")                      # cliente real (None) → aplica el gate
+    import pytest
+    with pytest.raises(PresupuestoAgotado):
+        ag.estructurado(system="s", user="u", payload_schema={"type": "object"})

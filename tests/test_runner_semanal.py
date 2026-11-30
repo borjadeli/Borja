@@ -142,6 +142,26 @@ def test_sombra_p1_off_por_default_no_escribe(tmp_path, sesion, monkeypatch):
     assert not spath.exists()                                            # perilla off → ni toca el log
 
 
+def test_p0b_persiste_ficha_dentro_de_correr_antes_del_gate(tmp_path, sesion, monkeypatch):
+    # P0-B (triangulación núcleo): la ficha de la empresa recién investigada se persiste DENTRO de correr(), ANTES
+    # de que el PM/gate decidan — antes se escribía después → el candado leía la ficha del ciclo anterior.
+    import backend.agentes.ficha_store as fs
+    monkeypatch.setattr(fs, "_FICHAS_PATH", tmp_path / "fichas.json")
+    # datos_fn simula el pack (acciones/precio/conocido_hasta) para que la ficha se pueda escribir.
+    datos = {"acciones": 100e6, "deuda_neta": 0.0, "precio": 50.0, "conocido_hasta": "2026-10-20"}
+    pm = PM(Agente("pm", "pm_v1", "claude-opus-5-5",
+                   cliente=ScriptedLLM([resp_tool("emitir_decision", _decision_payload([_accion()]), _U)])), _ips())
+    decision = OrquestadorDecision(_ips(), LedgerDecisiones(path=tmp_path / "ld.jsonl"))
+    runner = RunnerSemanal(research=_StubResearch(_research_con()), pm=pm, decision=decision, alertas_path=None,
+                           datos_fn=lambda tk, *, as_of: datos)
+    runner.correr([], session=sesion, precios={"OKLO": 50.0},
+                  contexto={"OKLO": ContextoTicker(sector="energia", cuello="smr", market_cap=5e9, adv_usd=10e6)},
+                  hoy=F, ciclo="2026-10-27")
+    # la ficha del nombre investigado quedó escrita en el store (durante correr), con el conocido_hasta del pack.
+    f = fs.StoreFichas(tmp_path / "fichas.json").get("OKLO")
+    assert f is not None and f.conocido_hasta == "2026-10-20"
+
+
 def test_pm_sin_accion_no_opera(tmp_path, sesion):
     pm = PM(Agente("pm", "pm_v1", "claude-opus-5-5",
                    cliente=ScriptedLLM([resp_tool("emitir_decision", _decision_payload([], operar=False), _U)])),

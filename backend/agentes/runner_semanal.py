@@ -70,7 +70,7 @@ class RunnerSemanal:
     def __init__(self, *, research: Orquestador, pm: PM, decision: OrquestadorDecision,
                  alertas_path: Path | str | None = _ALERTAS_PATH, verif_ciego_fn=None,
                  candado_on: bool = False, pipeline_fresco: bool = True, nota_macro: str = "",
-                 sombra_p1_on: bool = False):
+                 sombra_p1_on: bool = False, datos_fn=None):
         self.research = research
         self.pm = pm
         self.decision = decision          # su `.ledger` es el ledger de decisiones (fuente del hit-rate)
@@ -83,6 +83,10 @@ class RunnerSemanal:
         # pipeline según el último poller; en el caller real viene de la tabla de estado). Default: apagado/fresco.
         self.candado_on = candado_on
         self.pipeline_fresco = pipeline_fresco
+        # P0-B (triangulación núcleo 2026-11-30): `datos_fn(ticker, as_of) -> dict|None` para persistir las fichas de la
+        # investigación de ESTE ciclo ANTES de que el PM/gate decidan (hoy se escribían DESPUÉS → una empresa recién
+        # investigada no era comprable: el candado leía la ficha del ciclo anterior). None (tests) → no se escriben fichas.
+        self.datos_fn = datos_fn
         # P1 (doc 91 §8.ter) — pasada en SOMBRA de la capa fail-closed: computa "qué habría decidido P1" por cada
         # acción del PM y lo loguea append-only. NO toca autoridad, NO aplica. OPT-IN (default OFF): dormido hasta que
         # el operador lo prenda para el piloto. Requiere dossiers con el bloque `underwriting` para dar señal útil.
@@ -126,6 +130,24 @@ class RunnerSemanal:
         finales, caja = aplicar_estacionamiento(nombres, dict(clusters), cfg)
         res_dec.pesos_finales = finales
         res_dec.caja_final = caja
+
+    def _persistir_fichas(self, research, hoy) -> int:
+        """P0-B: escribe las fichas de la investigación de este ciclo en el store (PASS/REVIEW → ficha; FAIL → ROTA),
+        ANTES de que el PM decida y el gate consulte el candado. `self.datos_fn(ticker, as_of)` trae los datos del pack."""
+        from backend.agentes.ficha_store import escribir_ficha_desde_dossier
+        n = 0
+        for d in getattr(research, "decisiones", []):
+            if getattr(d, "dossier", None) is None or getattr(d, "verif", None) is None:
+                continue
+            try:
+                vered = d.verif.veredicto
+                escribir_ficha_desde_dossier(
+                    d.ticker, d.dossier, vered,
+                    datos=(self.datos_fn(d.ticker, as_of=hoy) if vered != "fail" else None))
+                n += 1
+            except Exception as e:  # noqa: BLE001 — una ficha que falla no tumba el ciclo
+                _log.warning("no pude escribir ficha de %s: %s", getattr(d, "ticker", "?"), e)
+        return n
 
     def _packet_txt(self, pesos: dict, caja_pct: float, equity: float, memo: str, hoy, scores=None) -> str:
         """Arma + renderiza el PM Decision Packet (r9 P2) desde el store de fichas + el ledger de decisiones.
@@ -217,6 +239,10 @@ class RunnerSemanal:
                     if getattr(d.dossier, "falsador", None):
                         fals_dossier[tk] = d.dossier.falsador.model_dump()
                     dossiers.append((d.dossier, d.verif))
+
+            # P0-B: persistir las fichas de ESTE ciclo AQUÍ (antes del packet/PM/gate), no después de correr().
+            if self.datos_fn is not None:
+                self._persistir_fichas(research, hoy)
 
         # D4 (doc 74 + r5 item 2): clasificación por nombre para la señal de sizing (sombra). El techo de hechos
         # usa DATOS DUROS del pack (NO traccion_0_4, que la declara el Analista): revenue recurrente = revenue FY

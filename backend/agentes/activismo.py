@@ -42,8 +42,15 @@ class SenalActivismo:
     nota: str
 
 
+# EDGAR etiqueta estos filings de DOS formas: "SC 13G/A" (histórico) y "SCHEDULE 13G/A" (desde ~2025). Hay que pedir
+# y clasificar AMBAS — si no, se MUTEAN los filings frescos (los recientes vienen como "SCHEDULE ..."), que son justo
+# los que la señal mira. Bug cazado al verificar contra EDGAR real (MP: los 13G de 2026 son todos "SCHEDULE 13G/A").
+_TIPOS_EDGAR_13 = ("SC 13D", "SC 13D/A", "SC 13G", "SC 13G/A",
+                   "SCHEDULE 13D", "SCHEDULE 13D/A", "SCHEDULE 13G", "SCHEDULE 13G/A")
+
+
 def _tipo_a_clase(tipo: str) -> tuple[str, float] | None:
-    t = (tipo or "").upper().replace(" ", "")
+    t = (tipo or "").upper().replace(" ", "").replace("SCHEDULE", "SC")   # "SCHEDULE 13G/A" → "SC13G/A"
     if t.startswith("SC13D/A"):
         return "ENMIENDA", _BONUS_13D_A
     if t.startswith("SC13D"):
@@ -91,7 +98,7 @@ def detectar_activismo_universo(tickers, *, filings_fn=None, hoy: date | None = 
     Best-effort. Devuelve solo los que tienen un 13D/G fresco."""
     if filings_fn is None:
         from backend.services.edgar import get_recent_filings
-        filings_fn = lambda tk: get_recent_filings(tk, tipos=("SC 13D", "SC 13D/A", "SC 13G"), dias=_FRESCO_DIAS + 10)  # noqa: E731
+        filings_fn = lambda tk: get_recent_filings(tk, tipos=_TIPOS_EDGAR_13, dias=_FRESCO_DIAS + 10)  # noqa: E731
     out: dict[str, SenalActivismo] = {}
     for tk in tickers:
         try:

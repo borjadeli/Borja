@@ -40,6 +40,14 @@ def test_enmienda_13d_a():
     assert s.clase == "ENMIENDA"
 
 
+def test_variante_schedule_13_se_clasifica_igual():
+    # EDGAR etiqueta los filings recientes como "SCHEDULE 13D/A"/"SCHEDULE 13G"; deben clasificar como SC 13.. (bug real).
+    assert clasificar_activismo([_f("SCHEDULE 13D", "2026-11-20")], hoy=HOY).clase == "ACTIVISTA"
+    assert clasificar_activismo([_f("SCHEDULE 13D/A", "2026-11-20")], hoy=HOY).clase == "ENMIENDA"
+    assert clasificar_activismo([_f("SCHEDULE 13G", "2026-11-20")], hoy=HOY).clase == "PASIVO"
+    assert clasificar_activismo([_f("SCHEDULE 13G/A", "2026-11-20")], hoy=HOY).clase == "PASIVO_ENMIENDA"
+
+
 def test_13g_a_es_senal_mas_debil_que_13g():
     # una enmienda pasiva (13G/A) no es un cruce nuevo del 5% → clase y bonus menores que un 13G inicial.
     s = clasificar_activismo([_f("SC 13G/A", "2026-11-20")], hoy=HOY)

@@ -41,10 +41,12 @@ def _eventos_insider(ticker: str, *, dias: int, min_usd: float) -> list[EventoSe
 
 
 def _eventos_activismo(ticker: str, *, dias: int) -> list[EventoSenal]:
-    """Un evento por SC 13D/13G (cada filing = un cruce/enmienda). 13D y 13G se estudian por separado."""
+    """Un evento por SC 13D/13G (cada filing = un cruce/enmienda). 13D y 13G se estudian por separado. Pide AMBAS
+    etiquetas EDGAR ("SC 13.." y "SCHEDULE 13.."): los filings recientes vienen como "SCHEDULE ..." (ver activismo.py)."""
+    from backend.agentes.activismo import _TIPOS_EDGAR_13
     out: list[EventoSenal] = []
-    for f in edgar.get_recent_filings(ticker, tipos=("SC 13D", "SC 13D/A", "SC 13G"), dias=dias):
-        t = (f.tipo or "").upper().replace(" ", "")
+    for f in edgar.get_recent_filings(ticker, tipos=_TIPOS_EDGAR_13, dias=dias):
+        t = (f.tipo or "").upper().replace(" ", "").replace("SCHEDULE", "SC")
         tipo = "sc_13d" if t.startswith("SC13D") else "sc_13g"
         out.append(EventoSenal(ticker.upper(), f.fecha.date(), tipo, 0.0, nota=f.tipo))
     return out

@@ -1,58 +1,73 @@
-"""Gate 0 (doc 91 §8.ter) — el HOOK listo para el runner: registrar_decision_en_sombra mapea las acciones del PM
-(comprar/vender) a las del permiso (abrir/salir), corre el shadow por cada una y loguea con el invariante
-registros==decisiones. NO toca autoridad. Determinista."""
-import json
-from types import SimpleNamespace
+"""Hook en vivo de la sombra P1 (doc 91 §8.ter): corre P1 en sombra por cada decisión real, append-only, SIN autoridad."""
+from types import SimpleNamespace as _NS
 
-from backend.agentes.harness_sombra import ACCION_PM_A_PERMISO, registrar_decision_en_sombra
-from backend.agentes.schemas import AgentMeta, Dossier, Escenario, Falsador, Underwriting, VaraExterna
+import pytest
 
-_CFG = {"tiers": {"OPTIONALITY": {"min": 0.015, "max": 0.025}, "CORE": {"min": 0.05, "max": 0.10}},
-        "cap_por_arquetipo": {"compounder": 0.15, "ciclica": 0.10, "infra": 0.10, "pre_revenue": 0.0},
-        "cap_por_banda": {"COMPRA_FUERTE": 0.15, "COMPRA": 0.10, "MANTENER": 0.0, "RECORTE": 0.0},
-        "cap_por_evidencia_opcionalidad": {"PASS": 0.025, "REVIEW": 0.015, "FAIL": 0.0}}
-_META = AgentMeta(agent="analista", prompt_version="analista_v1", model="m")
+from backend.agentes.hook_sombra import (_d_de_accion, construir_records_sombra, registrar_sombra_de_decision)
+from backend.agentes.ips import IPS
 
 
-def _esc(t):
-    return Escenario(tesis=t, supuestos=["s"], contraste_con_calculadoras="c")
+def _accion(ticker, accion, peso=0.0):
+    return _NS(ticker=ticker, accion=accion, peso_objetivo=peso, dossier_hash=None)
 
 
-def _dossier(tk, arq, metrica, banda_inputs):
-    vara = VaraExterna(tipo="economico", metrica=metrica, umbral="u", comparador="c", fuente_medicion="f")
-    fals = Falsador(afirmacion="t", fecha_limite="2027-12-31", que_lo_mataria="q", id=f"F-{tk}", vara_externa=vara)
-    uw = Underwriting(arquetipo_confirmado=arq, metrica_obligatoria_bajo=1.0, banda_inputs=banda_inputs, status="COMPLETE")
-    return Dossier(meta=_META, ticker=tk, negocio_y_posicion_cuello="x", valuacion_que_exige_el_precio="x",
-                   bull=_esc("b"), bear=_esc("be"), falsador=fals, underwriting=uw, conviccion_0_1=0.5)
+def _decision(acciones):
+    return _NS(acciones=acciones)
 
 
-def test_mapeo_de_acciones_pm():
-    assert ACCION_PM_A_PERMISO["comprar"] == "abrir" and ACCION_PM_A_PERMISO["vender"] == "salir"
-    assert ACCION_PM_A_PERMISO["recortar"] == "reducir"
+def _cfg():
+    return IPS.cargar().cfg
 
 
-def test_hook_registra_y_mapea(tmp_path):
+def test_mapea_vocabulario_pm_a_sombra():
+    d = _d_de_accion(_accion("X", "comprar", 0.08), verif="PASS", ctx=_NS(sector="E&P"), falsador_estructurado=False)
+    assert d["accion"] == "abrir" and d["peso_objetivo"] == 0.08 and d["sig"]["sector"] == "E&P"
+    assert _d_de_accion(_accion("Y", "recortar"), verif=None, ctx=None, falsador_estructurado=False)["accion"] == "reducir"
+    assert _d_de_accion(_accion("Z", "caja"), verif=None, ctx=None, falsador_estructurado=False)["accion"] == "salir"
+
+
+def test_apertura_sin_campos_economicos_queda_fail_closed():
+    # una apertura (comprar) sin banda/falsador/métrica/tier estructurados (los emite el Analista, gated) → P1 NO autoriza.
+    recs = construir_records_sombra(_decision([_accion("X", "comprar", 0.08)]),
+                                    verifs={"X": "PASS"}, contexto={"X": _NS(sector="software")},
+                                    fals_dossier={}, cfg=_cfg(), ciclo="2026-12-01")
+    assert len(recs) == 1
+    r = recs[0]
+    assert r["shadow"]["permiso"] != "EJECUTAR"            # fail-closed: faltan campos portantes
+    assert r["cambiaria_la_decision"] is True              # bloquea/difiere una compra → cambia la propuesta
+    assert r["data_quality"]["missing_fields"]             # registra QUÉ faltó
+
+
+def test_una_venta_no_se_bloquea_por_datos_faltantes():
+    # las reducciones/salidas DIFIEREN o pasan ante info faltante, no se atrapan (asimetría fail-closed).
+    recs = construir_records_sombra(_decision([_accion("X", "vender")]),
+                                    verifs={"X": "FAIL"}, contexto={}, fals_dossier={}, cfg=_cfg(), ciclo="c1")
+    assert recs[0]["shadow"]["permiso"] != "BLOQUEAR"      # vender nunca lo bloquea la falta de datos económicos
+
+
+def test_registra_append_only_y_devuelve_cuenta(tmp_path):
     p = tmp_path / "shadow.jsonl"
-    dossiers = {
-        "CYC": _dossier("CYC", "ciclica", "normalized_owner_fcf_per_share",
-                        {"valor_mitad_ciclo_bajo": 40, "valor_mitad_ciclo_alto": 80}),
-        "INF": _dossier("INF", "infra", "cobertura_ig", {"cobertura_ig_bajo": 0.9}),
-    }
-    acciones = [SimpleNamespace(ticker="CYC", accion="comprar", peso_objetivo=0.07),
-                SimpleNamespace(ticker="INF", accion="vender", peso_objetivo=0.0)]
-    out = registrar_decision_en_sombra(ciclo="2026-12-01", acciones=acciones, dossier_por_ticker=dossiers,
-                                       verif_por_ticker={"CYC": "pass", "INF": "pass"},
-                                       precios={"CYC": 30, "INF": 12}, cfg=_CFG, path=p)
-    recs = [json.loads(l) for l in p.read_text().splitlines()]
-    assert len(recs) == 2 and out["resumen"]["n"] == 2
-    cyc = next(r for r in recs if r["ticker"] == "CYC")
-    assert cyc["propuesta_pm"] == "abrir" and cyc["shadow"]["banda"] == "COMPRA_FUERTE"   # comprar→abrir, ejecuta
-    assert cyc["shadow"]["permiso"] == "EJECUTAR"
+    n = registrar_sombra_de_decision(_decision([_accion("X", "comprar", 0.08), _accion("Y", "mantener")]),
+                                     verifs={"X": "PASS"}, contexto={"X": _NS(sector="E&P")},
+                                     fals_dossier={}, cfg=_cfg(), ciclo="c1", path=p)
+    assert n == 2 and p.exists()
+    # append-only: una segunda corrida suma líneas, no reemplaza
+    registrar_sombra_de_decision(_decision([_accion("Z", "comprar", 0.05)]),
+                                 verifs={"Z": "PASS"}, contexto={}, fals_dossier={}, cfg=_cfg(), ciclo="c2", path=p)
+    assert sum(1 for _ in p.open()) == 3
 
 
-def test_hook_sin_dossier_se_saltea_sin_romper(tmp_path):
+def test_best_effort_no_rompe_la_decision(monkeypatch, tmp_path):
+    # si el logger explota, el hook NO propaga (la decisión real no se afecta) → devuelve 0.
+    import backend.agentes.hook_sombra as hs
+    monkeypatch.setattr(hs, "construir_records_sombra", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    n = registrar_sombra_de_decision(_decision([_accion("X", "comprar", 0.08)]),
+                                     verifs={}, contexto={}, fals_dossier={}, cfg=_cfg(), ciclo="c1", path=tmp_path / "s.jsonl")
+    assert n == 0
+
+
+def test_sin_acciones_no_escribe(tmp_path):
     p = tmp_path / "s.jsonl"
-    acciones = [SimpleNamespace(ticker="ZZZ", accion="comprar", peso_objetivo=0.07)]
-    out = registrar_decision_en_sombra(ciclo="c", acciones=acciones, dossier_por_ticker={},
-                                       verif_por_ticker={}, precios={}, cfg=_CFG, path=p)
-    assert out["resumen"]["n"] == 0 and (not p.exists() or p.read_text() == "")
+    assert registrar_sombra_de_decision(_decision([]), verifs={}, contexto={}, fals_dossier={}, cfg=_cfg(),
+                                        ciclo="c1", path=p) == 0
+    assert not p.exists()

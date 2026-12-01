@@ -68,6 +68,34 @@ def test_decision_limpia_clip_none(tmp_path):
     assert res.pesos_finales == {"OKLO": 0.1} and abs(res.caja_final - 0.9) < 1e-9
 
 
+def test_hook_sombra_escribe_al_procesar_una_decision(tmp_path, monkeypatch):
+    # doc 91 §8.ter: con el flag ON, procesar() corre P1 en SOMBRA y lo registra append-only SIN cambiar el resultado.
+    import backend.agentes.shadow_log as sl
+    log = tmp_path / "shadow_p1.jsonl"
+    monkeypatch.setattr(sl, "_PATH", log)
+    orq = OrquestadorDecision(_ips(hook_sombra_p1=True, tiers={"CORE": {"min": 0.05, "max": 0.10}}),
+                              LedgerDecisiones(path=tmp_path / "ld.jsonl"))
+    res = orq.procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
+                       contexto=_ctx(), ciclo="2026-12-01",
+                       comprable_por_ticker={"OKLO": True}, admisible_duro_por_ticker={"OKLO": True})
+    assert res.pesos_finales == {"OKLO": 0.1}             # la decisión REAL no cambia (el hook solo observa)
+    assert log.exists() and sum(1 for _ in log.open()) == 1   # y quedó UN registro de sombra
+    import json
+    rec = json.loads(log.open().readline())
+    assert rec["ticker"] == "OKLO" and rec["propuesta_pm"] == "abrir" and rec["tipo"] == "shadow_p1"
+
+
+def test_hook_sombra_off_por_defecto_no_escribe(tmp_path, monkeypatch):
+    # sin el flag (default), procesar NO toca el shadow log (los tests no deben ensuciarlo).
+    import backend.agentes.shadow_log as sl
+    log = tmp_path / "shadow_p1.jsonl"
+    monkeypatch.setattr(sl, "_PATH", log)
+    _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
+                            contexto=_ctx(), ciclo="c", comprable_por_ticker={"OKLO": True},
+                            admisible_duro_por_ticker={"OKLO": True})
+    assert not log.exists()
+
+
 def test_f1_candado_duro_bloquea_sin_ficha_vigente(tmp_path):
     # r10: candado DURO = sin ficha VIGENTE + datos limpios → NO se abre (ni chico). admis_duro=False → bloquea.
     res = _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,

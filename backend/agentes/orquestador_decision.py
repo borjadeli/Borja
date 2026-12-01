@@ -167,7 +167,7 @@ class OrquestadorDecision:
             res = ResultadoDecision(pesos_objetivo=aplicar_decision(cartera, decision.acciones),
                                     pesos_finales=dict(cartera), caja_final=caja_actual, clip="none",
                                     no_action=False, alertas=["PM no opera ahora (operar_ahora=False)"])
-            self._registrar(res, decision, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier)
+            self._registrar(res, decision, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
             return res
 
         res = self._gate(decision, cartera, contexto, flags, hoy, ciego, cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
@@ -193,7 +193,7 @@ class OrquestadorDecision:
                                             pesos_finales=dict(cartera), caja_final=caja_actual, clip="none",
                                             no_action=False, reevaluado_por_auditor=True, auditoria=res.auditoria,
                                             alertas=["PM reevaluó tras el Auditor y decidió NO operar ahora"])
-                    self._registrar(res, nueva, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier)
+                    self._registrar(res, nueva, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
                     return res
                 # P0-gate-2 (triangulación núcleo): el re-gate post-Auditor DEBE usar el MISMO contexto de autorización
                 # que las otras rondas — faltaba `verifs` → la re-evaluación corría sin la autoridad de verificación
@@ -207,7 +207,7 @@ class OrquestadorDecision:
         # ALTA en la auditoría final → demora los aumentos (como antes).
         if res.auditoria and any(o.severidad == "alta" for o in res.auditoria.objeciones):
             res.demoradas = [a.ticker.upper() for a in decision.acciones if a.accion in _AUMENTOS]
-        self._registrar(res, decision, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier)
+        self._registrar(res, decision, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
         return res
 
     def _gate(self, decision: PMDecision, cartera: dict[str, float],
@@ -427,7 +427,7 @@ class OrquestadorDecision:
         return "\n\n" + render_sizing(an, g("sizing_modo", "sombra"), cap_bucket=cap_b, cap_cluster=cap_c)
 
     def _registrar(self, res, decision, cartera, precios, hashes, verifs, ciclo, bull=None, zonas=None,
-                   fals_dossier=None) -> None:
+                   fals_dossier=None, contexto=None) -> None:
         bull = bull or {}
         zonas = zonas or {}
         fals_dossier = fals_dossier or {}   # P0.2: falsador estructurado del dossier por ticker (fuente de verdad)
@@ -445,6 +445,12 @@ class OrquestadorDecision:
                 fuera_de_zona=(tk in fuera), zona_al_entrar=zonas.get(tk),
                 reevaluado=getattr(res, "reevaluado_por_auditor", False),
                 falsador_dossier=fals_dossier.get(tk)))
+        # HOOK EN SOMBRA (doc 91 §8.ter): corre P1 en sombra y lo registra append-only. NO toca autoridad ni `res`.
+        # Gated por el flag del IPS; best-effort (un fallo del logger NO afecta la decisión ya registrada arriba).
+        if self.ips.cfg.get("hook_sombra_p1"):
+            from backend.agentes.hook_sombra import registrar_sombra_de_decision
+            registrar_sombra_de_decision(decision, verifs=verifs, contexto=contexto, fals_dossier=fals_dossier,
+                                         cfg=self.ips.cfg, ciclo=ciclo)
 
     @staticmethod
     def _id_append(res: ResultadoDecision, did: str) -> None:

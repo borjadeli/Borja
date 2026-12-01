@@ -1,0 +1,42 @@
+# Roster de DISCOVERY (doc 90, "encontrar la 191") — cuentas que SEGUIMOS para que soplen nombres nuevos.
+# NO es smart money con score: una mención es un LEAD, no evidencia. El ticker nuevo va a la ResearchQueue y el
+# comité busca la fuente primaria solo (ver backend/agentes/inbox_discovery.py).
+#
+# categoria (taxonomía IA2):
+#   stock_picker  → propone empresas/tesis/valuaciones  (autoridad: PROPONE)
+#   especialista  → tecnología/oferta/demanda/cuellos    (autoridad: INFORMA)
+#   difusor       → nombres desconocidos                 (autoridad: DESCUBRE)
+# plataforma: x | substack | reddit   ·   rss: URL si tiene (Substack sí; X no → manual)
+#
+# ⚠️ Handles/URLs a COMPLETAR por el operador — los de abajo son los 5 que recomendó IA2 (placeholders).
+cuentas:
+  - nombre: Moody
+    handle: "@MoodyWriter13"
+    plataforma: x
+    categoria: stock_picker
+    prioridad: alta
+    rss: null                 # X no tiene RSS → entrada manual (ops.inbox add)
+  - nombre: Matheus Lonning
+    handle: ""
+    plataforma: substack
+    categoria: stock_picker
+    prioridad: media
+    rss: ""                    # completar con el feed de Substack
+  - nombre: The Scarcity Trade
+    handle: ""
+    plataforma: substack
+    categoria: especialista
+    prioridad: media
+    rss: ""
+  - nombre: PhotonCap
+    handle: ""
+    plataforma: x
+    categoria: especialista
+    prioridad: media
+    rss: null
+  - nombre: Shawarma Capital
+    handle: ""
+    plataforma: x
+    categoria: difusor
+    prioridad: media
+    rss: null

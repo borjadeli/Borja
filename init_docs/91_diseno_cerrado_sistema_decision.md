@@ -259,9 +259,15 @@ BANDA" (emite `underwriting`: arquetipo_confirmado + banda_inputs por arquetipo 
 lee `falsador.id` y el Falsador real no lo tenía). SEAM con el tipo REAL (`Dossier` pydantic) probado end-to-end
 (`tests/test_harness_dossier_real.py`): un Dossier COMPLETO ejecuta, sin underwriting fail-closed BLOQUEA. **Suite 1228.**
 
-**PRÓXIMO (gated por el operador, 2 decisiones):** (1) **el HOOK en vivo** — dónde/ cuándo el runner del comité corre la
-pasada en sombra (`evaluar_decision_sombra` + `construir_shadow_decision` + `registrar_corrida`) por cada decisión real,
-append-only, SIN tocar autoridad (la superficie es `orquestador.py`/el runner del PM; es cambio del path vivo aunque solo
-loguee → decisión del operador). (2) **piloto del Analista (3-5 nombres, 1-dic)** — correr el Analista con el prompt
-nuevo, medir tasa de null/errores/fuentes/costo del bloque `underwriting`. Después: sombra por cantidad de decisiones
-(≥20 con Underwriting, ≥5 ventas) → autoridad por etapas → freeze 90d. **Pendiente operador: revocar el PAT.**
+**(1) HOOK EN VIVO ✅ HECHO (2026-12-01, commit 04cd498, autorizado por el operador):** `backend/agentes/hook_sombra.py`
+corre la pasada P1 en sombra por cada decisión real y la registra append-only en `data/shadow_p1.jsonl`, cableado en
+`orquestador_decision._registrar` (choke point de los 3 returns), gated por el flag `hook_sombra_p1` del IPS (ON en prod,
+default OFF en código → tests no ensucian el log), best-effort (un fallo del logger NO afecta la decisión). Mapea el
+vocabulario del PM (comprar/vender→abrir/salir) y arma el dict con lo que el sistema sabe (acción+verif+peso+sector+
+falsador estructurado); los campos económicos los emite el Analista (gated) → hoy faltan → P1 fail-closed (correcto, se
+loguea qué faltó). +8 tests. **Falta que esté VIVO: reiniciar el host** (el hook corre recién con el código nuevo).
+
+**PRÓXIMO (gated por el operador):** (2) **piloto del Analista (3-5 nombres)** — correr el Analista con el prompt nuevo,
+medir tasa de null/errores/fuentes/costo del bloque `underwriting` (necesita crédito + host reiniciado). A medida que el
+bloque fluya, la sombra se enriquece. Después: sombra por cantidad de decisiones (≥20 con Underwriting, ≥5 ventas) →
+autoridad por etapas → freeze 90d. **Pendiente operador: reiniciar el host · revocar el PAT · cargar crédito.**

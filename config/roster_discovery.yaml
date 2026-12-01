@@ -6,37 +6,74 @@
 #   stock_picker  → propone empresas/tesis/valuaciones  (autoridad: PROPONE)
 #   especialista  → tecnología/oferta/demanda/cuellos    (autoridad: INFORMA)
 #   difusor       → nombres desconocidos                 (autoridad: DESCUBRE)
-# plataforma: x | substack | reddit   ·   rss: URL si tiene (Substack sí; X no → manual)
+# plataforma: x | substack | reddit | fondo   ·   rss: feed si tiene (Substack sí; X no → manual)
+# prioridad: alta (track record/proceso sólido) · media · baja (a evaluar)
 #
-# ⚠️ Handles/URLs a COMPLETAR por el operador — los de abajo son los 5 que recomendó IA2 (placeholders).
+# Curadas por PROCESO (evidencia financiera real), no por retorno del último año (sesgo de selección — IA2).
+# ⚠️ handle/rss EXACTOS a completar/confirmar por el operador (no se inventan). Lo único que debe calzar para la
+#    carga manual (ops.inbox add --fuente <nombre>) es el `nombre`.
 cuentas:
+  - nombre: RTW Biotech Opportunities
+    handle: ""
+    plataforma: fondo              # trust cotizante; holdings vía reportes auditados (no posts) → discovery de biotech
+    categoria: stock_picker
+    sectores: [biotech, medtech]
+    prioridad: alta
+    rss: ""
+    nota: "estados auditados desde 2019"
+  - nombre: Kuppy
+    handle: "@hkuppy"              # Harris Kupperman — Adventures in Capitalism / KEDM
+    plataforma: substack
+    categoria: stock_picker
+    sectores: [uranio, energia, commodities]
+    prioridad: alta
+    rss: ""
+    nota: "fondo real (Praetorian) desde 2019"
+  - nombre: Asian Century Stocks
+    handle: ""
+    plataforma: substack
+    categoria: stock_picker
+    sectores: [small_caps_asia]
+    prioridad: alta
+    rss: ""
+    nota: "cartera mensual publicada desde 2021"
+  - nombre: Citrini Research
+    handle: ""
+    plataforma: substack
+    categoria: stock_picker
+    sectores: [multitematico]
+    prioridad: alta
+    rss: ""
+    nota: "cartera modelo desde 2023"
+  - nombre: Irrational Analysis
+    handle: ""
+    plataforma: substack
+    categoria: especialista        # su edge es la profundidad técnica en semis/fotónica (nuestro sector)
+    sectores: [semis, fotonica]
+    prioridad: alta
+    rss: ""
+    nota: "cartera y resultados publicados"
+  - nombre: Matt Gamber
+    handle: ""
+    plataforma: substack
+    categoria: stock_picker
+    sectores: [biotech]
+    prioridad: alta
+    rss: ""
+    nota: "carteras modelo publicadas por ADELANTADO (transparencia)"
   - nombre: Moody
     handle: "@MoodyWriter13"
     plataforma: x
     categoria: stock_picker
+    sectores: [multitematico]
     prioridad: alta
-    rss: null                 # X no tiene RSS → entrada manual (ops.inbox add)
-  - nombre: Matheus Lonning
-    handle: ""
-    plataforma: substack
-    categoria: stock_picker
-    prioridad: media
-    rss: ""                    # completar con el feed de Substack
+    rss: null                      # X no tiene RSS → entrada manual (ops.inbox add)
+    nota: "sumada por el operador"
   - nombre: The Scarcity Trade
     handle: ""
     plataforma: substack
-    categoria: especialista
-    prioridad: media
-    rss: ""
-  - nombre: PhotonCap
-    handle: ""
-    plataforma: x
-    categoria: especialista
-    prioridad: media
-    rss: null
-  - nombre: Shawarma Capital
-    handle: ""
-    plataforma: x
     categoria: difusor
-    prioridad: media
-    rss: null
+    sectores: [asia, semis]
+    prioridad: baja                # ⚠️ un solo año fuerte; estadísticas inconsistentes → a EVALUAR
+    rss: ""
+    nota: "⚠️ track record inconsistente — en evaluación"

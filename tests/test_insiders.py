@@ -49,6 +49,20 @@ def test_oportunista_none_asume_todo_discrecional():
     assert s.clase == "COMPRA_FUERTE"
 
 
+def test_cluster_de_compra_no_lo_borra_una_venta_concurrente():
+    # MP real: 6 insiders compran $4.1M oportunista pero hay ventas por $12.8M → neto negativo. La venta es RUIDO:
+    # NO debe tapar el cluster de compras. Debe salir COMPRA_FUERTE (informando el contexto de venta), no VENTA.
+    s = clasificar_insider(net_usd=-8_685_047, compradores=6, compras_usd=4_116_808,
+                           oportunista_usd=4_116_808, c_suite=5)
+    assert s.clase == "COMPRA_FUERTE" and s.bonus > 0 and "hubo ventas" in s.nota and s.c_suite == 5
+
+
+def test_solo_ventas_sin_cluster_sigue_siendo_venta():
+    # sin compra material (compradores 0) y neto vendedor → VENTA (informa, no penaliza). No cambia.
+    s = clasificar_insider(net_usd=-900_000, compradores=0, compras_usd=0.0)
+    assert s.clase == "VENTA" and s.bonus == 0.0
+
+
 def test_senal_desde_activity():
     act = _NS(net_usd=600_000, compradores=2, compras_netas_90d=600_000,
               compras_oportunistas_90d=600_000, compradores_c_suite=1)

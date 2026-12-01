@@ -47,16 +47,20 @@ def clasificar_insider(*, net_usd: float, compradores: int, compras_usd: float |
     # la materialidad para la señal FUERTE se mide sobre la compra OPORTUNISTA (la que predice), no la bruta.
     opp = oportunista_usd if oportunista_usd is not None else compra_ref
     sufijo_rol = f" ({c_suite} C-suite)" if c_suite else ""
-    if net_usd <= -_MIN_COMPRA_USD:
-        clase = "VENTA"                               # venta neta material → NO penaliza (ruido), solo se informa
-        nota = f"venta neta de insiders ${abs(net_usd):,.0f} (ruido: no penaliza)"
-    elif opp >= _FUERTE_USD and compradores >= _CLUSTER_MIN:
+    # contexto: si hubo ventas concurrentes (neto negativo pese a comprar), se INFORMA pero NO borra la señal de compra
+    # — la venta es ruido (impuestos/diversificación/10b5-1), la compra oportunista es la señal (Cohen-Malloy-Pomorski).
+    ctx_venta = f" [hubo ventas: neto ${net_usd:,.0f}]" if net_usd < 0 and compra_ref >= _MIN_COMPRA_USD else ""
+    # La COMPRA se evalúa PRIMERO y sobre las compras (no el neto): una venta concurrente no debe tapar un cluster.
+    if opp >= _FUERTE_USD and compradores >= _CLUSTER_MIN:
         clase = "COMPRA_FUERTE"                       # cluster + monto OPORTUNISTA fuerte = la mejor señal temprana
-        nota = f"CLUSTER oportunista: {compradores} insiders compraron ${opp:,.0f} discrecional{sufijo_rol}"
+        nota = f"CLUSTER oportunista: {compradores} insiders compraron ${opp:,.0f} discrecional{sufijo_rol}{ctx_venta}"
     elif compra_ref >= _MIN_COMPRA_USD and compradores >= 1:
         clase = "COMPRA"                              # compra material, pero sin cluster oportunista fuerte
         rutina = "" if opp >= _MIN_COMPRA_USD else " (mayormente programada 10b5-1)"
-        nota = f"{compradores} insider(s) compraron ${compra_ref:,.0f} a mercado{sufijo_rol}{rutina}"
+        nota = f"{compradores} insider(s) compraron ${compra_ref:,.0f} a mercado{sufijo_rol}{rutina}{ctx_venta}"
+    elif net_usd <= -_MIN_COMPRA_USD:
+        clase = "VENTA"                               # solo ventas (sin cluster de compra) → NO penaliza, se informa
+        nota = f"venta neta de insiders ${abs(net_usd):,.0f} (ruido: no penaliza)"
     else:
         clase = "NEUTRAL"
         nota = "sin compra de insiders material"

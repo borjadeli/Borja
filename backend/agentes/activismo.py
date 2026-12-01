@@ -1,0 +1,83 @@
+"""Señal de ACTIVISMO / smart money institucional (Fase discovery — doc 90 §5).
+
+Un SC 13D se filea cuando un inversor cruza el 5% de una empresa CON intención activista (influir en la gestión) — en
+~10 días del cruce. Es smart money TEMPRANO y DURO: alguien con convicción tomó una posición grande y lo dice. Más
+rápido que el 13F (45d de lag, pasivo) y más fuerte que el consenso de la web.
+
+El SC 13D ya se baja en el barrido del universo pero NADIE lo usaba (el score no lo miraba, el event_monitor no lo
+clasificaba). Acá se convierte en una señal del discovery: un nombre con un SC 13D FRESCO sube como candidato a deep
+(bonus al score). El SC 13G (pasivo, sin intención activista) es señal más débil → bonus menor. Determinista, $0 de LLM
+(solo red; la PRESENCIA + frescura del filing es la señal, sin parsear el contenido). El QUIÉN (qué activista, su track
+record) es un refinamiento posterior — requiere parsear el 13D o cruzar con un roster.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+_FRESCO_DIAS = 90                 # un 13D de los últimos ~3 meses sigue siendo material
+_BONUS_13D = 0.10                 # activista (intención de influir) — señal fuerte
+_BONUS_13D_A = 0.06              # enmienda (sube/baja participación) — menos nuevo
+_BONUS_13G = 0.04               # pasivo (>5% sin activismo) — señal débil
+
+
+@dataclass
+class SenalActivismo:
+    clase: str                   # ACTIVISTA | ENMIENDA | PASIVO
+    tipo_filing: str
+    dias_desde: int
+    bonus: float
+    nota: str
+
+
+def _tipo_a_clase(tipo: str) -> tuple[str, float] | None:
+    t = (tipo or "").upper().replace(" ", "")
+    if t.startswith("SC13D/A"):
+        return "ENMIENDA", _BONUS_13D_A
+    if t.startswith("SC13D"):
+        return "ACTIVISTA", _BONUS_13D
+    if t.startswith("SC13G"):
+        return "PASIVO", _BONUS_13G
+    return None
+
+
+def clasificar_activismo(filings, *, hoy: date | None = None, frescos_dias: int = _FRESCO_DIAS) -> SenalActivismo | None:
+    """Del conjunto de filings de un nombre, toma el SC 13D/G FRESCO más RELEVANTE (activista > enmienda > pasivo) y
+    lo clasifica. `filings` = lista con `.tipo` y `.fecha` (RecentFiling). None si no hay 13D/G fresco. $0."""
+    hoy = hoy or date.today()
+    mejor: SenalActivismo | None = None
+    for f in (filings or []):
+        cl = _tipo_a_clase(getattr(f, "tipo", ""))
+        if cl is None:
+            continue
+        clase, bonus = cl
+        fecha = getattr(f, "fecha", None)
+        try:
+            d = fecha.date() if hasattr(fecha, "date") else date.fromisoformat(str(fecha)[:10])
+        except Exception:  # noqa: BLE001
+            continue
+        dias = (hoy - d).days
+        if dias < 0 or dias > frescos_dias:
+            continue
+        s = SenalActivismo(clase=clase, tipo_filing=getattr(f, "tipo", ""), dias_desde=dias, bonus=bonus,
+                           nota=f"{clase.lower()} {getattr(f, 'tipo', '')} hace {dias}d (>5% declarado)")
+        if mejor is None or s.bonus > mejor.bonus:
+            mejor = s
+    return mejor
+
+
+def detectar_activismo_universo(tickers, *, filings_fn=None, hoy: date | None = None) -> dict[str, SenalActivismo]:
+    """Para cada ticker, baja los SC 13D/G (red) y clasifica. `filings_fn(ticker)->[RecentFiling]` inyectable (tests).
+    Best-effort. Devuelve solo los que tienen un 13D/G fresco."""
+    if filings_fn is None:
+        from backend.services.edgar import get_recent_filings
+        filings_fn = lambda tk: get_recent_filings(tk, tipos=("SC 13D", "SC 13D/A", "SC 13G"), dias=_FRESCO_DIAS + 10)  # noqa: E731
+    out: dict[str, SenalActivismo] = {}
+    for tk in tickers:
+        try:
+            s = clasificar_activismo(filings_fn(tk), hoy=hoy)
+        except Exception:  # noqa: BLE001 — un nombre que falla no frena el barrido
+            continue
+        if s is not None:
+            out[tk.upper()] = s
+    return out

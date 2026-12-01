@@ -231,3 +231,21 @@ def test_reval_ranking_no_lanza_typeerror_con_fechas_mixtas():
          "B": _NS(estado="EN_REVISION", clase_d4=None, fecha_deep="", conocido_hasta=None, latido=None)}
     out = revalidaciones_a_encolar(f, posiciones=set(), cap=2)   # no debe tirar TypeError
     assert set(out) == {"A", "B"}
+
+
+def test_cobertura_excluye_extranjeros_no_sec():
+    # review IA2 #3: los extranjeros (sin CIK) NO cuentan como error de EDGAR → no tumban la cobertura.
+    from dataclasses import dataclass as _dc
+    from backend.agentes.poller import pollear
+    @_dc
+    class _F:
+        ticker: str
+        estado: str = "VIGENTE"
+        conocido_hasta: str = "2026-01-01"
+        fecha_deep: str = "2026-01-01"
+        latido: object = None
+    # 3 US (ok) + 2 extranjeros → la cobertura es 3/3 = 100% (los extranjeros van a no_sec, no al denominador)
+    fichas = {"MP": _F("MP"), "OKLO": _F("OKLO"), "WOLF": _F("WOLF"),
+              "BESI.AS": _F("BESI.AS"), "7826.T": _F("7826.T")}
+    rp = pollear(fichas, filings_fn=lambda tk: [])
+    assert rp.consultados == 3 and rp.no_sec == 2 and rp.cobertura_ok() is True

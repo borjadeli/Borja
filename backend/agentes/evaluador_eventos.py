@@ -76,12 +76,14 @@ def evaluar_evento(evento, *, tesis_resumen: str = "", cliente=None) -> dict | N
 _TIER_PRIO = {"DURO": 0, "REVISION": 1, "DILUCION": 2, "TRIAGE": 3}
 
 
-def drenar_eventos(ledger, *, evaluar_fn=evaluar_evento, tesis_fn=None, cap: int = 5) -> dict:
+def drenar_eventos(ledger, *, evaluar_fn=evaluar_evento, tesis_fn=None, cap: int = 5, excluir=None) -> dict:
     """Atiende hasta `cap` eventos PENDIENTES del ledger (mayor impacto + MÁS VIEJOS primero → sin starvation, review
-    IA1 #10.4), los evalúa (web) y GUARDA la evidencia en el ledger. NO rutea la consecuencia acá: eso lo hace
-    `aplicar_consecuencias` (idempotente, recuperable — review IA1 #9). Devuelve {evaluados, costo}. El tope global acota."""
+    IA1 #10.4), los evalúa (web) y GUARDA la evidencia en el ledger. `excluir` = tickers a saltear (review IA2 #8: los
+    que YA están EN_REVISION los cubre la revalidación por estado → no gastar Haiku). NO rutea la consecuencia acá: eso
+    lo hace `aplicar_consecuencias` (idempotente, recuperable — review IA1 #9). Devuelve {evaluados, costo}."""
     tesis_fn = tesis_fn or (lambda _tk: "")
-    pend = sorted(ledger.pendientes(),
+    excl = {t.upper() for t in (excluir or set())}
+    pend = sorted([e for e in ledger.pendientes() if e.ticker.upper() not in excl],
                   key=lambda e: (_TIER_PRIO.get(e.tier, 9), e.registrado, e.ticker))[:max(0, cap)]
     costo = 0.0
     evaluados = 0

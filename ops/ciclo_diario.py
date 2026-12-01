@@ -10,7 +10,7 @@ import argparse
 import json
 import os
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from backend.agentes.ciclo import correr_ciclo
@@ -194,7 +194,10 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                     from backend.agentes.evento_ledger import EventoLedger
                     led = EventoLedger()
                     tesis = {tk.upper(): (getattr(f, "tesis_resumen", "") or "") for tk, f in fichas.items()}
-                    res_ev = drenar_eventos(led, tesis_fn=lambda tk: tesis.get(tk.upper(), ""), cap=5)
+                    # review IA2 #8: no gastar Haiku en eventos de fichas que YA están EN_REVISION (la revalidación por
+                    # estado ya las cubre); el evaluador atiende los leads de nombres que no están en revisión.
+                    en_rev = {tk.upper() for tk, f in fichas.items() if getattr(f, "estado", None) == "EN_REVISION"}
+                    res_ev = drenar_eventos(led, tesis_fn=lambda tk: tesis.get(tk.upper(), ""), cap=5, excluir=en_rev)
 
                     def _cerrar_candado(tk):   # review IA1 #10.2: revalidar DEBE cerrar el candado (EN_REVISION)
                         f = fichas.get(tk)
@@ -246,8 +249,12 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                             fichas[tk].estado = "EN_REVISION"; store.set(fichas[tk]); store.guardar()
                         q.encolar(tk, origen="REVALIDACION", prioridad="P1", motivo=motivo[:160])
 
+                    # #11.3 + review IA2 #6: no re-chequear si (a) ya se vio esta versión de tesis, o (b) la ficha se
+                    # (re)investigó en los últimos ~7 días (ese deep YA vio la caída → re-chequear sería un loop diario).
+                    _corte = (date.today() - timedelta(days=7)).isoformat()
                     seleccion = [tk for tk in nombres_a_chequear(fichas, _var, umbral_caida=0.15, cap=3)
-                                 if visto.get(tk) != (getattr(fichas[tk], "fecha_deep", None) or "")]
+                                 if visto.get(tk) != (getattr(fichas[tk], "fecha_deep", None) or "")
+                                 and (getattr(fichas[tk], "fecha_deep", None) or "") < _corte]
                     for i, tk in enumerate(seleccion):
                         fd = getattr(fichas[tk], "fecha_deep", None) or ""
                         try:

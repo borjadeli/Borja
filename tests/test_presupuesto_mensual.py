@@ -80,8 +80,8 @@ def test_disponible_para_cola_capea_contra_el_mes():
     assert disponible_para_cola(gastado_mes=90.0, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 0.0
     # gastado 72 → quedan 3 < tope diario 6 → 3 (el mes manda).
     assert disponible_para_cola(gastado_mes=72.0, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 3.0
-    # sin lectura del mes → cae al tope diario (fail-safe).
-    assert disponible_para_cola(gastado_mes=None, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 6.0
+    # sin lectura del mes → FAIL-CLOSED: 0 (review IA2 #4, no arriesgar el mes).
+    assert disponible_para_cola(gastado_mes=None, tope_mes=100.0, reserva_comite=25.0, tope_diario=6.0) == 0.0
 
 
 def test_hay_margen_mes_fail_closed():

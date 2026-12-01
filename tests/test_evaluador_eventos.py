@@ -68,3 +68,14 @@ def test_lead_sin_fuente_oficial_no_se_descarta(tmp_path):
     drenar_eventos(led, evaluar_fn=_fake, cap=5)
     acc = aplicar_consecuencias(led, encolar_fn=lambda tk, m: None)
     assert acc["revalidar"] == ["RXRX"]       # confianza baja igual abre revisión
+
+
+def test_drenaje_excluye_fichas_en_revision(tmp_path):
+    # review IA2 #8: no gastar Haiku en eventos de nombres que ya están EN_REVISION (los cubre la reval por estado).
+    led = EventoLedger(tmp_path / "ev.jsonl")
+    led.registrar([_ev("MP", items=["2.02"], accession="a1"), _ev("OKLO", items=["2.02"], accession="a2")])
+    visto = []
+    def _fake(ev, *, tesis_resumen=""):
+        visto.append(ev.ticker); return {"material": False, "consecuencia": "nada", "cost_usd": 0.0}
+    drenar_eventos(led, evaluar_fn=_fake, cap=5, excluir={"MP"})
+    assert visto == ["OKLO"]      # MP (EN_REVISION) se salteó

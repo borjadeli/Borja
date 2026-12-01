@@ -139,6 +139,11 @@ class RunnerSemanal:
         for d in getattr(research, "decisiones", []):
             if getattr(d, "dossier", None) is None or getattr(d, "verif", None) is None:
                 continue
+            # review IA2 #2: un dossier REUTILIZADO del cache no analizó nada nuevo → NO reescribir la ficha (si no,
+            # 'lava' una EN_REVISION de vuelta a VIGENTE con el dossier viejo, anulando candado/gate/dilución). El reloj
+            # rápido (zona) lo refresca el latido diario igual. Solo persisten las fichas ANALIZADAS este ciclo.
+            if getattr(d, "accion", None) == "reutilizado":
+                continue
             try:
                 vered = d.verif.veredicto
                 escribir_ficha_desde_dossier(

@@ -18,13 +18,14 @@ class ResultadoPoll:
     eventos: list[EventoClasificado] = field(default_factory=list)   # materiales (no IGNORAR), por nombre
     en_revision: list[str] = field(default_factory=list)            # tickers que pasaron a EN_REVISION
     duros: list[EventoClasificado] = field(default_factory=list)    # tier DURO (→ regla de salida, F2)
-    consultados: int = 0            # fichas que se intentaron pollear
-    errores: int = 0               # descargas que fallaron (filings_fn lanzó) — F5: distinguir 'vacío' de 'EDGAR caído'
+    consultados: int = 0            # fichas SEC que se intentaron pollear (excluye no-SEC, review IA2 #3)
+    errores: int = 0               # descargas que fallaron (filings_fn lanzó TimeoutError/RetryError) — EDGAR caído
+    no_sec: int = 0                # fichas sin CIK (extranjeras): NO cuentan como error (no reportan a la SEC)
 
     def cobertura_ok(self, *, umbral: float = 0.95) -> bool:
-        """F5 (2ª IA): ¿se resolvió ≥`umbral` de los tickers? El dead-man's switch solo debe marcar 'fresco' si el
-        poller VIO algo — si EDGAR estuvo caído/limitando, `get_recent_filings` devuelve [] y parecería 'sin eventos',
-        dejando el candado abierto sobre datos viejos. Con 0 fichas, no hay nada que vigilar → True (no bloquea)."""
+        """¿se resolvió ≥`umbral` de las fichas SEC? (review IA2 #3: los extranjeros SIN CIK no reportan a la SEC →
+        NO son 'error de EDGAR'; si contaran, con >5% de fichas extranjeras la cobertura daría siempre <95% y el
+        candado quedaría cerrado PARA SIEMPRE). El denominador son solo las fichas SEC consultadas. 0 SEC → True."""
         if self.consultados == 0:
             return True
         return (self.consultados - self.errores) / self.consultados >= umbral
@@ -44,9 +45,12 @@ def pollear(fichas: dict, *, filings_fn, hoy: date | None = None) -> ResultadoPo
     hoy = hoy or date.today()
     res = ResultadoPoll()
     for tk, f in (fichas or {}).items():
+        if _es_extranjero(tk):                       # review IA2 #3: no reporta a la SEC → NO entra en la cobertura
+            res.no_sec += 1                          #   (ni como consultado ni como error; lo cubre el TTL)
+            continue
         res.consultados += 1
         try:
-            filings = filings_fn(tk)                 # F5: un fallo de descarga LANZA → se cuenta como error (no 'vacío')
+            filings = filings_fn(tk)                 # un fallo de descarga LANZA → se cuenta como error (no 'vacío')
         except Exception:  # noqa: BLE001 — EDGAR caído / rate-limit → NO es 'sin eventos'; baja la cobertura
             res.errores += 1
             continue

@@ -157,9 +157,9 @@ def disponible_para_cola(*, gastado_mes: float | None, tope_mes: float, reserva_
                          tope_diario: float) -> float:
     """F3 (2ª IA): cuánto puede gastar el drenaje diario de la cola SIN romper el tope mensual ni el colchón del comité
     semanal. = min(tope_diario, max(0, tope_mes − gastado − reserva_comite)). Si no se pudo leer el gasto (None) →
-    fail-closed hacia el tope diario (no se arriesga el mes: devuelve el tope diario, el caller decide). Pura, $0."""
+    FAIL-CLOSED: devuelve 0 (review IA2 #4: no arriesgar el mes con el tope diario completo sin saber cuánto se gastó)."""
     if gastado_mes is None:
-        return tope_diario
+        return 0.0
     restante = max(0.0, tope_mes - gastado_mes - reserva_comite)
     return min(tope_diario, restante)
 

@@ -81,12 +81,15 @@ def prioridad_revalidacion(f) -> tuple:
     dist = getattr(lat, "dist_a_compra", None) if lat else None
     cercania = -abs(dist) if dist is not None else -9e9   # cerca de la zona (dist≈0) → más alta; sin dato → la más baja
     antiguedad = getattr(f, "fecha_deep", None) or getattr(f, "conocido_hasta", None) or ""
-    return (clase, cercania, "" if antiguedad == "" else _neg_fecha(antiguedad))
+    return (clase, cercania, _neg_fecha(antiguedad))      # review IA1 #13.2: SIEMPRE una tupla (no mezclar str/tuple)
 
 
 def _neg_fecha(fecha_iso: str):
-    """Para ordenar 'más vieja primero' dentro del mismo nivel de prioridad (fecha menor = más prioritaria)."""
-    return tuple(-int(x) for x in fecha_iso[:10].replace("-", " ").split() if x.isdigit())
+    """Para ordenar 'más vieja primero' dentro del mismo nivel de prioridad (fecha menor = más prioritaria). SIEMPRE
+    devuelve una tupla de 3 ints (sin fecha → (0,0,0)) → el desempate nunca compara tipos distintos (#13.2)."""
+    partes = [int(x) for x in str(fecha_iso)[:10].replace("-", " ").split() if x.isdigit()]
+    partes = (partes + [0, 0, 0])[:3]
+    return tuple(-x for x in partes)
 
 
 def revalidaciones_a_encolar(fichas, *, posiciones, cap: int = 3) -> list[str]:

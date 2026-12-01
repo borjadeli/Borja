@@ -124,7 +124,8 @@ def _filtros_embudo(candidatos, ips):
     return _invertible, _gigante_barato, int(ips.cfg.get("cupo_forzados", 8)), int(ips.cfg.get("cupo_gigantes", 2))
 
 
-def _seleccion_oportunidad(*, met: dict, cuellos: dict, posiciones: set, ips, contratos: dict | None = None):
+def _seleccion_oportunidad(*, met: dict, cuellos: dict, posiciones: set, ips, contratos: dict | None = None,
+                           persistir_cursor: bool = True):
     """r9 P1 (doc 80 §D): rankea las ficha-less por score de oportunidad + asigna carriles (banca/oportunidad),
     leyendo el store de fichas + el estado del cuello (nx). Determinista, $0 (salvo `contratos`, ya precomputado).
     La USAN el dry-run Y el run real ('dry-run = real'). `contratos` (r9a #3): ticker→ContratoFresco → suma el
@@ -170,6 +171,7 @@ def _seleccion_oportunidad(*, met: dict, cuellos: dict, posiciones: set, ips, co
     sel = asignar_carriles(posiciones=posiciones, fichas_zona=fichas_zona, fichas_estado=fichas_estado,
                            scores=scores, cupo_oportunidad=int(ips.cfg.get("cupo_oportunidad", 4)),
                            cupo_exploracion=int(ips.cfg.get("cupo_exploracion", 1)),   # carril de la cola power-law
+                           persistir_cursor=persistir_cursor,   # #15: el dry-run NO muta el cursor de exploración
                            contratos_nuevos=set(contratos))     # r9a #3c: carril contrato_nuevo
     return sel, scores, len(fichas)
 
@@ -393,7 +395,8 @@ def main() -> int:
                     print(f"  CONTRATO {cf.label.upper()} {tk}: {cf.contraparte or '—'} "
                           f"${cf.monto_usd:,.0f} (hace {cf.dias_desde:.0f}d) bonus +{cf.bonus}")
             sel_op, _sc, _nf = _seleccion_oportunidad(met=valor_met, cuellos=valor_cuellos,
-                                                      posiciones=posiciones, ips=ips, contratos=contratos)
+                                                      posiciones=posiciones, ips=ips, contratos=contratos,
+                                                      persistir_cursor=not args.dry_run)   # #15: dry-run no muta estado
             # P0-A (triangulación núcleo): UNA sola selección efectiva. `asignar_carriles` (arriba) YA eligió y capeó
             # con carriles explícitos → NO se vuelve a capear en el embudo (si no, el 2º corte tiraba nombres que ya
             # salieron de la shortlist → desaparecían de las dos vías). A DEEP van solo oportunidad + contrato (la BANCA
@@ -404,8 +407,9 @@ def main() -> int:
             # De la shortlist ficha-less se sacan los que el PM ya ve por otra vía (deep en curso o banca en zona).
             fuera_shortlist = forzar_deep | {t.upper() for t in sel_op.banca}
             scores_op = [fs for fs in _sc if fs.ticker.upper() not in fuera_shortlist]
-            from backend.agentes.radar_store import guardar_radar
-            guardar_radar(scores_op, hoy=date.today())   # P1: el PM DIARIO (despertar) carga este radar con su antigüedad
+            if not args.dry_run:                          # #15: el dry-run tampoco persiste el radar operativo
+                from backend.agentes.radar_store import guardar_radar
+                guardar_radar(scores_op, hoy=date.today())   # P1: el PM DIARIO (despertar) carga este radar con su antigüedad
             por_tk = {c[0].upper(): c[1] for c in candidatos}
             for tk in forzar_deep:
                 s = por_tk.get(tk)

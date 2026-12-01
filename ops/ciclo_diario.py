@@ -174,14 +174,19 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                 from backend.agentes.poller import revalidaciones_a_encolar, revalidaciones_por_tiempo
                 from backend.agentes.research_queue import ResearchQueue
                 q = ResearchQueue()
-                # por ESTADO (todas las EN_REVISION, no solo las de esta llamada) → cacha las que quedaron trabadas.
-                for tk in revalidaciones_a_encolar(fichas, posiciones=_posiciones()):
-                    q.encolar(tk, origen="REVALIDACION", prioridad="P2",
-                              motivo="ficha EN_REVISION por filing material (revalidar fundamentals)")
-                # EXTRANJEROS: el poller por evento no los ve (sin filings SEC) → revalidación por TIEMPO (TTL).
-                for tk in revalidaciones_por_tiempo(fichas, posiciones=_posiciones(), hoy=date.today()):
-                    q.encolar(tk, origen="TTL", prioridad="P2",
-                              motivo="extranjero sin filings SEC — revalidación por tiempo (TTL)")
+                # review IA1 #16: los 3 bloques (revalidaciones · eventos · gate contexto) son INDEPENDIENTES — un
+                # fallo en uno NO debe impedir los otros. Cada uno con su propio try.
+                try:
+                    # por ESTADO (todas las EN_REVISION, no solo las de esta llamada) → cacha las que quedaron trabadas.
+                    for tk in revalidaciones_a_encolar(fichas, posiciones=_posiciones()):
+                        q.encolar(tk, origen="REVALIDACION", prioridad="P2",
+                                  motivo="ficha EN_REVISION por filing material (revalidar fundamentals)")
+                    # EXTRANJEROS: el poller por evento no los ve (sin filings SEC) → revalidación por TIEMPO (TTL).
+                    for tk in revalidaciones_por_tiempo(fichas, posiciones=_posiciones(), hoy=date.today()):
+                        q.encolar(tk, origen="TTL", prioridad="P2",
+                                  motivo="extranjero sin filings SEC — revalidación por tiempo (TTL)")
+                except Exception as e:  # noqa: BLE001 — un fallo en revalidaciones no frena eventos/gate contexto
+                    print(f"  aviso: no pude encolar revalidaciones: {e}")
                 # Fase 2: EVALUAR los leads del ledger (web liviano) → los materiales encolan revalidación / dejan
                 # alerta al PM. Acotado por el tope global del mes (base._gate_presupuesto) + un cupo por corrida.
                 try:

@@ -133,6 +133,17 @@ class Ficha:
         return cls(**d)
 
 
+def _fecha_investigacion(dossier, hoy: date) -> str:
+    """Fecha en que el dossier fue REALMENTE investigado (review IA1 #14: un dossier reutilizado del cache NO debe
+    aparentar re-investigación de hoy). Se deriva de `meta.created_at`; si no está, cae a hoy (dossier fresco)."""
+    meta = getattr(dossier, "meta", None)
+    creado = getattr(meta, "created_at", None) if meta else None
+    try:
+        return creado.date().isoformat() if hasattr(creado, "date") else (str(creado)[:10] or hoy.isoformat())
+    except Exception:  # noqa: BLE001
+        return hoy.isoformat()
+
+
 def evaluar_vigencia(ficha: Ficha, *, ultimo_filing: str | None = None, hoy: date | None = None) -> str:
     """Vigencia por EVENTO (doc 80 §F), no TTL. Devuelve el estado nuevo (no lo fuerza): VENCIDA si pasó el tope
     duro; EN_REVISION si apareció un 10-Q/10-K POSTERIOR a lo que vio la tesis (comprar exige revisión posterior
@@ -411,7 +422,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         dossier_id=dossier_id, visto_hasta=visto_hasta, estado="VIGENTE", tope_duro=None,
         escenarios=escen, dilucion_total=dil, deuda_neta=deuda_neta, acciones=acciones, caja=caja,
         instrumentos=instrumentos,
-        falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=hoy.isoformat(),
+        falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=_fecha_investigacion(dossier, hoy),
         datos_conflicted=datos_conflicted,
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])

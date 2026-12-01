@@ -220,3 +220,14 @@ def test_revalidaciones_por_tiempo_solo_extranjeros_viejos():
     out = revalidaciones_por_tiempo(fichas, posiciones={"BESI.AS"}, hoy=_d(2026, 11, 27), dias=30, cap=5)
     assert "7826.T" in out and "KSPI" not in out and "MP" not in out and "DLO" not in out
     assert "BESI.AS" not in out               # es tenencia → la cubre la regla de salida
+
+
+def test_reval_ranking_no_lanza_typeerror_con_fechas_mixtas():
+    # review IA1 #13.2: fichas de igual prioridad, una con fecha_deep y otra sin → el desempate NO debe mezclar tipos.
+    from types import SimpleNamespace as _NS
+
+    from backend.agentes.poller import revalidaciones_a_encolar
+    f = {"A": _NS(estado="EN_REVISION", clase_d4=None, fecha_deep="2026-11-01", conocido_hasta=None, latido=None),
+         "B": _NS(estado="EN_REVISION", clase_d4=None, fecha_deep="", conocido_hasta=None, latido=None)}
+    out = revalidaciones_a_encolar(f, posiciones=set(), cap=2)   # no debe tirar TypeError
+    assert set(out) == {"A", "B"}

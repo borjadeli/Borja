@@ -145,3 +145,22 @@ def test_pre_revenue_con_contrato_tiene_brecha():
     assert c.momentum_raw is not None
     # sin ventas y SIN contrato → sigue None (solo exploración)
     assert candidato_desde_metricas("X", cluster="n", metricas={"enterprise_value": 1e9}).brecha_raw is None
+
+
+def test_cursor_exploracion_reinicia_la_vuelta(tmp_path):
+    # review IA1 #15: al verse TODOS los candidatos, la vuelta REINICIA (el cursor no queda pegado en los primeros).
+    from backend.agentes.oportunidad import _rotar_exploracion
+    cur = tmp_path / "c.json"
+    assert _rotar_exploracion(["A", "B"], 1, cursor_path=cur) == ["A"]
+    assert _rotar_exploracion(["A", "B"], 1, cursor_path=cur) == ["B"]   # rota al 2º
+    # ya se vieron los 2 → reinicia la vuelta (vuelve a A), no queda pegado
+    assert _rotar_exploracion(["A", "B"], 1, cursor_path=cur) == ["A"]
+
+
+def test_cursor_exploracion_dry_run_no_muta(tmp_path):
+    # review IA1 #15: persistir=False (dry-run) NO modifica el cursor.
+    from backend.agentes.oportunidad import _rotar_exploracion
+    cur = tmp_path / "c.json"
+    _rotar_exploracion(["A", "B"], 1, cursor_path=cur, persistir=False)
+    assert not cur.exists()                      # no se escribió
+    assert _rotar_exploracion(["A", "B"], 1, cursor_path=cur) == ["A"]   # el real sigue empezando por A

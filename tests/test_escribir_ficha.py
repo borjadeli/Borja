@@ -52,3 +52,16 @@ def test_fail_marca_rota_la_ficha_previa(tmp_path):
 def test_fail_sin_ficha_previa_no_crea(tmp_path):
     store = StoreFichas(tmp_path / "f.json")
     assert escribir_ficha_desde_dossier("ZZZ", None, "fail", store=store) is None
+
+
+def test_fecha_deep_de_dossier_reutilizado_es_la_de_investigacion(tmp_path):
+    # review IA1 #14: un dossier reutilizado del cache NO debe aparentar re-investigación de hoy → fecha_deep = meta.created_at.
+    from datetime import datetime, timezone
+    from tests.test_packet_pm import _Dossier, _Inv, _E, _Fals, _ESC
+    store = StoreFichas(tmp_path / "f.json")
+    dossier = _Dossier(_Inv("satelite"), [_E(**e) for e in _ESC], _Fals("x", "2027-06-30"))
+    # el dossier fue creado hace semanas (meta.created_at), aunque la ficha se escriba hoy
+    dossier.meta = type("M", (), {"created_at": datetime(2026, 10, 15, tzinfo=timezone.utc)})()
+    f = escribir_ficha_desde_dossier("MP", dossier, "pass", store=store,
+                                     datos={"acciones": 100e6, "deuda_neta": 0.0, "precio": 18.0})
+    assert f.fecha_deep == "2026-10-15"          # la fecha REAL de investigación, no hoy

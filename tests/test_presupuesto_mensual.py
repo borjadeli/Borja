@@ -113,3 +113,36 @@ def test_cap_mes_none_es_fail_closed(monkeypatch):
     import pytest
     with pytest.raises(PresupuestoAgotado):
         pres.verificar_tope_o_abortar("test")
+
+
+def test_reserva_para_agentes_de_decision(monkeypatch):
+    # review IA2 #4: con gasto=90 y tope=100 (reserva 15): el RESEARCH se corta (90 > 100-15=85) pero el comité
+    # de DECISIÓN sigue (90 < 100). Así el comité no muere a mitad de mes.
+    import backend.agentes.presupuesto as pres
+    from backend.agentes.base import PresupuestoAgotado
+    monkeypatch.setattr(pres, "_CAP_MES_CACHE", 100.0)
+    monkeypatch.setattr(pres, "cap_mes", lambda: 100.0)
+    monkeypatch.setattr(pres, "_reserva_decision", lambda: 15.0)
+    monkeypatch.setattr(pres, "gastado_mes_usd", lambda *a, **k: 90.0)
+    import pytest
+    # research (analista/evaluador) → abortado (90 > 85)
+    with pytest.raises(PresupuestoAgotado):
+        pres.verificar_tope_o_abortar("analista")
+    with pytest.raises(PresupuestoAgotado):
+        pres.verificar_tope_o_abortar("evaluador-eventos")
+    # decisión (pm/auditor/triage) → NO aborta (90 < 100)
+    pres.verificar_tope_o_abortar("pm")
+    pres.verificar_tope_o_abortar("auditor")
+    pres.verificar_tope_o_abortar("triage")
+
+
+def test_acumulador_no_persistido_resetea_por_mes(monkeypatch):
+    # review IA2: el acumulador de gasto no-persistido se resetea al cambiar de mes (no arrastra meses previos).
+    import backend.agentes.presupuesto as pres
+    monkeypatch.setattr(pres, "_mes_actual", lambda: "2026-11")
+    pres._GASTO_NO_PERSISTIDO = 0.0; pres._GASTO_NP_MES = ""
+    pres.registrar_gasto_no_persistido(5.0)
+    assert pres._GASTO_NO_PERSISTIDO == 5.0
+    monkeypatch.setattr(pres, "_mes_actual", lambda: "2026-12")   # cambió el mes
+    pres.registrar_gasto_no_persistido(2.0)
+    assert pres._GASTO_NO_PERSISTIDO == 2.0                       # reseteó (no 7.0)

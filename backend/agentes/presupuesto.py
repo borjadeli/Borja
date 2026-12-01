@@ -106,11 +106,35 @@ def gastado_mes_usd(hoy: date | None = None, *, session=None) -> float | None:
 # BACKSTOP que ningún canal puede pasar: Triage/PM/Auditor/re-evals/loops agénticos también cuentan. Un gasto cuyo
 # registro en llm_calls FALLÓ se acumula en memoria (`_GASTO_NO_PERSISTIDO`) para que igual cuente contra el tope.
 _GASTO_NO_PERSISTIDO: float = 0.0
+_GASTO_NP_MES: str = ""              # mes (YYYY-MM) del acumulador — review IA2: se resetea al cambiar de mes
+
+# Agentes de DECISIÓN (review IA2 #4): el tope global frena el RESEARCH nuevo pero NO las decisiones — si no, al llegar
+# al tope el comité se muere a mitad de mes (triage/PM/auditor abortan) y no hay ninguna decisión hasta fin de mes. Los
+# decisores acceden hasta el tope COMPLETO; el research se corta antes (tope − reserva). El triage es casi gratis y gatea
+# todo → va acá (respaldo).
+_AGENTES_DECISION = {"triage", "pm", "auditor", "juicio_pm", "pm_loop", "pm_gather"}
+
+
+def _reserva_decision() -> float:
+    try:
+        from backend.agentes.ips import IPS
+        return float(IPS.cargar().cfg.get("reserva_decision_usd", 15.0))
+    except Exception:  # noqa: BLE001
+        return 15.0
+
+
+def _mes_actual() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m")
 
 
 def registrar_gasto_no_persistido(usd: float) -> None:
-    """Un costo que NO se pudo escribir en llm_calls (fail-silent) igual debe contar contra el tope global."""
-    global _GASTO_NO_PERSISTIDO
+    """Un costo que NO se pudo escribir en llm_calls (fail-silent) igual debe contar contra el tope global. Se resetea
+    al cambiar de mes (review IA2: si no, el acumulador del proceso del scheduler arrastraba el gasto de meses previos)."""
+    global _GASTO_NO_PERSISTIDO, _GASTO_NP_MES
+    m = _mes_actual()
+    if m != _GASTO_NP_MES:
+        _GASTO_NO_PERSISTIDO = 0.0
+        _GASTO_NP_MES = m
     _GASTO_NO_PERSISTIDO += max(0.0, float(usd or 0.0))
 
 
@@ -136,11 +160,17 @@ def cap_mes() -> float | None:
 
 def verificar_tope_o_abortar(agente: str = "llm") -> None:
     """BACKSTOP global (chokepoint ÚNICO, review IA1 #4.5): antes de CUALQUIER llamada LLM real (Agente Y las funciones
-    legacy de services/llm.py), si el mes alcanzó el tope → PresupuestoAgotado. Fail-closed: cap None o gasto None → aborta."""
+    legacy de services/llm.py), si el mes alcanzó el tope EFECTIVO del agente → PresupuestoAgotado. Fail-closed: cap None
+    o gasto None → aborta. El RESEARCH se corta en (tope − reserva); los agentes de DECISIÓN acceden al tope completo
+    (review IA2 #4: el comité no debe morir a mitad de mes)."""
     from datetime import date
     c = cap_mes()
-    if c is None or not hay_margen_mes(cap_mes=c, gastado_mes=gastado_mes_usd(date.today())):
-        raise PresupuestoAgotado(f"{agente}: tope global del mes alcanzado (${c if c is not None else '?'}) — "
+    if c is None:
+        raise PresupuestoAgotado(f"{agente}: no se pudo leer el tope del mes — fail-closed, no se autoriza la llamada")
+    efectivo = c if (agente or "").lower() in _AGENTES_DECISION else max(0.0, c - _reserva_decision())
+    if not hay_margen_mes(cap_mes=efectivo, gastado_mes=gastado_mes_usd(date.today())):
+        tipo = "decisión" if (agente or "").lower() in _AGENTES_DECISION else "research"
+        raise PresupuestoAgotado(f"{agente}: tope {tipo} del mes alcanzado (${efectivo:.0f} de ${c:.0f}) — "
                                  f"no se autoriza la llamada")
 
 

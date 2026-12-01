@@ -7,8 +7,8 @@ from backend.agentes.activismo import clasificar_activismo, detectar_activismo_u
 HOY = date(2026, 12, 1)
 
 
-def _f(tipo, fecha):
-    return _NS(tipo=tipo, fecha=fecha)
+def _f(tipo, fecha, titular=None):
+    return _NS(tipo=tipo, fecha=fecha, titular=titular)
 
 
 def test_13d_fresco_es_activista():
@@ -38,6 +38,21 @@ def test_sin_13d_es_none():
 def test_enmienda_13d_a():
     s = clasificar_activismo([_f("SC 13D/A", "2026-11-20")], hoy=HOY)
     assert s.clase == "ENMIENDA"
+
+
+def test_13g_a_es_senal_mas_debil_que_13g():
+    # una enmienda pasiva (13G/A) no es un cruce nuevo del 5% → clase y bonus menores que un 13G inicial.
+    s = clasificar_activismo([_f("SC 13G/A", "2026-11-20")], hoy=HOY)
+    g = clasificar_activismo([_f("SC 13G", "2026-11-20")], hoy=HOY)
+    assert s.clase == "PASIVO_ENMIENDA" and s.bonus < g.bonus
+
+
+def test_gestor_pasivo_puro_en_13g_se_ignora():
+    # un 13G de BlackRock/Vanguard es mecánico (cruzan por tamaño) → se descarta si el filing trae el filer.
+    assert clasificar_activismo([_f("SC 13G", "2026-11-20", titular="BlackRock Inc.")], hoy=HOY) is None
+    # un 13G de un fondo especializado (nombre no pasivo) SÍ cuenta.
+    s = clasificar_activismo([_f("SC 13G", "2026-11-20", titular="Perceptive Advisors LLC")], hoy=HOY)
+    assert s is not None and s.clase == "PASIVO"
 
 
 def test_detectar_universo():

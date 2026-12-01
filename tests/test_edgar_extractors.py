@@ -128,6 +128,41 @@ def test_parse_form4_excluye_compra_en_oferta():
     assert edgar._parse_form4("basura {") == []
 
 
+# Form 4 con rol (reportingOwnerRelationship) + flag 10b5-1 (aff10b5One) → rol/planificada por transacción.
+_FORM4_ROL_XML = """<?xml version="1.0"?>
+<ownershipDocument>
+  <reportingOwner><reportingOwnerRelationship>
+    <isOfficer>1</isOfficer><officerTitle>Chief Executive Officer</officerTitle>
+  </reportingOwnerRelationship></reportingOwner>
+  <aff10b5One>1</aff10b5One>
+  <nonDerivativeTransaction>
+    <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+    <transactionAmounts>
+      <transactionShares><value>1000</value></transactionShares>
+      <transactionPricePerShare><value>10.00</value></transactionPricePerShare>
+    </transactionAmounts>
+  </nonDerivativeTransaction>
+</ownershipDocument>"""
+
+
+def test_parse_form4_captura_rol_y_plan_10b5_1():
+    txs = edgar._parse_form4(_FORM4_ROL_XML)
+    assert txs[0]["rol"] == "c_suite" and txs[0]["planificada"] is True
+
+
+def test_get_insider_activity_separa_oportunista_y_c_suite(monkeypatch):
+    from backend.services.edgar import RecentFiling
+    from datetime import datetime
+    monkeypatch.setattr(edgar, "_cache_read", lambda k: None)
+    monkeypatch.setattr(edgar, "_cache_write", lambda k, d: None)
+    monkeypatch.setattr(edgar, "get_recent_filings",
+                        lambda t, **k: [RecentFiling("4", datetime(2026, 6, 1), "a-1", "d.xml", "u/xslF345X06/o.xml")])
+    monkeypatch.setattr(edgar, "_fetch_text", lambda u: _FORM4_ROL_XML)
+    a = edgar.get_insider_activity("X", dias=365)
+    # compra del CEO pero bajo plan 10b5-1 → cuenta como compra, pero NO como oportunista; C-suite sí.
+    assert a.compras_netas_90d == 10000.0 and a.compras_oportunistas_90d == 0.0 and a.compradores_c_suite == 1
+
+
 def test_form4_raw_xml_url_saca_prefijo_xsl():
     u = "https://www.sec.gov/Archives/edgar/data/1/000199/xslF345X06/ownership.xml"
     assert edgar._form4_raw_xml_url(u) == "https://www.sec.gov/Archives/edgar/data/1/000199/ownership.xml"

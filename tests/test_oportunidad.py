@@ -164,3 +164,25 @@ def test_cursor_exploracion_dry_run_no_muta(tmp_path):
     _rotar_exploracion(["A", "B"], 1, cursor_path=cur, persistir=False)
     assert not cur.exists()                      # no se escribió
     assert _rotar_exploracion(["A", "B"], 1, cursor_path=cur) == ["A"]   # el real sigue empezando por A
+
+
+def test_incremental_smart_money_entra_y_desplaza():
+    # doc 90 §7: el bonus de smart money cambia quién entra al cupo de deep → se mide (control vs tratamiento).
+    from backend.agentes.oportunidad import medir_incremental_smart_money
+    def mk(t, g, b=0.0):
+        c = candidato_desde_metricas(t, cluster="x",
+                                     metricas={"enterprise_value": 4e9, "revenue": 1e9, "revenue_growth_yoy": g})
+        c.bonus = b
+        return c
+    # A>B>C>D por growth; sin bonus el cupo=2 es [A,B]. Una COMPRA_FUERTE de insiders en C (bonus 0.15) lo mete y saca a B.
+    inc = medir_incremental_smart_money([mk("A", 40), mk("B", 35), mk("C", 30, 0.15), mk("D", 25)], cupo=2)
+    assert inc.control == ["A", "B"] and inc.tratamiento == ["A", "C"]
+    assert inc.entraron == ["C"] and inc.desplazados == ["B"] and inc.bonos == {"C": 0.15}
+
+
+def test_incremental_sin_senal_no_cambia_nada():
+    from backend.agentes.oportunidad import medir_incremental_smart_money
+    met = {"enterprise_value": 4e9, "revenue": 1e9, "revenue_growth_yoy": 25.0}
+    cands = [candidato_desde_metricas(t, cluster="x", metricas=met) for t in ("A", "B", "C")]
+    inc = medir_incremental_smart_money(cands, cupo=2)
+    assert inc.entraron == [] and inc.desplazados == [] and inc.bonos == {}

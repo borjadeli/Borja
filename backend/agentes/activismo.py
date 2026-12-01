@@ -18,12 +18,24 @@ from datetime import date
 _FRESCO_DIAS = 90                 # un 13D de los últimos ~3 meses sigue siendo material
 _BONUS_13D = 0.10                 # activista (intención de influir) — señal fuerte
 _BONUS_13D_A = 0.06              # enmienda (sube/baja participación) — menos nuevo
-_BONUS_13G = 0.04               # pasivo (>5% sin activismo) — señal débil
+_BONUS_13G = 0.04               # pasivo (>5% sin activismo, cruce NUEVO) — señal débil
+_BONUS_13G_A = 0.02             # enmienda pasiva (no es cruce nuevo del 5%) — señal muy débil
+
+# Gestores puramente PASIVOS (index/ETF): un 13G suyo es mecánico (cruzan el 5% por TAMAÑO, no por convicción) → ruido.
+# IA2: excluir gestores pasivos puros del 13G. Se aplica si el filing trae el nombre del filer (`.titular`/`.filer`);
+# si no viene, no se puede filtrar (RecentFiling no lo trae hoy — requiere parsear el header del 13G).
+_GESTORES_PASIVOS = ("blackrock", "vanguard", "state street", "ssga", "fmr ", "fidelity", "geode",
+                     "dimensional fund", "northern trust", "charles schwab", "invesco", "ishares")
+
+
+def _es_gestor_pasivo(nombre: str) -> bool:
+    n = (nombre or "").lower()
+    return bool(n) and any(k in n for k in _GESTORES_PASIVOS)
 
 
 @dataclass
 class SenalActivismo:
-    clase: str                   # ACTIVISTA | ENMIENDA | PASIVO
+    clase: str                   # ACTIVISTA | ENMIENDA | PASIVO | PASIVO_ENMIENDA
     tipo_filing: str
     dias_desde: int
     bonus: float
@@ -36,6 +48,8 @@ def _tipo_a_clase(tipo: str) -> tuple[str, float] | None:
         return "ENMIENDA", _BONUS_13D_A
     if t.startswith("SC13D"):
         return "ACTIVISTA", _BONUS_13D
+    if t.startswith("SC13G/A"):          # enmienda pasiva: no es un cruce nuevo del 5% → señal muy débil
+        return "PASIVO_ENMIENDA", _BONUS_13G_A
     if t.startswith("SC13G"):
         return "PASIVO", _BONUS_13G
     return None
@@ -43,7 +57,8 @@ def _tipo_a_clase(tipo: str) -> tuple[str, float] | None:
 
 def clasificar_activismo(filings, *, hoy: date | None = None, frescos_dias: int = _FRESCO_DIAS) -> SenalActivismo | None:
     """Del conjunto de filings de un nombre, toma el SC 13D/G FRESCO más RELEVANTE (activista > enmienda > pasivo) y
-    lo clasifica. `filings` = lista con `.tipo` y `.fecha` (RecentFiling). None si no hay 13D/G fresco. $0."""
+    lo clasifica. `filings` = lista con `.tipo` y `.fecha` (RecentFiling). Un 13G de un gestor PASIVO conocido
+    (index/ETF) se ignora si el filing trae el nombre del filer. None si no hay 13D/G fresco. $0."""
     hoy = hoy or date.today()
     mejor: SenalActivismo | None = None
     for f in (filings or []):
@@ -51,6 +66,11 @@ def clasificar_activismo(filings, *, hoy: date | None = None, frescos_dias: int 
         if cl is None:
             continue
         clase, bonus = cl
+        # un 13G/13G/A de un gestor pasivo puro (BlackRock/Vanguard/…) es ruido mecánico → se descarta (si hay nombre).
+        if clase in ("PASIVO", "PASIVO_ENMIENDA"):
+            titular = getattr(f, "titular", None) or getattr(f, "filer", None) or ""
+            if _es_gestor_pasivo(titular):
+                continue
         fecha = getattr(f, "fecha", None)
         try:
             d = fecha.date() if hasattr(fecha, "date") else date.fromisoformat(str(fecha)[:10])

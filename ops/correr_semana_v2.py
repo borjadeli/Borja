@@ -172,12 +172,41 @@ def _seleccion_oportunidad(*, met: dict, cuellos: dict, posiciones: set, ips, co
         c.bonus = min(0.20, bonus)
         cand.append(c)
     scores = rankear_oportunidades(cand)
+    cupo_op = int(ips.cfg.get("cupo_oportunidad", 4))
+    # doc 90 §7: mide el efecto INCREMENTAL del smart money en el cupo de deep (control sin bonus vs tratamiento con
+    # bonus) y lo registra. NO cambia la selección — solo deja el rastro para medir alpha incremental (no circular).
+    if persistir_cursor:                                       # solo en la corrida real (el dry-run no ensucia el ledger)
+        _registrar_incremental_smart_money(cand, cupo=cupo_op)
     sel = asignar_carriles(posiciones=posiciones, fichas_zona=fichas_zona, fichas_estado=fichas_estado,
-                           scores=scores, cupo_oportunidad=int(ips.cfg.get("cupo_oportunidad", 4)),
+                           scores=scores, cupo_oportunidad=cupo_op,
                            cupo_exploracion=int(ips.cfg.get("cupo_exploracion", 1)),   # carril de la cola power-law
                            persistir_cursor=persistir_cursor,   # #15: el dry-run NO muta el cursor de exploración
                            contratos_nuevos=set(contratos))     # r9a #3c: carril contrato_nuevo
     return sel, scores, len(fichas)
+
+
+def _registrar_incremental_smart_money(candidatos, *, cupo: int) -> None:
+    """Corre la medición control/tratamiento (doc 90 §7) y la appendea a data/corridas/incremental_smart_money.jsonl.
+    Best-effort: si falla, NO frena la corrida (es instrumentación, no decisión)."""
+    try:
+        from backend.agentes.oportunidad import medir_incremental_smart_money
+        inc = medir_incremental_smart_money(candidatos, cupo=cupo)
+        if not inc.bonos:                                     # nadie tuvo señal esta corrida → nada que medir
+            return
+        import json
+        from datetime import date
+        from pathlib import Path
+        rec = {"fecha": date.today().isoformat(), "cupo": inc.cupo, "entraron": inc.entraron,
+               "desplazados": inc.desplazados, "tratamiento": inc.tratamiento, "control": inc.control,
+               "bonos": inc.bonos}
+        p = Path(__file__).resolve().parent.parent / "data" / "corridas" / "incremental_smart_money.jsonl"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with p.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        if inc.entraron or inc.desplazados:
+            print(f"  SMART MONEY incremental: entraron por señal {inc.entraron} · desplazaron {inc.desplazados}")
+    except Exception as e:  # noqa: BLE001
+        print(f"  (incremental smart money no registrado: {e})")
 
 
 def _dry_run_oportunidad(*, met: dict, cuellos: dict, posiciones: set, ips) -> None:

@@ -9,7 +9,10 @@ en X (a menudo ya consenso). Acá se convierte en una señal del discovery: un n
 Qué es señal y qué NO (evidencia):
 - La VENTA de insiders es RUIDO (venden por diversificación, impuestos, liquidez) → NO penaliza, solo informa.
 - La COMPRA a mercado (código P) es la señal; más fuerte si es CLUSTER (varios insiders) y de MONTO material.
-- Grants/ejercicios/tax ya se excluyen en el parser (solo P/S). Determinista, $0 (la red la hace el caller).
+- La compra OPORTUNISTA (discrecional) predice el retorno; la RUTINARIA (plan 10b5-1 programado) NO
+  (Cohen-Malloy-Pomorski 2012) → la señal fuerte exige compra oportunista, no solo monto.
+- El ROL pondera: una compra del CEO/CFO (C-suite) pesa más que la de un director o un 10%-owner pasivo.
+- Grants/ejercicios/tax y las compras en OFERTA/PIPE ya se excluyen en el parser. Determinista, $0 (red = caller).
 """
 from __future__ import annotations
 
@@ -31,32 +34,45 @@ class SenalInsider:
     compradores: int
     bonus: float
     nota: str
+    c_suite: int = 0               # de los compradores, cuántos C-suite (CEO/CFO/Pres/COO)
 
 
-def clasificar_insider(*, net_usd: float, compradores: int, compras_usd: float | None = None) -> SenalInsider:
+def clasificar_insider(*, net_usd: float, compradores: int, compras_usd: float | None = None,
+                       oportunista_usd: float | None = None, c_suite: int = 0) -> SenalInsider:
     """Clasifica la actividad de insiders. `net_usd` = compras − ventas a mercado; `compradores` = Form 4 distintos con
-    compra neta (cluster); `compras_usd` = compras brutas (si se pasa, se usa para la materialidad en vez del neto)."""
+    compra neta (cluster); `compras_usd` = compras brutas (materialidad). `oportunista_usd` = compra discrecional (no
+    10b5-1) — es la que habilita la señal FUERTE; si es None se asume todo oportunista (compat). `c_suite` = cuántos
+    compradores son CEO/CFO/Pres/COO (rol de mayor señal)."""
     compra_ref = compras_usd if compras_usd is not None else net_usd
+    # la materialidad para la señal FUERTE se mide sobre la compra OPORTUNISTA (la que predice), no la bruta.
+    opp = oportunista_usd if oportunista_usd is not None else compra_ref
+    sufijo_rol = f" ({c_suite} C-suite)" if c_suite else ""
     if net_usd <= -_MIN_COMPRA_USD:
         clase = "VENTA"                               # venta neta material → NO penaliza (ruido), solo se informa
         nota = f"venta neta de insiders ${abs(net_usd):,.0f} (ruido: no penaliza)"
-    elif compra_ref >= _FUERTE_USD and compradores >= _CLUSTER_MIN:
-        clase = "COMPRA_FUERTE"                       # cluster + monto fuerte = la mejor señal temprana
-        nota = f"CLUSTER de insiders: {compradores} compraron ${compra_ref:,.0f} a mercado"
+    elif opp >= _FUERTE_USD and compradores >= _CLUSTER_MIN:
+        clase = "COMPRA_FUERTE"                       # cluster + monto OPORTUNISTA fuerte = la mejor señal temprana
+        nota = f"CLUSTER oportunista: {compradores} insiders compraron ${opp:,.0f} discrecional{sufijo_rol}"
     elif compra_ref >= _MIN_COMPRA_USD and compradores >= 1:
-        clase = "COMPRA"
-        nota = f"{compradores} insider(s) compraron ${compra_ref:,.0f} a mercado"
+        clase = "COMPRA"                              # compra material, pero sin cluster oportunista fuerte
+        rutina = "" if opp >= _MIN_COMPRA_USD else " (mayormente programada 10b5-1)"
+        nota = f"{compradores} insider(s) compraron ${compra_ref:,.0f} a mercado{sufijo_rol}{rutina}"
     else:
         clase = "NEUTRAL"
         nota = "sin compra de insiders material"
-    return SenalInsider(clase=clase, net_usd=net_usd, compradores=compradores, bonus=_BONUS[clase], nota=nota)
+    return SenalInsider(clase=clase, net_usd=net_usd, compradores=compradores, bonus=_BONUS[clase], nota=nota,
+                        c_suite=c_suite)
 
 
 def senal_desde_activity(activity) -> SenalInsider:
     """Desde un `Form4Activity` (edgar.get_insider_activity) → SenalInsider."""
     return clasificar_insider(net_usd=float(getattr(activity, "net_usd", 0.0) or 0.0),
                               compradores=int(getattr(activity, "compradores", 0) or 0),
-                              compras_usd=float(getattr(activity, "compras_netas_90d", 0.0) or 0.0))
+                              compras_usd=float(getattr(activity, "compras_netas_90d", 0.0) or 0.0),
+                              oportunista_usd=(float(activity.compras_oportunistas_90d)
+                                               if getattr(activity, "compras_oportunistas_90d", None) is not None
+                                               else None),
+                              c_suite=int(getattr(activity, "compradores_c_suite", 0) or 0))
 
 
 def detectar_insiders_universo(tickers, *, fetch_fn=None, dias: int = 180) -> dict[str, SenalInsider]:

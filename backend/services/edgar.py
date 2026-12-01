@@ -74,6 +74,8 @@ class Form4Activity:
     transacciones: list[dict[str, Any]] = field(default_factory=list)
     ventana_dias: int = 90
     compradores: int = 0            # Form 4 DISTINTOS con compra neta (proxy de CLUSTER: varios insiders comprando)
+    compras_oportunistas_90d: float = 0.0  # USD comprado DISCRECIONAL (NO bajo plan 10b5-1) — la señal que predice
+    compradores_c_suite: int = 0    # de los compradores, cuántos son C-suite (CEO/CFO/Pres/COO) — rol de mayor señal
 
     @property
     def net_usd(self) -> float:
@@ -729,6 +731,38 @@ def _es_compra_en_oferta(texto: str) -> bool:
     return any(k in t for k in _FORM4_OFERTA)
 
 
+# Una compra bajo un plan 10b5-1 es PROGRAMADA (se fijó con antelación, no reacciona a información nueva) → es RUTINA,
+# no convicción oportunista. Cohen-Malloy-Pomorski (2012): las compras OPORTUNISTAS (discrecionales) predicen el retorno;
+# las rutinarias no. El flag está en <aff10b5One> (Form 4 post-2022) o en un footnote que menciona el plan.
+_FORM4_PLANIFICADA = ("10b5-1", "10b5–1", "rule 10b5", "trading plan", "pursuant to a plan")
+# Títulos que marcan C-suite (mayor señal que un director o un 10%-owner pasivo).
+_FORM4_C_SUITE = ("chief exec", "ceo", "chief financ", "cfo", "president", "chief oper", "coo", "chairman", "founder")
+
+
+def _es_planificada(texto: str) -> bool:
+    t = (texto or "").lower()
+    return any(k in t for k in _FORM4_PLANIFICADA)
+
+
+def _rol_reportante(root) -> str:
+    """Rol del insider (reportingOwnerRelationship) → c_suite | officer | director | ten_pct | other."""
+    rel = root.find(".//reportingOwner/reportingOwnerRelationship")
+    if rel is None:
+        return "other"
+    def _si(tag: str) -> bool:
+        return (rel.findtext(tag) or "").strip().lower() in ("1", "true")
+    title = (rel.findtext("officerTitle") or "").lower()
+    if _si("isOfficer") and any(k in title for k in _FORM4_C_SUITE):
+        return "c_suite"
+    if _si("isOfficer"):
+        return "officer"
+    if _si("isDirector"):
+        return "director"
+    if _si("isTenPercentOwner"):
+        return "ten_pct"
+    return "other"
+
+
 def _parse_form4(xml_text: str) -> list[dict]:
     """Transacciones NO derivadas A MERCADO (código P/S) de un Form 4 → [{code, usd_firmado}]. Ignora
     grants/ejercicios/tax/regalos (no son compra/venta discrecional). Review IA1: excluye las COMPRAS en OFERTA/PIPE
@@ -738,6 +772,8 @@ def _parse_form4(xml_text: str) -> list[dict]:
     except Exception:
         return []
     foot = {fn.get("id"): (fn.text or "") for fn in root.findall(".//footnotes/footnote")}
+    rol = _rol_reportante(root)
+    doc_planificada = (root.findtext(".//aff10b5One") or "").strip().lower() in ("1", "true")
     out: list[dict] = []
     for t in root.findall(".//nonDerivativeTransaction"):
         code = (t.findtext(".//transactionCoding/transactionCode") or "").strip()
@@ -752,13 +788,15 @@ def _parse_form4(xml_text: str) -> list[dict]:
         usd = shares * price
         if usd <= 0:                          # sin precio (grant embebido) o basura → no computa
             continue
+        refs = [fid.get("id") for fid in t.findall(".//footnoteId")]
+        notas = " ".join(foot.get(r, "") for r in refs)
         # review IA1: una COMPRA (P) cuyos footnotes hablan de oferta/placement es participación en la ampliación de
         # capital (precio de oferta), NO convicción a mercado → se excluye (en venta no aplica: la S igual informa).
-        if signo > 0:
-            refs = [fid.get("id") for fid in t.findall(".//footnoteId")]
-            if _es_compra_en_oferta(" ".join(foot.get(r, "") for r in refs)):
-                continue
-        out.append({"code": code, "usd": signo * usd})
+        if signo > 0 and _es_compra_en_oferta(notas):
+            continue
+        # oportunista = discrecional (NO bajo plan 10b5-1): la que predice el retorno. Rutina = planificada.
+        planificada = doc_planificada or _es_planificada(notas)
+        out.append({"code": code, "usd": signo * usd, "rol": rol, "planificada": planificada})
     return out
 
 
@@ -774,26 +812,35 @@ def get_insider_activity(ticker: str, dias: int = 180, max_filings: int = 60) ->
     if cached is not None:
         return Form4Activity(**cached)
     form4s = get_recent_filings(ticker, tipos=("4",), dias=dias)
-    compras = ventas = 0.0
+    compras = ventas = oportunistas = 0.0
     txs: list[dict] = []
     compradores = 0                              # Form 4 distintos con compra NETA (cada Form 4 = un insider)
+    compradores_c_suite = 0
     for f in form4s[:max_filings]:
         xml = _fetch_text(_form4_raw_xml_url(f.url))
         if not xml:
             continue
         neto_filing = 0.0
+        rol_filing = "other"
         for tx in _parse_form4(xml):
             if tx["usd"] > 0:
                 compras += tx["usd"]
+                if not tx.get("planificada"):    # compra discrecional (no 10b5-1) = oportunista (la que predice)
+                    oportunistas += tx["usd"]
             else:
                 ventas += -tx["usd"]
             neto_filing += tx["usd"]
-            txs.append({"fecha": f.fecha.isoformat(), "code": tx["code"], "usd": round(tx["usd"], 2)})
+            rol_filing = tx.get("rol", "other")
+            txs.append({"fecha": f.fecha.isoformat(), "code": tx["code"], "usd": round(tx["usd"], 2),
+                        "rol": tx.get("rol", "other"), "planificada": bool(tx.get("planificada"))})
         if neto_filing > 0:                      # este insider terminó comprando neto en la ventana
             compradores += 1
+            if rol_filing == "c_suite":
+                compradores_c_suite += 1
     act = Form4Activity(ticker=ticker.upper(), compras_netas_90d=round(compras, 2),
                         ventas_ejecutivos_90d=round(ventas, 2), transacciones=txs, ventana_dias=dias,
-                        compradores=compradores)
+                        compradores=compradores, compras_oportunistas_90d=round(oportunistas, 2),
+                        compradores_c_suite=compradores_c_suite)
     _cache_write(key, asdict(act))
     return act
 

@@ -716,13 +716,28 @@ def _form4_raw_xml_url(url: str) -> str:
     return re.sub(r"xslF345X\d+/", "", url)
 
 
+# Footnotes que delatan que un código P NO es compra a mercado sino participación en una OFERTA/colocación (PIPE,
+# follow-on, registered direct). Review IA1: un insider comprando a precio de oferta es DILUCIÓN, no convicción a
+# mercado — en biotech/small caps es una fuente grande de FALSOS POSITIVOS. Se excluye.
+_FORM4_OFERTA = ("private placement", "placement agreement", "offering", "pipe", "registered direct",
+                 "subscription agreement", "purchase agreement", "underwrit", "public offering",
+                 "colocación", "oferta")
+
+
+def _es_compra_en_oferta(texto: str) -> bool:
+    t = (texto or "").lower()
+    return any(k in t for k in _FORM4_OFERTA)
+
+
 def _parse_form4(xml_text: str) -> list[dict]:
     """Transacciones NO derivadas A MERCADO (código P/S) de un Form 4 → [{code, usd_firmado}]. Ignora
-    grants/ejercicios/tax/regalos (no son compra/venta discrecional). `usd_firmado` > 0 compra, < 0 venta."""
+    grants/ejercicios/tax/regalos (no son compra/venta discrecional). Review IA1: excluye las COMPRAS en OFERTA/PIPE
+    (código P a precio de oferta = dilución, no convicción). `usd_firmado` > 0 compra, < 0 venta."""
     try:
         root = ET.fromstring(xml_text)
     except Exception:
         return []
+    foot = {fn.get("id"): (fn.text or "") for fn in root.findall(".//footnotes/footnote")}
     out: list[dict] = []
     for t in root.findall(".//nonDerivativeTransaction"):
         code = (t.findtext(".//transactionCoding/transactionCode") or "").strip()
@@ -737,6 +752,12 @@ def _parse_form4(xml_text: str) -> list[dict]:
         usd = shares * price
         if usd <= 0:                          # sin precio (grant embebido) o basura → no computa
             continue
+        # review IA1: una COMPRA (P) cuyos footnotes hablan de oferta/placement es participación en la ampliación de
+        # capital (precio de oferta), NO convicción a mercado → se excluye (en venta no aplica: la S igual informa).
+        if signo > 0:
+            refs = [fid.get("id") for fid in t.findall(".//footnoteId")]
+            if _es_compra_en_oferta(" ".join(foot.get(r, "") for r in refs)):
+                continue
         out.append({"code": code, "usd": signo * usd})
     return out
 

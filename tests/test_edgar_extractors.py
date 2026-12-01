@@ -95,6 +95,36 @@ def test_parse_form4_solo_compra_venta_a_mercado():
 
 def test_parse_form4_xml_basura_no_rompe():
     assert edgar._parse_form4("<no-es-form4/>") == []
+
+
+# review IA1: una COMPRA (P) en una OFERTA/PIPE (footnote lo delata) NO es convicción a mercado → se excluye.
+_FORM4_OFERTA_XML = """<?xml version="1.0"?>
+<ownershipDocument>
+  <nonDerivativeTransaction>
+    <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+    <transactionAmounts>
+      <transactionShares><value>50000</value></transactionShares>
+      <transactionPricePerShare><value>2.00</value><footnoteId id="F1"/></transactionPricePerShare>
+    </transactionAmounts>
+    <footnoteId id="F1"/>
+  </nonDerivativeTransaction>
+  <nonDerivativeTransaction>
+    <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+    <transactionAmounts>
+      <transactionShares><value>1000</value></transactionShares>
+      <transactionPricePerShare><value>10.00</value></transactionPricePerShare>
+    </transactionAmounts>
+  </nonDerivativeTransaction>
+  <footnotes>
+    <footnote id="F1">Shares acquired in a private placement at the offering price.</footnote>
+  </footnotes>
+</ownershipDocument>"""
+
+
+def test_parse_form4_excluye_compra_en_oferta():
+    txs = edgar._parse_form4(_FORM4_OFERTA_XML)
+    # la compra en el private placement (F1) se excluye; solo cuenta la compra a MERCADO (1000×10).
+    assert [t["code"] for t in txs] == ["P"] and txs[0]["usd"] == 10000.0
     assert edgar._parse_form4("basura {") == []
 
 

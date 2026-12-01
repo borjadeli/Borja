@@ -125,7 +125,7 @@ def _filtros_embudo(candidatos, ips):
 
 
 def _seleccion_oportunidad(*, met: dict, cuellos: dict, posiciones: set, ips, contratos: dict | None = None,
-                           persistir_cursor: bool = True):
+                           insiders: dict | None = None, persistir_cursor: bool = True):
     """r9 P1 (doc 80 §D): rankea las ficha-less por score de oportunidad + asigna carriles (banca/oportunidad),
     leyendo el store de fichas + el estado del cuello (nx). Determinista, $0 (salvo `contratos`, ya precomputado).
     La USAN el dry-run Y el run real ('dry-run = real'). `contratos` (r9a #3): ticker→ContratoFresco → suma el
@@ -163,9 +163,11 @@ def _seleccion_oportunidad(*, met: dict, cuellos: dict, posiciones: set, ips, co
         c = candidato_desde_metricas(tk, cluster=cuellos.get(tk), metricas=m, cuello_estado=estados.get(tk.upper()),
                                      runway_meses=m.get("cash_runway_months"), mult_ref=medianas.get(cuellos.get(tk), 4.0),
                                      dilucion_overhang=bool(m.get("dilucion_overhang")), hurdle=hurdle)
+        # bonus aditivos al score (NUNCA multiplican el size): contrato fresco (r9a #3a) + compra de insiders (doc 90).
         cf = contratos.get(tk.upper())
-        if cf is not None:
-            c.bonus = cf.bonus                            # r9a #3a: contrato fresco → bonus aditivo al score
+        ins = (insiders or {}).get(tk.upper())
+        bonus = (cf.bonus if cf is not None else 0.0) + (ins.bonus if ins is not None else 0.0)
+        c.bonus = min(0.20, bonus)                        # cap: ninguna señal externa domina el score económico
         cand.append(c)
     scores = rankear_oportunidades(cand)
     sel = asignar_carriles(posiciones=posiciones, fichas_zona=fichas_zona, fichas_estado=fichas_estado,
@@ -276,6 +278,9 @@ def main() -> int:
     ap.add_argument("--contratos", action="store_true",
                     help="con --universo: detectar 8-K Item 1.01 recientes → parser (Haiku) → bonus al score + "
                          "carril contrato_nuevo (r9a #3). Gasta un poco de LLM (solo en los 1.01 reales).")
+    ap.add_argument("--insiders", action="store_true",
+                    help="con --universo: detectar compra de INSIDERS (Form 4 a mercado) → bonus al score (doc 90, "
+                         "smart money). Determinista, $0 de LLM (solo red a EDGAR). La venta de insiders es ruido (no penaliza).")
     ap.add_argument("--solo-pm", action="store_true",
                     help="DESPERTAR (r10 P0-3 / doc 85): el PM decide sobre su packet (fichas VIGENTES del cache + "
                          "cartera) SIN correr el comité. Barato — los análisis nuevos van por la cola (drenaje).")
@@ -394,8 +399,17 @@ def main() -> int:
                 for tk, cf in sorted(contratos.items()):
                     print(f"  CONTRATO {cf.label.upper()} {tk}: {cf.contraparte or '—'} "
                           f"${cf.monto_usd:,.0f} (hace {cf.dias_desde:.0f}d) bonus +{cf.bonus}")
+            insiders = {}
+            if args.insiders:                               # doc 90: smart money — compra de insiders (Form 4) → bonus
+                from backend.agentes.insiders import detectar_insiders_universo
+                tks_sin_ficha = [tk for tk in valor_met if tk.upper() not in posiciones]
+                print(f"detectando compra de insiders (Form 4) en {len(tks_sin_ficha)} nombres…")
+                insiders = detectar_insiders_universo(tks_sin_ficha)
+                for tk, s in sorted(insiders.items()):
+                    print(f"  INSIDERS {s.clase} {tk}: {s.nota} (bonus +{s.bonus})")
             sel_op, _sc, _nf = _seleccion_oportunidad(met=valor_met, cuellos=valor_cuellos,
                                                       posiciones=posiciones, ips=ips, contratos=contratos,
+                                                      insiders=insiders,
                                                       persistir_cursor=not args.dry_run)   # #15: dry-run no muta estado
             # P0-A (triangulación núcleo): UNA sola selección efectiva. `asignar_carriles` (arriba) YA eligió y capeó
             # con carriles explícitos → NO se vuelve a capear en el embudo (si no, el 2º corte tiraba nombres que ya

@@ -73,6 +73,7 @@ class Form4Activity:
     ventas_ejecutivos_90d: float = 0.0  # USD vendido a MERCADO (código S) en la ventana
     transacciones: list[dict[str, Any]] = field(default_factory=list)
     ventana_dias: int = 90
+    compradores: int = 0            # Form 4 DISTINTOS con compra neta (proxy de CLUSTER: varios insiders comprando)
 
     @property
     def net_usd(self) -> float:
@@ -754,18 +755,24 @@ def get_insider_activity(ticker: str, dias: int = 180, max_filings: int = 60) ->
     form4s = get_recent_filings(ticker, tipos=("4",), dias=dias)
     compras = ventas = 0.0
     txs: list[dict] = []
+    compradores = 0                              # Form 4 distintos con compra NETA (cada Form 4 = un insider)
     for f in form4s[:max_filings]:
         xml = _fetch_text(_form4_raw_xml_url(f.url))
         if not xml:
             continue
+        neto_filing = 0.0
         for tx in _parse_form4(xml):
             if tx["usd"] > 0:
                 compras += tx["usd"]
             else:
                 ventas += -tx["usd"]
+            neto_filing += tx["usd"]
             txs.append({"fecha": f.fecha.isoformat(), "code": tx["code"], "usd": round(tx["usd"], 2)})
+        if neto_filing > 0:                      # este insider terminó comprando neto en la ventana
+            compradores += 1
     act = Form4Activity(ticker=ticker.upper(), compras_netas_90d=round(compras, 2),
-                        ventas_ejecutivos_90d=round(ventas, 2), transacciones=txs, ventana_dias=dias)
+                        ventas_ejecutivos_90d=round(ventas, 2), transacciones=txs, ventana_dias=dias,
+                        compradores=compradores)
     _cache_write(key, asdict(act))
     return act
 

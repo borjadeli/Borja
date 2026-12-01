@@ -215,39 +215,6 @@ def rankear_oportunidades(candidatos: list[CandidatoOportunidad], *, min_peers: 
     return filas
 
 
-# ------------------------------------------- medición incremental del smart money (control vs tratamiento, doc 90 §7)
-
-@dataclass
-class IncrementalSmartMoney:
-    """Qué cambió el bonus de smart money (insiders/activismo/contratos) en el CUPO de deep research.
-    Control = ranking SIN bonus; Tratamiento = ranking CON bonus. `entraron` = nombres que el bonus METIÓ al cupo;
-    `desplazados` = nombres que el bonus SACÓ. Es el contrafáctico de rotación (doc 90 §7): mide el efecto incremental
-    de la señal, NO 'cuánto rindió el que compraron los insiders' (métrica circular)."""
-    cupo: int
-    tratamiento: list[str]              # top-cupo CON bonus
-    control: list[str]                  # top-cupo SIN bonus
-    entraron: list[str]                 # en tratamiento y NO en control → el bonus los priorizó a deep
-    desplazados: list[str]              # en control y NO en tratamiento → el bonus los desplazó
-    bonos: dict[str, float]             # ticker → bonus aplicado (solo los que tenían señal)
-
-
-def medir_incremental_smart_money(candidatos: list[CandidatoOportunidad], *, cupo: int) -> IncrementalSmartMoney:
-    """Rankea DOS veces —con el bonus de smart money y sin él— y reporta qué nombres entran/salen del cupo de deep
-    por efecto de la señal. Puro, $0. Es la instrumentación de doc 90 §7 para medir alpha incremental (no circular)."""
-    from dataclasses import replace
-    tratamiento = rankear_oportunidades(candidatos)
-    control = rankear_oportunidades([replace(c, bonus=0.0) for c in candidatos])
-    top_t = [f.ticker for f in tratamiento[:max(0, cupo)]]
-    top_c = [f.ticker for f in control[:max(0, cupo)]]
-    set_t, set_c = set(top_t), set(top_c)
-    return IncrementalSmartMoney(
-        cupo=cupo, tratamiento=top_t, control=top_c,
-        entraron=[t for t in top_t if t not in set_c],
-        desplazados=[t for t in top_c if t not in set_t],
-        bonos={c.ticker: round(c.bonus, 4) for c in candidatos if c.bonus},
-    )
-
-
 # --------------------------------------------------------------------------- carriles (doc 80 §D)
 
 @dataclass

@@ -294,45 +294,52 @@ def universo(
     nivel_r: str = "",
     q: str = "",
 ):
-    with session_scope() as s:
-        query = s.query(Ficha)
-        if estado:
-            query = query.filter(Ficha.estado == estado)
-        if sector:
-            query = query.filter(Ficha.sector == sector)
-        if score_min > 0:
-            query = query.filter(Ficha.score_vigente >= score_min)
-        if nivel_r:
-            query = query.filter(Ficha.nivel_r == nivel_r)
-        if q:
-            qu = f"%{q.upper()}%"
-            from sqlalchemy import or_
-            query = query.filter(or_(Ficha.ticker.ilike(qu), Ficha.nombre.ilike(qu)))
+    # v2: el universo REAL es el roster `NxEmpresa` (192) del ledger, enriquecido con las fichas v2 que existan
+    # (ficha_store, ~pocas con nivel/tesis/cuello). Reemplaza la tabla `Ficha` v1 (congelada en oct-2026).
+    from backend.agentes.ficha_store import StoreFichas
+    from backend.ledger.models import NxEmpresa
 
-        fichas = query.order_by(Ficha.score_vigente.desc().nullslast(), Ficha.ticker.asc()).all()
-        fichas_data = [
-            {
-                "ticker": f.ticker,
-                "nombre": f.nombre,
-                "sector": f.sector,
-                "estado": f.estado,
-                "score": f.score_vigente,
-                "nivel_r": f.nivel_r,
-                "sizing": f.sizing_actual,
-                "driver_macro": f.driver_macro,
-                "proximo_catalizador": f.catalizador_fecha,
-                "tipo_catalizador": f.tipo_catalizador,
-            }
-            for f in fichas
-        ]
-        sectores_lista = [x.nombre for x in s.query(Sector).order_by(Sector.nombre).all()]
+    fichas_v2 = StoreFichas().todos()
+    fichas_data = []
+    with session_scope() as s:                      # leer los atributos ORM DENTRO de la sesión (evita DetachedInstance)
+        for e in s.query(NxEmpresa).all():
+            fv = fichas_v2.get(e.ticker.upper())     # Ficha (dataclass v2) o None → getattr maneja ambos
+            est = getattr(fv, "nivel", None) or e.estado   # con ficha v2 → su nivel (BANCA/…); si no, el del roster
+            tope = getattr(fv, "tope_duro", None)
+            fichas_data.append({
+                "ticker": e.ticker,
+                "nombre": e.nombre or "",
+                "sector": e.sector or getattr(fv, "clase_d4", None) or "—",
+                "estado": est,
+                "score": None,                       # v2 no usa score_vigente; la economía vive en el dossier
+                "nivel_r": None,
+                "sizing": round(tope * 100, 1) if isinstance(tope, (int, float)) else None,
+                "driver_macro": getattr(fv, "cuello", None) or "",
+                "proximo_catalizador": None,
+                "tipo_catalizador": None,
+                "tiene_ficha": fv is not None,
+            })
+
+    # filtros en Python (el roster es chico)
+    if estado:
+        fichas_data = [f for f in fichas_data if f["estado"] == estado]
+    if sector:
+        fichas_data = [f for f in fichas_data if f["sector"] == sector]
+    if q:
+        qu = q.upper()
+        fichas_data = [f for f in fichas_data if qu in f["ticker"].upper() or qu in (f["nombre"] or "").upper()]
+    # las que tienen ficha v2 arriba, después alfabético
+    fichas_data.sort(key=lambda f: (not f["tiene_ficha"], f["ticker"]))
+
+    estados_posibles = sorted({f["estado"] for f in fichas_data if f["estado"]})
+    sectores_lista = sorted({f["sector"] for f in fichas_data if f["sector"] and f["sector"] != "—"})
 
     ctx = _common_context(request, active="universo")
     ctx.update({
         "fichas": fichas_data,
         "sectores_lista": sectores_lista,
         "filtros": {"estado": estado, "sector": sector, "score_min": score_min, "nivel_r": nivel_r, "q": q},
-        "estados_posibles": [e.value for e in EstadoFicha],
+        "estados_posibles": estados_posibles,
     })
     return templates.TemplateResponse("universo.html", ctx)
 
@@ -472,51 +479,40 @@ def sectores_view(request: Request):
 
 @router.get("/eventos", response_class=HTMLResponse)
 def eventos_view(request: Request, estado: str = "pendiente", tipo: str = "", ticker: str = ""):
-    with session_scope() as s:
-        q = s.query(Evento)
-        if estado:
-            q = q.filter(Evento.estado == estado)
-        if tipo:
-            q = q.filter(Evento.tipo == tipo)
-        if ticker:
-            q = q.filter(Evento.ticker == ticker.upper())
-        eventos = q.order_by(Evento.timestamp.desc()).limit(100).all()
-        eventos_data = [
-            {
-                "id": e.id, "ticker": e.ticker, "tipo": e.tipo,
-                "descripcion": e.descripcion, "fuente": e.fuente,
-                "tier": e.tier, "estado": e.estado,
-                "timestamp": e.timestamp.strftime("%Y-%m-%d %H:%M"),
-                "cooldown_hasta": e.cooldown_hasta.strftime("%Y-%m-%d %H:%M") if e.cooldown_hasta else None,
-                "metadata": e.metadata_json or {},
-            }
-            for e in eventos
-        ]
+    # v2: los eventos vienen del log del poller (data/eventos_v2.jsonl), no de la tabla `Evento` v1 (congelada).
+    from backend.agentes.eventos_log import leer as leer_eventos
 
-        logs = (
-            s.query(DispatchLog)
-            .order_by(DispatchLog.timestamp.desc())
-            .limit(50)
-            .all()
-        )
-        logs_data = [
-            {
-                "id": l.id, "timestamp": l.timestamp.strftime("%Y-%m-%d %H:%M"),
-                "ticker": l.ticker_o_sector, "tipo_evento": l.tipo_evento,
-                "tier": l.tier_fuente, "regla": l.regla_activada,
-                "destino": l.destino, "urgencia": l.urgencia,
-                "motivo": l.motivo, "cooldown": l.cooldown_activo,
-            }
-            for l in logs
-        ]
+    _TIER_N = {"DURO": 1, "REVISION": 2, "DILUCION": 2, "TRIAGE": 3}  # el template colorea por entero
+    regs = leer_eventos(limit=200)
+    if tipo:
+        regs = [r for r in regs if r.get("tipo") == tipo]
+    if ticker:
+        regs = [r for r in regs if (r.get("ticker") or "").upper() == ticker.upper()]
+    regs = regs[:100]
+
+    def _desc(r: dict) -> str:
+        items = ", ".join(r.get("items") or [])
+        partes = [p for p in (r.get("nota") or "", f"items {items}" if items else "") if p]
+        return " · ".join(partes) or r.get("tipo", "")
+
+    eventos_data = [
+        {
+            "id": i, "ticker": r.get("ticker"), "tipo": r.get("tipo"),
+            "descripcion": _desc(r), "fuente": "EDGAR",
+            "tier": _TIER_N.get(r.get("tier"), 3), "estado": "pendiente",
+            "timestamp": (r.get("ts") or "")[:16].replace("T", " "),
+            "cooldown_hasta": None, "metadata": {"es_salida": r.get("es_salida", False), "fecha_filing": r.get("fecha")},
+        }
+        for i, r in enumerate(regs)
+    ]
+    tipos_evento = sorted({r.get("tipo") for r in leer_eventos(limit=500) if r.get("tipo")})
 
     ctx = _common_context(request, active="eventos")
     ctx.update({
         "eventos": eventos_data,
-        "dispatch_log": logs_data,
+        "dispatch_log": [],
         "filtros": {"estado": estado, "tipo": tipo, "ticker": ticker},
-        "tipos_evento": ["PRECIO_ALERTA", "EARNINGS_PROXIMOS", "NOTICIA_MATERIAL",
-                        "INSIDER_ACTIVITY", "SCORE_DRIFT", "SHORT_REPORT", "RED_FLAG", "MOMENTUM_SECTORIAL"],
+        "tipos_evento": tipos_evento,
     })
     return templates.TemplateResponse("eventos.html", ctx)
 

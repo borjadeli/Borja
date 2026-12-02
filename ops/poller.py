@@ -65,6 +65,46 @@ def correr(dias: int = 7) -> None:
     conf = confirmados_para_salida(fichas, valor_fn=valor_fn_falsadores(), hoy=date.today())
     salidas = evaluar_reglas_salida(res.eventos, posiciones=posiciones, falsadores_confirmados=conf)
 
+    # Persistir los eventos materiales + reglas de salida al log v2 (aditivo, dedup, $0) → vista /eventos.
+    from datetime import datetime, timezone
+
+    from backend.agentes.eventos_log import registrar as _registrar_eventos
+    _ahora = datetime.now(timezone.utc).isoformat()
+    _regs = [
+        {"ts": _ahora, "ticker": e.ticker, "tipo": e.tipo, "tier": e.tier,
+         "items": list(e.items or []), "fecha": e.fecha, "nota": e.nota or "", "es_salida": False}
+        for e in res.eventos
+    ] + [
+        {"ts": _ahora, "ticker": a.ticker, "tipo": "REGLA_SALIDA", "tier": a.tier,
+         "items": [], "fecha": None, "nota": f"{a.accion}: {a.motivo}", "es_salida": True}
+        for a in salidas
+    ]
+    _registrar_eventos(_regs)
+
+    # NOTICIAS (prensa) — el hueco que EDGAR no cubre (lag del 8-K + noticias de contraparte sin filing propio).
+    # RSS $0, sin LLM: un titular material nuevo sobre una vigilada → EN_REVISION (igual que un 8-K). El deep (LLM)
+    # recién lo dispara el drenaje. Envuelto: un fallo de RSS NO debe tumbar el poller de EDGAR.
+    try:
+        from backend.agentes.noticias_monitor import noticias_materiales
+        from backend.services.news import get_material_news
+        nr, nev = noticias_materiales(fichas, news_fn=get_material_news, hoy=date.today())
+        for tk in nr:
+            if tk in fichas:
+                store.set(fichas[tk])
+        if nr:
+            store.guardar()
+        _registrar_eventos([
+            {"ts": _ahora, "ticker": e.ticker, "tipo": f"NOTICIA:{e.categoria}", "tier": "REVISION",
+             "items": e.keywords, "fecha": e.fecha, "nota": e.titulo[:160], "es_salida": False, "url": e.url}
+            for e in nev
+        ])
+        if nev:
+            print(f"📰 noticias materiales: {len(nev)} · EN_REVISION por noticia: {sorted(nr)}")
+            for e in nev:
+                print(f"  {e.ticker:6} [{e.categoria}] {e.titulo[:80]} ({e.fecha})")
+    except Exception as e:  # noqa: BLE001
+        print(f"aviso: monitor de noticias falló: {e}")
+
     print(f"vigilados: {len(fichas)} · posiciones: {sorted(posiciones)} · eventos materiales: {len(res.eventos)} · "
           f"EN_REVISION: {res.en_revision}")
     if salidas:

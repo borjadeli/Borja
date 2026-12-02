@@ -31,7 +31,8 @@ log = logging.getLogger("agentes.orquestador")
 # del falsador (regresión del smoke #6/7). Opus 5.5 lo soporta de sobra.
 ANALISTA_MODEL, ANALISTA_MAXTOK, ANALISTA_USES, ANALISTA_IN = "claude-opus-5-5", 16384, 6, 200_000
 BEAR_MODEL, BEAR_MAXTOK, BEAR_USES, BEAR_IN = "claude-sonnet-5-5", 4096, 3, 60_000
-TTL_REUSO_DIAS = 35
+TTL_REUSO_DIAS = 100   # ~1 trimestre + colchón: entre earnings (cada ~90d) se REUSA el deep. Es la red de atrás:
+                       # un filing material (incl. el 10-Q de earnings) cambia el hash y re-deepea igual, sin mirar el TTL.
 
 
 # Métricas de mercado VOLÁTILES: cambian cada día y NO deben invalidar un dossier (auditoría P0.2a).

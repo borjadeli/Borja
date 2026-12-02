@@ -6,74 +6,74 @@
 #   stock_picker  → propone empresas/tesis/valuaciones  (autoridad: PROPONE)
 #   especialista  → tecnología/oferta/demanda/cuellos    (autoridad: INFORMA)
 #   difusor       → nombres desconocidos                 (autoridad: DESCUBRE)
-# plataforma: x | substack | reddit | fondo   ·   rss: feed si tiene (Substack sí; X no → manual)
+# plataforma: x | substack | blog | fondo   ·   rss: feed (Substack sirve /feed siempre) · null si no tiene.
 # prioridad: alta (track record/proceso sólido) · media · baja (a evaluar)
 #
 # Curadas por PROCESO (evidencia financiera real), no por retorno del último año (sesgo de selección — IA2).
-# ⚠️ handle/rss EXACTOS a completar/confirmar por el operador (no se inventan). Lo único que debe calzar para la
-#    carga manual (ops.inbox add --fuente <nombre>) es el `nombre`.
+# Handles/RSS VERIFICADOS por búsqueda web (2026-12-01). Para la carga manual (ops.inbox add --fuente <nombre>)
+# lo que debe calzar es el `nombre`. Los `rss` de Substack permiten la ingesta automática futura.
 cuentas:
   - nombre: RTW Biotech Opportunities
-    handle: ""
-    plataforma: fondo              # trust cotizante; holdings vía reportes auditados (no posts) → discovery de biotech
+    handle: "LSE:RTW"             # trust cotizante; holdings vía reportes (rtwfunds.com) — no posts → carga manual
+    plataforma: fondo
     categoria: stock_picker
     sectores: [biotech, medtech]
     prioridad: alta
-    rss: ""
-    nota: "estados auditados desde 2019"
+    rss: null
+    nota: "estados auditados desde 2019; top holdings en el reporte trimestral"
   - nombre: Kuppy
-    handle: "@hkuppy"              # Harris Kupperman — Adventures in Capitalism / KEDM
-    plataforma: substack
+    handle: "@hkuppy"             # Harris Kupperman — blog Adventures in Capitalism (Kuppy's Korner)
+    plataforma: blog
     categoria: stock_picker
     sectores: [uranio, energia, commodities]
     prioridad: alta
-    rss: ""
+    rss: null                     # blog adventuresincapitalism.com (feed no confirmado: error de cert) → carga manual
     nota: "fondo real (Praetorian) desde 2019"
   - nombre: Asian Century Stocks
-    handle: ""
+    handle: "@MikeFritzell"       # Michael Fritzell
     plataforma: substack
     categoria: stock_picker
     sectores: [small_caps_asia]
     prioridad: alta
-    rss: ""
-    nota: "cartera mensual publicada desde 2021"
+    rss: "https://www.asiancenturystocks.com/feed"
+    nota: "cartera mensual publicada desde 2021 (~16k subs)"
   - nombre: Citrini Research
-    handle: ""
+    handle: "@Citrini7"
     plataforma: substack
     categoria: stock_picker
-    sectores: [multitematico]
+    sectores: [multitematico, ai, glp1]
     prioridad: alta
-    rss: ""
-    nota: "cartera modelo desde 2023"
+    rss: "https://www.citriniresearch.com/feed"
+    nota: "cartera modelo desde 2023; #1 finanzas en Substack"
   - nombre: Irrational Analysis
-    handle: ""
+    handle: "@irrationalanalysis"  # Substack
     plataforma: substack
-    categoria: especialista        # su edge es la profundidad técnica en semis/fotónica (nuestro sector)
+    categoria: especialista        # 90% technology roadmap / 10% fundamentals — profundidad técnica en semis/fotónica
     sectores: [semis, fotonica]
     prioridad: alta
-    rss: ""
-    nota: "cartera y resultados publicados"
+    rss: "https://irrationalanalysis.substack.com/feed"
+    nota: "cartera y resultados publicados; posts gratis (restricción laboral)"
   - nombre: Matt Gamber
-    handle: ""
+    handle: "@MattBiotech"
     plataforma: substack
     categoria: stock_picker
     sectores: [biotech]
     prioridad: alta
-    rss: ""
-    nota: "carteras modelo publicadas por ADELANTADO (transparencia)"
+    rss: "https://mattbiotech.substack.com/feed"
+    nota: "cartera 'no trades' publicada por ADELANTADO vs XBI (transparencia); independiente"
   - nombre: Moody
     handle: "@MoodyWriter13"
-    plataforma: x
+    plataforma: substack           # tiene Substack (además de X) → automatizable
     categoria: stock_picker
-    sectores: [multitematico]
+    sectores: [semis, fotonica, materiales, multitematico]
     prioridad: alta
-    rss: null                      # X no tiene RSS → entrada manual (ops.inbox add)
-    nota: "sumada por el operador"
+    rss: "https://moodywriter13.substack.com/feed"
+    nota: "sumada por el operador; asimetría sobre predicción; cazó Soitec/Furuya/Sivers temprano"
   - nombre: The Scarcity Trade
-    handle: ""
+    handle: "@scarcitytrade"
     plataforma: substack
-    categoria: difusor
-    sectores: [asia, semis]
-    prioridad: baja                # ⚠️ un solo año fuerte; estadísticas inconsistentes → a EVALUAR
-    rss: ""
-    nota: "⚠️ track record inconsistente — en evaluación"
+    categoria: especialista        # cuellos de la era IA — MUY en tema para nosotros
+    sectores: [ai_infra, energia, data_centers, semis, dram, commodities]
+    prioridad: baja                # ⚠️ un solo año fuerte; estadísticas inconsistentes → a EVALUAR (pese al fit alto)
+    rss: "https://scarcitytrade.substack.com/feed"
+    nota: "⚠️ track record inconsistente — en evaluación; tema (cuellos IA) encaja perfecto"

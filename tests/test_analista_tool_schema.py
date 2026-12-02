@@ -8,9 +8,27 @@ Estos tests atan el tool al modelo pydantic para que no vuelva a driftar.
 """
 from __future__ import annotations
 
-from backend.agentes.analista import EMITIR_DOSSIER_TOOL, _finalizar
+from backend.agentes.analista import EMITIR_DOSSIER_TOOL, _finalizar, _render_previo
 from backend.agentes.arquetipo import ARQUETIPOS
 from backend.agentes.schemas import AgentMeta, Underwriting
+
+
+def _dossier_min(underwriting: dict | None = None):
+    """Construye un Dossier mínimo válido (vía _finalizar) para probar el render del delta."""
+    meta = AgentMeta(agent="analista", prompt_version="test", model="test", created_at="2026-12-02")
+    payload = {
+        "negocio_y_posicion_cuello": "x", "claims": [], "tesis_claims_soporte": [],
+        "valuacion_que_exige_el_precio": "x",
+        "bull": {"tesis": "b", "supuestos": [], "contraste_con_calculadoras": ""},
+        "bear": {"tesis": "b", "supuestos": [], "contraste_con_calculadoras": ""},
+        "catalizadores": [], "red_flags": [],
+        "falsador": {"afirmacion": "a", "fecha_limite": "2027-06-30", "que_lo_mataria": "q",
+                     "metrica": "m", "operador": "<", "umbral": 1.0},
+        "escenarios": [], "instrumentos": [], "factores_carga": [], "conviccion_0_1": 0.5,
+    }
+    if underwriting is not None:
+        payload["underwriting"] = underwriting
+    return _finalizar(payload, [], meta, "EME").dossier
 
 
 def _props(schema: dict) -> dict:
@@ -59,3 +77,19 @@ def test_finalizar_coerce_operador_vacio_a_none():
     r = _finalizar(payload, [], meta, "OKLO")
     assert r.dossier is not None, "con la coerción ''→None el dossier debe validar (antes se perdía entero)"
     assert r.dossier.falsador.operador is None
+
+
+def test_render_previo_incluye_underwriting_para_el_delta():
+    """El delta debe VER el underwriting previo para arrastrar lo lento (arquetipo/métrica) y refrescar el precio."""
+    uw = {"arquetipo_confirmado": "compounder", "metrica_obligatoria_nombre": "incremental_roic",
+          "metrica_obligatoria_bajo": 0.04, "metrica_obligatoria_alto": 0.10,
+          "banda_inputs": {"g_exigido": 0.05}, "precio_referencia": 690.42, "status": "COMPLETE"}
+    d = _dossier_min(uw)
+    render = _render_previo(d)
+    assert "Underwriting previo" in render
+    assert "compounder" in render and "incremental_roic" in render and "690.42" in render
+
+
+def test_render_previo_sin_underwriting_pide_derivar():
+    d = _dossier_min(None)
+    assert "derivalo de cero" in _render_previo(d)

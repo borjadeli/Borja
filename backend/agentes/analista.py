@@ -223,12 +223,20 @@ def _render_previo(d: Dossier) -> str:
     inv = d.invertibilidad
     esc = " · ".join(f"{e.nombre} {e.metrica_terminal:.2e}×{e.multiplo_salida}@{e.anios}a p={e.prob}"
                      for e in d.escenarios) or "(sin escenarios)"
+    uw = d.underwriting
+    if uw is not None:
+        uw_str = (f"\nUnderwriting previo: arquetipo={uw.arquetipo_confirmado} · "
+                  f"métrica={uw.metrica_obligatoria_nombre} [{uw.metrica_obligatoria_bajo}, {uw.metrica_obligatoria_alto}] · "
+                  f"precio_ref={uw.precio_referencia} · banda_inputs={uw.banda_inputs} · status={uw.status}")
+    else:
+        uw_str = "\nUnderwriting previo: (ninguno — derivalo de cero)"
     return (f"Negocio/cuello: {d.negocio_y_posicion_cuello}\n"
             f"Qué exige el precio: {d.valuacion_que_exige_el_precio}\n"
             f"Bull: {d.bull.tesis}\nBear: {d.bear.tesis}\n"
             f"Falsador: {d.falsador.afirmacion} (límite {d.falsador.fecha_limite})\n"
             f"Clasificación: {inv.analyst_classification if inv else '?'} · tracción "
-            f"{inv.traccion_0_4 if inv else '?'}/4\nEscenarios: {esc}\nConvicción previa: {d.conviccion_0_1}")
+            f"{inv.traccion_0_4 if inv else '?'}/4\nEscenarios: {esc}\nConvicción previa: {d.conviccion_0_1}"
+            f"{uw_str}")
 
 
 class Analista:
@@ -270,7 +278,12 @@ class Analista:
             f"=== TASAS BASE (ancla de la P(bull)) ===\n{_tabla_tasas_base()}\n\n"
             f"Verificá SOLO lo nuevo con web_search (pocas búsquedas) y volvé a emitir el dossier COMPLETO "
             f"con lo que cambió actualizado y lo que sigue válido conservado. Si el evento ROMPE la tesis, "
-            f"decílo en bull/bear/falsador. Llamá a emitir_dossier."
+            f"decílo en bull/bear/falsador.\n"
+            f"BLOQUE `underwriting` (obligatorio también en el delta): CONSERVÁ el arquetipo y la métrica "
+            f"obligatoria del underwriting previo salvo que un hecho nuevo los cambie (si cambian, poné "
+            f"`override_razon`). REFRESCÁ `precio_referencia` y los `banda_inputs` dependientes del precio con el "
+            f"precio/números ACTUALES del data pack. Nunca lo dejes vacío: si no hay previo, derivá el bloque de cero.\n"
+            f"Llamá a emitir_dossier."
         )
         payload, fuentes, meta = self.ag.agentico(
             system=_PROMPT, user=user, tools=[DELTA_WEB_SEARCH_TOOL, EMITIR_DOSSIER_TOOL],

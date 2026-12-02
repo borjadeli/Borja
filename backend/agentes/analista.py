@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from backend.agentes.arquetipo import ARQUETIPOS
 from backend.agentes.base import Agente
 from backend.agentes.provenance import DataPack
 from backend.agentes.schemas import AgentMeta, Dossier
@@ -64,8 +65,15 @@ def _emitir_dossier_schema() -> dict:
         "accion_si_dispara": _S, "no_aplica": {"type": "boolean"}, "razon_no_aplica": _S,
     })
     falsador = _obj({"afirmacion": _S, "fecha_limite": _S, "que_lo_mataria": _S, "vara_externa": vara_externa,
-                     # estructura (doc 85 F2): métrica + operador + umbral (o hito con fecha) → regla de salida
-                     "metrica": _S, "operador": _S, "umbral": {"type": ["number", "null"]},
+                     # id ESTRUCTURADO estable (P1 doc 91 §8.ter): el harness lo usa como falsador_id (no el texto
+                     # de `afirmacion`, que el PM reescribe). Sin él el falsador no cuenta como estructurado.
+                     "id": {"type": ["string", "null"]},
+                     # estructura (doc 85 F2): métrica + operador + umbral (o hito con fecha) → regla de salida.
+                     # `operador` enum-constrainado + null: pre_revenue (funding gap) no mapea a un comparador → null
+                     # (NO "" — pydantic rechaza el string vacío y se pierde el dossier entero; cazado en el piloto).
+                     "metrica": _S,
+                     "operador": {"type": ["string", "null"], "enum": ["<", "<=", ">", ">=", "==", "!=", None]},
+                     "umbral": {"type": ["number", "null"]},
                      "tipo": {"type": "string", "enum": ["DURO", "BLANDO"]},
                      "consecuencia": {"type": "string", "enum": ["SALIDA", "RECORTE_50", "REVISION"]}})
     # ficha de invertibilidad temporal (doc 70 D2) — el análisis de FUTURO
@@ -107,6 +115,25 @@ def _emitir_dossier_schema() -> dict:
         "liq_preference": {"type": "number"}, "strike": {"type": ["number", "null"]},
         "hedge_cap": {"type": ["number", "null"]}, "mandatory": {"type": "boolean"}, "cita": _S,
     })
+    # bloque económico ESTRUCTURADO (P1 doc 91 §7/§8) — el eje que el harness/sombra CONSUME (no extrae de narrativa).
+    # El código PROPONE el arquetipo; el Analista lo CONFIRMA/override y emite la métrica obligatoria + los insumos de
+    # banda. Todos nullable: donde el Analista no tiene el dato, emite null y el harness fail-closea (no inventa).
+    underwriting = _obj({
+        "arquetipo_propuesto": {"type": ["string", "null"]},            # informativo (lo pone el código)
+        "arquetipo_confirmado": {"type": ["string", "null"], "enum": [*ARQUETIPOS, None]},
+        "override_razon": {"type": ["string", "null"]},
+        "metrica_obligatoria_nombre": {"type": ["string", "null"]},     # incremental_roic / normalized_owner_fcf_per_share
+                                                                        # / stabilized_fcfe_per_share / funding_gap
+        "metrica_obligatoria_bajo": {"type": ["number", "null"]},       # rango [bajo, alto] (se usa el extremo desfavorable)
+        "metrica_obligatoria_alto": {"type": ["number", "null"]},
+        # claves que consume calcular_banda por arquetipo (cobertura_ig_bajo · valor_mitad_ciclo_bajo/alto + precio ·
+        # g_exigido + g_sost_bajo/alto · p_implicita_alto + p_razonada_bajo). Objeto libre de números.
+        "banda_inputs": {"type": "object", "additionalProperties": {"type": "number"}},
+        "precio_referencia": {"type": ["number", "null"]},              # precio al que escribió los insumos precio-dependientes
+        "financing_gap": {"type": ["number", "null"]},                  # pre_revenue: capital hasta breakeven de caja
+        "permanent_loss_mechanism": {"type": ["string", "null"]},
+        "status": {"type": "string", "enum": ["COMPLETE", "INCOMPLETE", "UNKNOWN"]},
+    })
     return _obj({
         "negocio_y_posicion_cuello": _S,
         "claims": {"type": "array", "items": claim},
@@ -116,6 +143,7 @@ def _emitir_dossier_schema() -> dict:
         "catalizadores": {"type": "array", "items": catalizador},
         "red_flags": {"type": "array", "items": red_flag},
         "falsador": falsador,
+        "underwriting": underwriting,
         "invertibilidad": invertibilidad,
         "escenarios": {"type": "array", "items": escenario_val},
         "instrumentos": {"type": "array", "items": instrumento},
@@ -177,6 +205,11 @@ def _finalizar(payload, fuentes, meta, ticker: str) -> ResultadoAnalista:
     dsp = payload.get("dilucion_esperada_pct")                  # % → fracción (smoke 2026-11-03)
     if dsp is not None:
         payload["dilucion_esperada_pct"] = (float(dsp) / 100.0) if float(dsp) > 1.0 else float(dsp)
+    # falsador.operador: el modelo a veces emite "" (p.ej. pre_revenue, sin comparador natural) → pydantic lo
+    # rechaza (Literal) y se pierde el dossier ENTERO. Coerción defensiva "" → None (cazado en el piloto 2026-12-02).
+    fz = payload.get("falsador")
+    if isinstance(fz, dict) and fz.get("operador") == "":
+        fz["operador"] = None
     try:
         dossier = Dossier.model_validate({"meta": meta.model_dump(), "ticker": ticker.upper(), **payload})
     except Exception as e:  # noqa: BLE001 — dossier incompleto → sin_dossier, no crash

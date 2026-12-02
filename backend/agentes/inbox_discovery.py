@@ -81,6 +81,22 @@ def procesar_post(*, texto: str, fuente: str, universo, fecha: str | None = None
     return res
 
 
+def registrar_post(*, fuente: str, titulo: str, url: str | None, fecha: str, n_tickers: int,
+                   path: Path | str | None = None) -> None:
+    """Loga un POST nuevo de una cuenta (digest de lectura), haya o no extraído tickers. Así los autores que escriben
+    en PROSA (sin cashtags) igual quedan visibles para que el operador los lea. Append-only."""
+    _registrar({"tipo": "post", "ts": datetime.now(timezone.utc).isoformat(), "fecha": fecha, "fuente": fuente,
+                "titulo": titulo, "url": url, "n_tickers": n_tickers}, path)
+
+
+def posts_recientes(path: Path | str | None = None, *, limite_fecha: str | None = None) -> list[dict]:
+    """Posts logueados (digest de lectura), más recientes primero; opcional desde `limite_fecha` (YYYY-MM-DD)."""
+    out = [m for m in leer_menciones(path) if m.get("tipo") == "post"
+           and (limite_fecha is None or m.get("fecha", "") >= limite_fecha)]
+    out.sort(key=lambda m: m.get("fecha", ""), reverse=True)
+    return out
+
+
 def leer_menciones(path: Path | str | None = None) -> list[dict]:
     p = Path(path or _PATH)
     if not p.exists():

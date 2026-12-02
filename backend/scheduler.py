@@ -118,9 +118,29 @@ def register_jobs(scheduler: BackgroundScheduler) -> None:
         trigger=CronTrigger(day_of_week="mon", hour=8, minute=0, timezone="America/New_York"),
         id="digest_semanal", replace_existing=True,
     )
+    # INGESTA RSS DE DISCOVERY (doc 90): baja los Substack del roster, extrae tickers y encola los NUEVOS a research.
+    # Diaria 7:00 ET (antes del ciclo y del comité del domingo → los leads llegan frescos). $0 LLM; cursor por fuente.
+    scheduler.add_job(
+        func=_safe_run(_ingerir_rss_discovery, "ingesta_rss"),
+        trigger=CronTrigger(hour=7, minute=0, timezone="America/New_York"),
+        id="ingesta_rss", replace_existing=True,
+    )
 
     _jobs_registered = True
     log.info("scheduler — %d jobs registrados", len(scheduler.get_jobs()))
+
+
+def _ingerir_rss_discovery():
+    """Ingesta RSS del roster de discovery (doc 90): universo actual + ResearchQueue, encola los leads nuevos. $0."""
+    from backend.agentes.ingesta_rss import ingerir_roster
+    from backend.agentes.research_queue import ResearchQueue
+    from backend.agentes.universo import tickers_universo
+    from backend.database import session_scope
+    with session_scope() as s:
+        universo = {t.upper() for t in tickers_universo(s)}
+    resumen = ingerir_roster(universo=universo, encolar_fn=ResearchQueue().encolar)
+    log.info("ingesta_rss — %s", {k: v for k, v in resumen.items() if v})
+    return resumen
 
 
 def _safe_run(fn, name: str):

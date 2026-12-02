@@ -3,26 +3,17 @@
 Una mención es un LEAD, no evidencia: un ticker nuevo se encola a la ResearchQueue (el comité lo investiga solo).
 
   .venv/bin/python -m ops.inbox roster                                  # muestra las cuentas seguidas
-  .venv/bin/python -m ops.inbox add --fuente Moody [--url U] "texto…"   # procesa un post: extrae tickers y rutea
+  .venv/bin/python -m ops.inbox rss                                     # ingiere los Substack con RSS (automático, $0)
+  .venv/bin/python -m ops.inbox add --fuente Moody [--url U] "texto…"   # procesa un post a mano: extrae tickers y rutea
+  .venv/bin/python -m ops.inbox posts                                   # digest: posts nuevos ingeridos (para leer)
   .venv/bin/python -m ops.inbox leads                                   # leads pendientes (nuevos, por nº de cuentas)
 """
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
-import yaml
-
-from backend.agentes.inbox_discovery import leads_pendientes, procesar_post
-
-_ROSTER = Path(__file__).resolve().parent.parent / "config" / "roster_discovery.yaml"
-
-
-def _roster() -> list[dict]:
-    try:
-        return (yaml.safe_load(_ROSTER.read_text(encoding="utf-8")) or {}).get("cuentas", [])
-    except Exception:  # noqa: BLE001
-        return []
+from backend.agentes.inbox_discovery import leads_pendientes, posts_recientes, procesar_post
+from backend.agentes.ingesta_rss import cargar_roster as _roster
 
 
 def _universo() -> set[str]:
@@ -36,7 +27,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Inbox de discovery (doc 90)")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("roster")
+    sub.add_parser("rss")
     sub.add_parser("leads")
+    sub.add_parser("posts")
     a = sub.add_parser("add")
     a.add_argument("--fuente", required=True, help="nombre de la cuenta (debe estar en el roster)")
     a.add_argument("--url", default=None)
@@ -48,6 +41,31 @@ def main() -> int:
         for c in _roster():
             print(f"  {c.get('nombre'):22} {c.get('plataforma','?'):9} {c.get('categoria','?'):13} "
                   f"prio={c.get('prioridad','?'):6} {c.get('handle') or c.get('rss') or ''}")
+        return 0
+
+    if args.cmd == "rss":
+        from backend.agentes.ingesta_rss import ingerir_roster
+        from backend.agentes.research_queue import ResearchQueue
+        cola = ResearchQueue()
+        resumen = ingerir_roster(universo=_universo(), encolar_fn=cola.encolar)
+        if not resumen:
+            print("(ninguna cuenta del roster tiene RSS)")
+            return 0
+        for fuente, n in sorted(resumen.items(), key=lambda kv: kv[1], reverse=True):
+            estado = "feed caído" if n < 0 else f"{n} post(s) nuevo(s)"
+            print(f"  {fuente:24} {estado}")
+        print("\nLeads nuevos → ver con: ops.inbox leads")
+        return 0
+
+    if args.cmd == "posts":
+        posts = posts_recientes()[:30]
+        if not posts:
+            print("(sin posts ingeridos todavía — corré 'ops.inbox rss')")
+            return 0
+        print(f"{'fecha':11}  {'fuente':24} título  (tickers)")
+        for p in posts:
+            marca = f"  ({p.get('n_tickers')} tk)" if p.get("n_tickers") else ""
+            print(f"{p.get('fecha',''):11}  {p.get('fuente',''):24} {(p.get('titulo') or '')[:60]}{marca}")
         return 0
 
     if args.cmd == "leads":

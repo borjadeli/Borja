@@ -76,9 +76,13 @@ def ejecutar(session: Session, resultado: ResultadoDecision, *, precios: dict[st
         precio = precios.get(tk, 0.0)
         objetivo_shares = int(math.floor(peso * equity / precio)) if peso > 0 and precio > 0 else 0
 
-        # demora: no ejecutar un AUMENTO demorado (se mantiene como está).
-        if tk in demoradas and objetivo_shares > actual:
-            res.demoradas.append(tk)
+        # demora: un aumento demorado por el Auditor se MANTIENE COMO ESTÁ — ni se agranda NI se vende.
+        # (bug 2026-12-03) el guard anterior solo cubría objetivo>actual; si el nombre demorado quedaba FUERA de
+        # pesos_finales (objetivo 0 < actual), caía a la venta → liquidaba una tenencia por demorar su aumento
+        # (caso ICHR/SANM: compradas en un ciclo, vendidas enteras al siguiente al bloquearse el aumento).
+        if tk in demoradas:
+            if objetivo_shares != actual:
+                res.demoradas.append(tk)
             continue
 
         delta = objetivo_shares - actual

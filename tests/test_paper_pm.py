@@ -70,6 +70,15 @@ def test_aumento_demorado_no_se_ejecuta(sesion):
     assert core.proyectar(sesion, {"OKLO": 50.0})["posiciones"]["OKLO"].shares == 100   # sin cambios
 
 
+def test_demorada_fuera_de_pesos_finales_no_se_vende(sesion):
+    # bug 2026-12-03: una tenencia cuyo AUMENTO fue demorado/bloqueado queda FUERA de pesos_finales; no debe
+    # liquidarse (antes se vendía entera por "no mencionado → objetivo 0"). Un nombre demorado se mantiene.
+    core.registrar_fill(sesion, ticker="ICHR", lado="buy", shares=202, precio=29, fecha_fill=F)
+    r = ejecutar(sesion, _res({}, no_action=True, demoradas=["ICHR"]), precios={"ICHR": 29.8}, fecha_fill=F)
+    assert r.fills == []                                   # NO se vende
+    assert core.proyectar(sesion, {"ICHR": 29.8})["posiciones"]["ICHR"].shares == 202   # se mantiene
+
+
 def test_no_action_igual_ejecuta_las_reducciones(sesion):
     # no_action (aumentos bloqueados por violación agregada) NO frena las ventas: pesos_finales manda.
     core.registrar_fill(sesion, ticker="OKLO", lado="buy", shares=200, precio=50, fecha_fill=F)

@@ -1,0 +1,55 @@
+"""_datos_de_pack: elección de acciones feed vs XBRL. Caso SNDK (feed 8x XBRL = error de feed → usar XBRL)."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+
+from ops import backfill_fichas as bf
+
+
+@dataclass
+class _Src:
+    name: str
+
+
+@dataclass
+class _Pt:
+    metric: str
+    value: float
+    source: _Src
+    known_at: date | None = None
+
+
+class _Pack:
+    def __init__(self, puntos):
+        self.puntos = puntos
+
+
+def _pack(feed_sh, xbrl_sh, precio=100.0):
+    return _Pack([
+        _Pt("shares_outstanding", feed_sh, _Src("Yahoo Finance")),
+        _Pt("shares_outstanding", xbrl_sh, _Src("SEC XBRL (companyfacts)")),
+        _Pt("precio", precio, _Src("Yahoo Finance")),
+    ])
+
+
+def test_divergencia_extrema_usa_xbrl(monkeypatch):
+    # SNDK: feed 1.14B vs XBRL 142M (8x) → error de feed → usar XBRL, pero conflicted (no comprable).
+    monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: _pack(1_138_314_920, 142_289_365))
+    d = bf._datos_de_pack("SNDK", as_of=date.today())
+    assert d["acciones"] == 142_289_365          # XBRL, NO el feed basura
+    assert d["datos_conflicted"] is True         # sigue bloqueada hasta reconciliar
+
+
+def test_divergencia_de_split_normal_usa_feed(monkeypatch):
+    # IESC: feed 42.4M vs XBRL 19.9M (~2x, split real no reflejado) → usar FEED (actual), conflicted.
+    monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: _pack(42_400_000, 19_900_000))
+    d = bf._datos_de_pack("IESC", as_of=date.today())
+    assert d["acciones"] == 42_400_000           # feed (post-split), como antes
+    assert d["datos_conflicted"] is True
+
+
+def test_sin_divergencia_usa_xbrl_limpio(monkeypatch):
+    monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: _pack(100_000_000, 100_000_000))
+    d = bf._datos_de_pack("AAA", as_of=date.today())
+    assert d["acciones"] == 100_000_000 and d["datos_conflicted"] is False

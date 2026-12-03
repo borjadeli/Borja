@@ -35,6 +35,10 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     feed_sh = next((p.value for p in shares if "xbrl" not in (p.source.name or "").lower()), None)
     xbrl_sh = next((p.value for p in shares if "xbrl" in (p.source.name or "").lower()), None)
     conflicted = bool(feed_sh and xbrl_sh and abs(feed_sh - xbrl_sh) / max(feed_sh, xbrl_sh) > 0.25)
+    # DIVERGENCIA EXTREMA (>3x): un split normal no mueve las acciones 3-8x → casi seguro es ERROR DE FEED
+    # (caso SNDK: feed 1.14B vs XBRL 142M = 8x). Preferir XBRL (auditado) para no valuar 8x mal; sigue conflicted
+    # (no comprable hasta reconciliar). Las divergencias de split/dilución reales (IESC 2x) NO entran acá.
+    feed_error_extremo = bool(feed_sh and xbrl_sh and max(feed_sh, xbrl_sh) / min(feed_sh, xbrl_sh) > 3.0)
     # Balance desactualizado (8-K 2.01/2.03/1.01 post-XBRL): deuda/acciones del pack posiblemente vencidas
     # (adquisición/deuda fuera de companyfacts) → también NO comprable sin reconciliar (hallazgo IESC/DBM).
     # P0.5 (doc 91): flags de VALUACIÓN ROTA (market cap que no reconcilia con precio×acciones, o escala errada)
@@ -42,7 +46,10 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     _duros = {"flag_balance_desactualizado", "flag_market_cap_no_reconcilia", "flag_market_cap_escala"}
     if any(p.metric in _duros for p in puntos):
         conflicted = True
-    acciones = feed_sh if conflicted else (xbrl_sh or feed_sh)
+    if feed_error_extremo:
+        acciones = xbrl_sh or feed_sh          # divergencia absurda → el feed es basura, confiar en el XBRL auditado
+    else:
+        acciones = feed_sh if conflicted else (xbrl_sh or feed_sh)
     if not acciones:
         return None
     liquidez = _val("liquidez")

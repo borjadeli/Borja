@@ -132,16 +132,17 @@ def _ticker_de(v: Violacion) -> str:
 
 
 def aplicar_objetivo(session: Session, cartera: str, *, pesos_objetivo: dict[str, float],
-                     precios: dict[str, float], contexto: dict[str, ContextoTicker], ips: IPS,
-                     fecha: date, ops_semana: int = 0) -> dict:
-    """Lleva la cartera de control hacia `pesos_objetivo` (fracción de equity por ticker) pasando por el gate
-    IPS. Camino:
+                     precios: dict[str, float], contexto: dict[str, ContextoTicker], ips: IPS | None,
+                     fecha: date, ops_semana: int = 0, con_gate: bool = True) -> dict:
+    """Lleva la cartera de control hacia `pesos_objetivo` (fracción de equity por ticker). Camino:
       1. estado actual (persistente) + limpieza del objetivo (sin precio → se descarta; pesos < 0 → 0).
-      2. gate POR NOMBRE (ips.validar sobre {tk: w}): violación local_simple (market cap, peso_max, ADV) →
-         el nombre se DESCARTA y se registra el rechazo con motivo (acceptance T3).
-      3. gate AGREGADO sobre los sobrevivientes: si hay violación agregada → NO_ACTION (el código no elige qué
-         recortar, igual que el PM) — se registra y se arrastra el estado previo sin fills.
+      2. [con_gate] gate POR NOMBRE (ips.validar sobre {tk: w}): violación local_simple (market cap, peso_max,
+         ADV) → el nombre se DESCARTA y se registra el rechazo con motivo (acceptance T3).
+      3. [con_gate] gate AGREGADO sobre los sobrevivientes: violación agregada → NO_ACTION (el código no elige
+         qué recortar, igual que el PM) — se registra y se arrastra el estado previo sin fills.
       4. simular fills (vender primero, comprar después acotado por caja) con slippage/comisión de A.1.
+    `con_gate=False` (benchmarks/ew: spy, etf-cuello, ew_universo, ew_pass) salta el gate: son REFERENCIAS de
+    mercado, no estrategias — el mcap/max_posiciones del IPS no aplica (si no, el gate las vaciaría).
     Devuelve un resumen {equity, rechazos, no_action, fills}."""
     precios = {k.upper(): v for k, v in precios.items()}
     contexto = {k.upper(): v for k, v in contexto.items()}
@@ -154,32 +155,37 @@ def aplicar_objetivo(session: Session, cartera: str, *, pesos_objetivo: dict[str
     # 1. limpieza
     objetivo = {t.upper(): max(0.0, float(w)) for t, w in pesos_objetivo.items()
                 if math.isfinite(w) and precios.get(t.upper())}
+    objetivo = {t: w for t, w in objetivo.items() if w > 0}
 
-    # 2. gate por nombre
-    admitido: dict[str, float] = {}
-    for tk, w in objetivo.items():
-        if w <= 0:
-            continue
-        viol = ips.validar({tk: w}, {tk: contexto.get(tk, ContextoTicker())},
-                           caja=1.0 - w, ops_semana=0)
-        locales = [v for v in viol if v.tipo == "local_simple"]
-        if locales:
-            v = locales[0]
-            registrar_rechazo(session, cartera, ticker=tk, fecha=fecha,
-                              regla=v.regla, detalle=v.detalle)
-            resumen["rechazos"].append((tk, v.regla, v.detalle))
-        else:
-            admitido[tk] = w
+    if con_gate:
+        if ips is None:
+            raise ValueError("con_gate=True requiere un IPS")
+        # 2. gate por nombre
+        admitido: dict[str, float] = {}
+        for tk, w in objetivo.items():
+            viol = ips.validar({tk: w}, {tk: contexto.get(tk, ContextoTicker())},
+                               caja=1.0 - w, ops_semana=0)
+            locales = [v for v in viol if v.tipo == "local_simple"]
+            if locales:
+                v = locales[0]
+                registrar_rechazo(session, cartera, ticker=tk, fecha=fecha,
+                                  regla=v.regla, detalle=v.detalle)
+                resumen["rechazos"].append((tk, v.regla, v.detalle))
+            else:
+                admitido[tk] = w
 
-    # 3. gate agregado sobre los sobrevivientes
-    caja_obj = 1.0 - sum(admitido.values())
-    viol_agg = ips.validar(admitido, {t: contexto.get(t, ContextoTicker()) for t in admitido},
-                           caja=caja_obj, ops_semana=ops_semana)
-    if IPS.hay_agregada(viol_agg):
-        registrar_rechazo(session, cartera, ticker="*", fecha=fecha, regla="agregada_no_action",
-                          detalle="; ".join(f"{v.regla}:{v.detalle}" for v in viol_agg if v.tipo == "agregada"))
-        resumen["no_action"] = True
-        return resumen
+        # 3. gate agregado sobre los sobrevivientes
+        caja_obj = 1.0 - sum(admitido.values())
+        viol_agg = ips.validar(admitido, {t: contexto.get(t, ContextoTicker()) for t in admitido},
+                               caja=caja_obj, ops_semana=ops_semana)
+        if IPS.hay_agregada(viol_agg):
+            registrar_rechazo(session, cartera, ticker="*", fecha=fecha, regla="agregada_no_action",
+                              detalle="; ".join(f"{v.regla}:{v.detalle}" for v in viol_agg
+                                                 if v.tipo == "agregada"))
+            resumen["no_action"] = True
+            return resumen
+    else:
+        admitido = dict(objetivo)      # benchmarks/ew: sin gate, el objetivo se ejecuta tal cual
 
     # 4. simular fills: objetivo en shares (enteras) vs tenencia actual
     tenidas = {t: p.shares for t, p in est["posiciones"].items()}

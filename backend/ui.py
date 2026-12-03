@@ -306,17 +306,32 @@ def universo(
             fv = fichas_v2.get(e.ticker.upper())     # Ficha (dataclass v2) o None → getattr maneja ambos
             est = getattr(fv, "nivel", None) or e.estado   # con ficha v2 → su nivel (BANCA/…); si no, el del roster
             tope = getattr(fv, "tope_duro", None)
+            # v2: reloj rápido (zona/precio/gatillo/valor esperado) + candado — lo que sirve para decidir de un vistazo
+            lat = getattr(fv, "latido", None)
+            pte = getattr(fv, "puente", None)
+            gat = getattr(fv, "gatillos", None)
+            zona = getattr(lat, "zona", None) if lat else None
+            precio = getattr(pte, "precio", None) if pte else None
+            compra = getattr(gat, "compra", None) if gat else None
+            ev = getattr(pte, "e_v", None) if pte else None
+            conflicted = bool(getattr(fv, "datos_conflicted", False)) if fv is not None else False
+            comprable = (zona == "COMPRA" and getattr(fv, "estado", None) == "VIGENTE" and not conflicted)
             fichas_data.append({
                 "ticker": e.ticker,
                 "nombre": e.nombre or "",
                 "sector": e.sector or getattr(fv, "clase_d4", None) or "—",
+                "clase": getattr(fv, "clase_d4", None) or "—",
+                "estado_ficha": getattr(fv, "estado", None),   # VIGENTE / EN_REVISION / ROTA
                 "estado": est,
-                "score": None,                       # v2 no usa score_vigente; la economía vive en el dossier
-                "nivel_r": None,
+                "zona": zona,                        # COMPRA / RECORTE / MANTENER / SALIDA (reloj rápido)
+                "precio": round(precio, 2) if isinstance(precio, (int, float)) else None,
+                "compra": round(compra, 2) if isinstance(compra, (int, float)) else None,
+                "upside": round((ev / precio - 1) * 100, 0) if (ev and precio) else None,   # valor esperado vs precio
+                "comprable": comprable,
+                "conflicted": conflicted,
                 "sizing": round(tope * 100, 1) if isinstance(tope, (int, float)) else None,
                 "driver_macro": getattr(fv, "cuello", None) or "",
-                "proximo_catalizador": None,
-                "tipo_catalizador": None,
+                "fecha_deep": getattr(fv, "fecha_deep", None),
                 "tiene_ficha": fv is not None,
             })
 

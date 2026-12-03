@@ -118,6 +118,46 @@ def _eventos_ordenados(session: Session) -> list[tuple]:
     return eventos
 
 
+def aplicar_evento(caja: float, pos: dict[str, Posicion], kind: str, ev) -> float:
+    """Contabilidad de UN evento (cash|fill|ca) sobre el estado (caja, `pos` mutado in-place); devuelve la
+    nueva caja. Es el 'mismo simulador de fills' (spec IA-2 A.2): lo llaman el ledger fiel del PM (`proyectar`)
+    y las carteras de control (`control_ledger.proyectar_control`). `ev` se usa por duck-typing — cualquier
+    objeto con los atributos del evento (NxFill/NxControlFill comparten la forma)."""
+    if kind == "cash":
+        return caja + ev.monto
+    if kind == "fill":
+        p = pos.setdefault(ev.ticker, Posicion(ev.ticker))
+        caja += ev.cash_delta
+        if ev.lado == "buy":
+            p.shares += ev.shares
+            p.costo_total += ev.shares * ev.precio + ev.comision
+        else:  # sell
+            avg = p.costo_promedio
+            p.realized_pnl += ev.shares * ev.precio - ev.comision - ev.shares * avg
+            p.shares -= ev.shares
+            p.costo_total -= ev.shares * avg
+            if p.shares <= 1e-9:
+                p.shares = 0.0
+                p.costo_total = 0.0
+        return caja
+    if kind == "ca":
+        p = pos.get(ev.ticker)
+        if not p or p.shares <= 0:
+            return caja
+        if ev.tipo == "split" and ev.ratio:
+            p.shares *= ev.ratio          # costo_total intacto → avg /= ratio
+        elif ev.tipo == "dividendo" and ev.monto_por_accion:
+            caja += p.shares * ev.monto_por_accion
+        elif ev.tipo == "cierre":
+            recupero = ev.valor_recupero or 0.0
+            avg = p.costo_promedio
+            p.realized_pnl += p.shares * recupero - p.shares * avg
+            caja += p.shares * recupero
+            p.shares = 0.0
+            p.costo_total = 0.0
+    return caja
+
+
 def proyectar(session: Session, precios: dict | None = None,
               hasta: date | None = None) -> dict:
     """Reconstruye caja + posiciones desde el log. Determinista y puro.
@@ -134,37 +174,7 @@ def proyectar(session: Session, precios: dict | None = None,
     for _fecha, _rank, _id, kind, ev in _eventos_ordenados(session):
         if hasta is not None and _fecha > hasta:
             continue
-        if kind == "cash":
-            caja += ev.monto
-        elif kind == "fill":
-            p = pos.setdefault(ev.ticker, Posicion(ev.ticker))
-            caja += ev.cash_delta
-            if ev.lado == "buy":
-                p.shares += ev.shares
-                p.costo_total += ev.shares * ev.precio + ev.comision
-            else:  # sell
-                avg = p.costo_promedio
-                p.realized_pnl += ev.shares * ev.precio - ev.comision - ev.shares * avg
-                p.shares -= ev.shares
-                p.costo_total -= ev.shares * avg
-                if p.shares <= 1e-9:
-                    p.shares = 0.0
-                    p.costo_total = 0.0
-        elif kind == "ca":
-            p = pos.get(ev.ticker)
-            if not p or p.shares <= 0:
-                continue
-            if ev.tipo == "split" and ev.ratio:
-                p.shares *= ev.ratio          # costo_total intacto → avg /= ratio
-            elif ev.tipo == "dividendo" and ev.monto_por_accion:
-                caja += p.shares * ev.monto_por_accion
-            elif ev.tipo == "cierre":
-                recupero = ev.valor_recupero or 0.0
-                avg = p.costo_promedio
-                p.realized_pnl += p.shares * recupero - p.shares * avg
-                caja += p.shares * recupero
-                p.shares = 0.0
-                p.costo_total = 0.0
+        caja = aplicar_evento(caja, pos, kind, ev)
 
     posiciones = {t: pp for t, pp in pos.items() if pp.shares > 0}
     valor_posiciones = sum(pp.shares * precios.get(t, 0.0) for t, pp in posiciones.items())

@@ -269,6 +269,54 @@ class NxFact(LedgerBase):
     registrado: Mapped[date | None] = mapped_column(Date, nullable=True)       # cuándo se escribió esta fila
 
 
+# ----------------------- Carteras de CONTROL (spec IA-2 A.2) -----------------------
+# Carteras contrafácticas persistentes (opus_solo, ew_pass, ew_universo, spy, etf_*, pm_solo_en_zona…) para
+# medir si el comité AGREGA valor. AISLADAS del ledger fiel del PM (nx_fill): un bug de control NUNCA puede
+# tocar el NAV fiel que Bloque 1 blindó con invariantes. Mismo SIMULADOR de fills (core.aplicar_evento) y mismo
+# GATE IPS (agentes/ips.py) que el PM — misma lógica, distinta tabla. Las corporate actions son hechos de
+# MERCADO → se leen de la tabla única nx_corporate_action (valen para cualquier cartera que tenga el ticker).
+
+class NxControlFill(LedgerBase):
+    """Fill simulado de una cartera de control. Mismos atributos de contabilidad que NxFill (duck-typing en
+    core.aplicar_evento). `cartera` discrimina; append-only."""
+    __tablename__ = "nx_control_fill"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cartera: Mapped[str] = mapped_column(String(32), index=True)   # opus_solo | ew_pass | ew_universo | spy | ...
+    ticker: Mapped[str] = mapped_column(String(16), index=True)
+    lado: Mapped[str] = mapped_column(String(4))         # buy | sell
+    shares: Mapped[float] = mapped_column(Float)         # > 0
+    precio: Mapped[float] = mapped_column(Float)         # precio EFECTIVO (con slippage A.1)
+    comision: Mapped[float] = mapped_column(Float, default=0.0)
+    slippage_bps: Mapped[float] = mapped_column(Float, default=0.0)
+    cash_delta: Mapped[float] = mapped_column(Float)
+    fecha_fill: Mapped[date] = mapped_column(Date, index=True)
+    nota: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class NxControlCash(LedgerBase):
+    """Movimiento de caja de una cartera de control (depósito inicial, ajustes). Mismos atributos que
+    NxCashMovimiento (`monto`, `tipo`, `fecha`) para reusar core.aplicar_evento."""
+    __tablename__ = "nx_control_cash"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cartera: Mapped[str] = mapped_column(String(32), index=True)
+    fecha: Mapped[date] = mapped_column(Date, index=True)
+    tipo: Mapped[str] = mapped_column(String(32))        # deposito_inicial | ajuste
+    monto: Mapped[float] = mapped_column(Float)          # signed
+    nota: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class NxControlRechazo(LedgerBase):
+    """Orden de una cartera de control RECHAZADA por el gate IPS (spec A.2: 'rechazo se registra con motivo';
+    acceptance T3 = opus_solo elige GOOG → rechazo registrado). Append-only, informativo (no mueve caja)."""
+    __tablename__ = "nx_control_rechazo"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    cartera: Mapped[str] = mapped_column(String(32), index=True)
+    ticker: Mapped[str] = mapped_column(String(16), index=True)
+    fecha: Mapped[date] = mapped_column(Date, index=True)
+    regla: Mapped[str] = mapped_column(String(48))       # regla IPS violada (market_cap_rango, peso_max_nombre…)
+    detalle: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 def crear_tablas(engine) -> None:
     """Crea solo las tablas nx_* (no toca las del sistema viejo) + migra columnas nuevas en DBs existentes."""
     LedgerBase.metadata.create_all(bind=engine)

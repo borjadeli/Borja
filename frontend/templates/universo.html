@@ -65,7 +65,7 @@
         <td class="font-mono-tight text-sm">{% if f.precio %}${{ '%.2f' % f.precio }}{% else %}—{% endif %}</td>
         <td class="font-mono-tight text-sm text-slate-500">{% if f.compra %}${{ '%.2f' % f.compra }}{% else %}—{% endif %}</td>
         <td class="font-mono-tight text-sm">
-          {% if f.upside is not none %}
+          {% if f.upside is defined and f.upside is not none %}
             <span class="{{ 'text-emerald-600' if f.upside > 0 else 'text-rose-600' }}">{{ '%+d' % f.upside }}%</span>
           {% else %}—{% endif %}
         </td>

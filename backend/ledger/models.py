@@ -50,6 +50,10 @@ class NxFill(LedgerBase):
     fecha_fill: Mapped[date] = mapped_column(Date, index=True)
     fecha_decision: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     fecha_dato: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # decision_id: link al RegistroDecision del ledger de decisiones (Bloque 1, spec IA-2 A.1). Habilita los
+    # invariantes I2/I3 (toda `ejecutada=True` tiene un fill con su decision_id; el lado del fill coincide con
+    # la acción). Nullable: los fills históricos pre-Bloque-1 no lo tienen.
+    decision_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     input_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     nota: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Auditabilidad del fill (r7a #4): moneda nativa + precio nativo + FX usado. `precio` queda SIEMPRE en USD
@@ -258,7 +262,8 @@ def _migrar_columnas(engine) -> None:
     """Migración idempotente para SQLite: agrega columnas nuevas a tablas ya creadas (create_all no las ALTERa).
     r7a #4: moneda/precio_nativo/fx_usado en nx_fill. Seguro de correr siempre (chequea PRAGMA antes del ALTER)."""
     from sqlalchemy import text
-    nuevas = {"nx_fill": [("moneda", "VARCHAR(8)"), ("precio_nativo", "FLOAT"), ("fx_usado", "FLOAT")]}
+    nuevas = {"nx_fill": [("moneda", "VARCHAR(8)"), ("precio_nativo", "FLOAT"), ("fx_usado", "FLOAT"),
+                          ("decision_id", "VARCHAR(40)")]}
     with engine.begin() as con:
         for tabla, cols in nuevas.items():
             existentes = {r[1] for r in con.execute(text(f"PRAGMA table_info({tabla})"))}

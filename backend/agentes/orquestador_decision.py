@@ -109,6 +109,7 @@ class ResultadoDecision:
     entradas_fuera_de_zona: list[str] = field(default_factory=list)   # aumentos admitidos NO en zona COMPRA (r11 P1-4)
     holguras: list[Violacion] = field(default_factory=list)   # para la re-propuesta del PM
     decision_ids: list[str] = field(default_factory=list)
+    decision_id_por_ticker: dict[str, str] = field(default_factory=dict)   # ticker→decision_id (link fill↔decisión, I2/I3)
     reevaluado_por_auditor: bool = False     # el PM re-decidió tras una objeción media+ del Auditor (doc 85)
 
 
@@ -436,7 +437,7 @@ class OrquestadorDecision:
             tk = a.ticker.upper()
             resultante = res.pesos_finales.get(tk, 0.0)
             ejecutada = abs(resultante - cartera.get(tk, 0.0)) > 1e-9
-            self._id_append(res, self.ledger.registrar_decision(
+            did = self.ledger.registrar_decision(
                 a.model_copy(update={"dossier_hash": hashes.get(tk, a.dossier_hash)}),
                 ciclo=ciclo, peso_resultante=resultante, ejecutada=ejecutada, clip=res.clip,
                 precio=precios.get(tk), verif_veredicto=verifs.get(tk), ips_hash=self.ips.hash(),
@@ -444,7 +445,9 @@ class OrquestadorDecision:
                 auditoria=res.auditoria if i == 0 else None, bull=bull.get(tk),
                 fuera_de_zona=(tk in fuera), zona_al_entrar=zonas.get(tk),
                 reevaluado=getattr(res, "reevaluado_por_auditor", False),
-                falsador_dossier=fals_dossier.get(tk)))
+                falsador_dossier=fals_dossier.get(tk))
+            self._id_append(res, did)
+            res.decision_id_por_ticker[tk] = did    # link fill↔decisión (I2/I3): el último gana si un tk se repite
         # HOOK EN SOMBRA (doc 91 §8.ter): corre P1 en sombra y lo registra append-only. NO toca autoridad ni `res`.
         # Gated por el flag del IPS; best-effort (un fallo del logger NO afecta la decisión ya registrada arriba).
         if self.ips.cfg.get("hook_sombra_p1"):

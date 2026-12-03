@@ -419,7 +419,7 @@ class RunnerSemanal:
 
         # 5. Paper + persistir alertas para la corrida siguiente (item 5).
         paper = ejecutar_paper(session, res_dec, precios=precios, fecha_fill=hoy, comision=comision,
-                               precios_meta=precios_meta)
+                               decision_ids=res_dec.decision_id_por_ticker, precios_meta=precios_meta)
         self._guardar_alertas(res_dec.alertas)
 
         return ResultadoRunner(research=research, decision=decision, resultado_decision=res_dec,

@@ -63,13 +63,20 @@ def register_jobs(scheduler: BackgroundScheduler) -> None:
     #   - paper_reextraccion (re-extraía hechos con LLM, ~$3.5/corrida)
     #   - paper_pm           (canal de juicio v3: Opus+web sobre TODO el universo, dom 19:30 — el gasto recurrente)
     # Ver init_docs/52 §7. ⚠️ Requiere reiniciar borja.service en el HOST para que tome efecto.
-    from backend.seleccion.jobs import job_paper_snapshot
+    from backend.seleccion.jobs import job_paper_snapshot, job_paper_v2_snapshot
 
     # Marca a mercado + snapshot de equity — diario L-V tras operar.
     scheduler.add_job(
         func=_safe_run(job_paper_snapshot, "paper_snapshot"),
         trigger=CronTrigger(day_of_week="mon-fri", hour=16, minute=45, timezone="America/New_York"),
         id="paper_snapshot",
+        replace_existing=True,
+    )
+    # NAV FIEL del libro v2 (nx_snapshot) — mismo horario; crea la curva de performance real (Bloque 1).
+    scheduler.add_job(
+        func=_safe_run(job_paper_v2_snapshot, "paper_v2_snapshot"),
+        trigger=CronTrigger(day_of_week="mon-fri", hour=16, minute=45, timezone="America/New_York"),
+        id="paper_v2_snapshot",
         replace_existing=True,
     )
     # Mark-to-market INTRADÍA — cada 30 min en horario de mercado, para P&L en vivo.

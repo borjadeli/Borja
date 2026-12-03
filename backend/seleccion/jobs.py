@@ -79,6 +79,18 @@ def job_paper_snapshot() -> dict | None:
     return mtm
 
 
+def job_paper_v2_snapshot() -> dict | None:
+    """Mark-to-market diario del libro FIEL v2 (nx_*) → nx_snapshot. Sin LLM.
+    (Bloque 1: antes solo se snapshoteaba el libro v1 congelado; el v2 quedaba sin curva de NAV.)"""
+    from backend.agentes.snapshot_nav import correr_snapshot_fiel
+    mtm = correr_snapshot_fiel()
+    if mtm:
+        log.info("paper_v2_snapshot — equity=$%.0f pnl=%s n_pos=%d", mtm["equity"],
+                 (f"{mtm['pnl_modelado']:+.2f}" if mtm.get("pnl_modelado") is not None else "n/a"),
+                 mtm["n_posiciones"])
+    return mtm
+
+
 def job_paper_reextraccion() -> dict:
     """Re-extracción semanal de hechos con LLM (refresca bull/bear/gate). Costoso."""
     from backend.nucleo.extractor import reextraer_a_cache

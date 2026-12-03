@@ -46,6 +46,7 @@ class ResultadoPaper:
 def ejecutar(session: Session, resultado: ResultadoDecision, *, precios: dict[str, float],
              fecha_fill: date | None = None, comision: float = 0.0,
              input_hash: str | None = None,
+             decision_ids: dict[str, str] | None = None,
              precios_meta: dict[str, dict] | None = None) -> ResultadoPaper:
     fecha_fill = fecha_fill or date.today()
     precios = {t.upper(): float(p) for t, p in precios.items() if p and math.isfinite(p) and p > 0}
@@ -109,6 +110,7 @@ def ejecutar(session: Session, resultado: ResultadoDecision, *, precios: dict[st
         m = (precios_meta or {}).get(o.ticker, {})           # auditabilidad del fill (r7a #4): moneda/nativo/FX
         core.registrar_fill(session, ticker=o.ticker, lado=o.lado, shares=o.shares, precio=o.precio,
                              comision=comision, fecha_fill=fecha_fill, input_hash=input_hash,
+                             decision_id=(decision_ids or {}).get(o.ticker.upper()),   # link decisión↔fill (I2/I3)
                              nota="paper_pm", moneda=m.get("moneda"), precio_nativo=m.get("precio_nativo"),
                              fx_usado=m.get("fx_usado"))
         res.fills.append({"ticker": o.ticker, "lado": o.lado, "shares": o.shares, "precio": o.precio})

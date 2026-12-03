@@ -90,6 +90,23 @@ class NxSnapshot(LedgerBase):
     n_posiciones: Mapped[int] = mapped_column(Integer, default=0)
 
 
+class NxPrecioAjustado(LedgerBase):
+    """Serie de precios ajustados — UNA sola fuente para el NAV (Bloque 1, spec IA-2 A.1). Cubre todo ticker que
+    haya estado en cualquier cartera, desde la entrada hasta la salida. `cierre_ajustado` ya incluye el ajuste por
+    split/dividendo; `factor_split`/`dividendo` quedan como rastro. `capturado_en` = cuándo se tomó (point-in-time:
+    una captura diaria forward, porque yfinance ajusta retroactivo y no es PIT)."""
+    __tablename__ = "nx_precio_ajustado"
+    __table_args__ = (UniqueConstraint("ticker", "fecha", name="uq_precio_ticker_fecha"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(16), index=True)
+    fecha: Mapped[date] = mapped_column(Date, index=True)
+    cierre_ajustado: Mapped[float] = mapped_column(Float)
+    factor_split: Mapped[float] = mapped_column(Float, default=1.0)
+    dividendo: Mapped[float] = mapped_column(Float, default=0.0)
+    fuente: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    capturado_en: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+
 # ---------------------------- Identidad y mapa (Art. 5) ----------------------------
 
 class NxEmpresa(LedgerBase):

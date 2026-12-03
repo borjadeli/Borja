@@ -12,9 +12,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from datetime import date
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.ledger import core
 from backend.ledger.models import NxCashMovimiento, NxSnapshot
 
 
@@ -87,6 +90,27 @@ def metricas(curva: list[PuntoCurva]) -> Metricas:
                     exposicion_media=round(sum(p.exposicion for p in curva) / len(curva), 6),
                     retorno_invertido=round(inv_acum - 1.0, 6),
                     drawdown_max=round(dd, 6), n_puntos=len(curva), twr_diario=twr_d)
+
+
+def reconstruir_curva(session: Session, fechas: list[date], precio_fn) -> list[PuntoCurva]:
+    """Reconstruye la curva de NAV FIEL para `fechas` desde los fills + `precio_fn(ticker, fecha) -> precio|None`.
+    NO usa nx_snapshot → sirve para reconstruir un período histórico (resuelve la divergencia 2x con números
+    reales, el test de IA-1 'reconstruir el NAV sin usar el de BORJA'). Un ticker sin precio esa fecha se asume
+    al último conocido (lo resuelve el precio_fn, p.ej. `precios_ajustados.precio_mas_cercano`)."""
+    flujo_por_fecha: dict = {}
+    for m in session.execute(select(NxCashMovimiento)).scalars():
+        if "deposito" in m.tipo or "retiro" in m.tipo:
+            flujo_por_fecha[m.fecha] = flujo_por_fecha.get(m.fecha, 0.0) + m.monto
+    out: list[PuntoCurva] = []
+    for f in sorted(fechas):
+        posiciones = core.proyectar(session, {}, hasta=f)["posiciones"]
+        precios = {tk: p for tk in posiciones if (p := precio_fn(tk, f))}
+        est = core.proyectar(session, precios, hasta=f)
+        eq, vp = est["equity"], est["valor_posiciones"]
+        out.append(PuntoCurva(fecha=f.isoformat(), equity=eq, caja=est["caja"], valor_posiciones=vp,
+                              exposicion=(vp / eq if eq > 0 else 0.0),
+                              flujo_externo=flujo_por_fecha.get(f, 0.0)))
+    return out
 
 
 def performance_pm(session: Session) -> dict:

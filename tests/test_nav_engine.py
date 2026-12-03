@@ -63,6 +63,21 @@ def test_reconstruir_curva_incluye_la_pata_de_salida(session):
     assert curva[-1].exposicion == pytest.approx(0.0)        # salió: 100% caja
 
 
+def test_i6_movimiento_anomalo_sin_corporate_action(session):
+    core.registrar_fill(session, ticker="AAA", lado="buy", shares=10, precio=100.0, fecha_fill=date(2026, 1, 2))
+    core.registrar_fill(session, ticker="BBB", lado="buy", shares=10, precio=100.0, fecha_fill=date(2026, 1, 2))
+    # AAA: split 2:1 el day3 (registrado) → caída de precio legítima. BBB: cae 60% sin CA → cuarentena.
+    core.aplicar_corporate_action(session, ticker="AAA", tipo="split", fecha=date(2026, 1, 3), ratio=2.0)
+    precios = {("AAA", date(2026, 1, 2)): 100.0, ("AAA", date(2026, 1, 3)): 50.0,
+               ("BBB", date(2026, 1, 2)): 100.0, ("BBB", date(2026, 1, 3)): 40.0}
+    fn = lambda tk, f: precios.get((tk, f))
+    anom = ne.movimientos_anomalos(session, [date(2026, 1, 2), date(2026, 1, 3)], fn)
+    # ambos saltaron >40%, pero AAA tiene CA (no es alarma) y BBB no (alarma).
+    por_tk = {a.ticker: a for a in anom}
+    assert por_tk["AAA"].tiene_corporate_action is True
+    assert por_tk["BBB"].tiene_corporate_action is False
+
+
 def test_drawdown(session):
     core.registrar_fill(session, ticker="AAA", lado="buy", shares=100, precio=100.0, fecha_fill=date(2026, 1, 2))
     sn.tomar_snapshot_fiel(session, {"AAA": 100.0}, date(2026, 1, 2))   # equity 100000

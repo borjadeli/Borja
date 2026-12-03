@@ -63,9 +63,14 @@ def correr_snapshot_fiel(fecha: date | None = None, *, snapshot_fn=None) -> dict
         snaps = recolectar_snapshots(tenidas + ["SPY"], snapshot_fn=snapshot_fn) if snapshot_fn \
             else recolectar_snapshots(tenidas + ["SPY"])
         precios = precios_de(snaps)
+        # captura forward de la serie de precios ajustados (Bloque 1 A.1): el mismo job que marca el NAV guarda el
+        # cierre del día → `nx_precio_ajustado` se puebla hacia adelante (no hay PIT; capturamos point-in-time).
+        from backend.agentes.precios_ajustados import capturar_dia
+        capturar_dia(session, fecha, precios, fuente="feed")
         bench = precios.pop("SPY", None)
         snap = tomar_snapshot_fiel(session, precios, fecha, benchmark=bench)
         if snap is None:
+            session.commit()        # el snapshot se omitió (guard), pero los precios capturados SÍ se guardan
             return None
         session.commit()
         log.info("snapshot_nav — equity=$%.0f pnl=%s n_pos=%d",

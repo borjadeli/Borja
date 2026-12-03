@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.ledger import core
-from backend.ledger.models import NxCashMovimiento, NxSnapshot
+from backend.ledger.models import NxCashMovimiento, NxCorporateAction, NxSnapshot
 
 
 @dataclass
@@ -110,6 +110,36 @@ def reconstruir_curva(session: Session, fechas: list[date], precio_fn) -> list[P
         out.append(PuntoCurva(fecha=f.isoformat(), equity=eq, caja=est["caja"], valor_posiciones=vp,
                               exposicion=(vp / eq if eq > 0 else 0.0),
                               flujo_externo=flujo_por_fecha.get(f, 0.0)))
+    return out
+
+
+@dataclass
+class MovimientoAnomalo:
+    ticker: str
+    fecha: str
+    retorno: float                # retorno diario (fracción)
+    tiene_corporate_action: bool
+
+
+def movimientos_anomalos(session: Session, fechas: list[date], precio_fn,
+                         *, umbral: float = 0.40) -> list[MovimientoAnomalo]:
+    """I6 (spec IA-2 A.1): un retorno diario |>umbral| SIN corporate action registrada ese día va a CUARENTENA
+    con alerta — NO se descarta en silencio (el band-aid del índice sombra descartaba la pata y perdía el retorno;
+    acá se DETECTA y se reporta). `precio_fn(ticker, fecha) -> precio|None`. Solo tickers con posición ese día."""
+    cas: set[tuple[str, date]] = {
+        (c.ticker.upper(), c.fecha) for c in session.execute(select(NxCorporateAction)).scalars()}
+    out: list[MovimientoAnomalo] = []
+    fechas = sorted(fechas)
+    for prev, cur in zip(fechas, fechas[1:]):
+        posiciones = core.proyectar(session, {}, hasta=cur)["posiciones"]
+        for tk in posiciones:
+            p0, p1 = precio_fn(tk, prev), precio_fn(tk, cur)
+            if p0 and p1 and p0 > 0:
+                r = p1 / p0 - 1.0
+                if abs(r) > umbral:
+                    tiene_ca = (tk.upper(), cur) in cas
+                    out.append(MovimientoAnomalo(ticker=tk, fecha=cur.isoformat(), retorno=round(r, 4),
+                                                 tiene_corporate_action=tiene_ca))
     return out
 
 

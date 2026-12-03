@@ -419,7 +419,11 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     ficha = Ficha(
         ticker=ticker.upper(), nivel=nivel, clase_d4=clase, cuello=cuello, cobertura_datos=cobertura,
         tesis_resumen=(getattr(dossier, "negocio_y_posicion_cuello", "") or "")[:600],
-        dossier_id=dossier_id, visto_hasta=visto_hasta, estado="VIGENTE", tope_duro=None,
+        # datos_conflicted ⇒ nace EN_REVISION (no VIGENTE): una ficha con acciones/deuda sin reconciliar NO debe
+        # figurar "limpia", y así la toma la revalidación automática (revalidaciones_a_encolar mira EN_REVISION) →
+        # re-deep que reconcilia, sin depender de que el PM lo pida. (operador 2026-12-02: "debería ser automático")
+        dossier_id=dossier_id, visto_hasta=visto_hasta,
+        estado=("EN_REVISION" if datos_conflicted else "VIGENTE"), tope_duro=None,
         escenarios=escen, dilucion_total=dil, deuda_neta=deuda_neta, acciones=acciones, caja=caja,
         instrumentos=instrumentos,
         falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=_fecha_investigacion(dossier, hoy),

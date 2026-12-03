@@ -282,6 +282,18 @@ def test_reconciliacion_deuda_inventario_vs_pack():
     f = backfill_desde_dossier("VST", dossier, deuda_neta=13.4e9, acciones=339e6, precio=128.0, caja=1e9)
     assert f.datos_conflicted is True
     assert abs(f.deuda_neta - (21.146e9 - 1e9)) < 1e6     # usa la verificada − caja
+    # datos_conflicted ⇒ nace EN_REVISION (no VIGENTE) → la revalidación automática la re-deepea (operador 2026-12-02)
+    assert f.estado == "EN_REVISION"
+
+
+def test_ficha_limpia_nace_vigente():
+    # contraparte: sin conflicto de datos, la ficha nace VIGENTE (no se encola a revalidación por nada).
+    dossier = _Dossier(_Inv("satelite"),
+                       [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
+                       _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
+    f = backfill_desde_dossier("AAA", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert f.datos_conflicted is False
+    assert f.estado == "VIGENTE"
 
 
 def test_reconciliacion_deuda_incluye_convertibles_en_deuda():

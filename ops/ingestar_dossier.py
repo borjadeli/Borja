@@ -1,0 +1,109 @@
+"""Ingesta un Dossier producido FUERA de la API medida (operador o Claude Code en plan flat) → lo pasa por
+EL MISMO pipeline que el deep pago: pack ($0) → Verificador (Sonnet, barato, contrasta claims vs XBRL) →
+caché → backfill de datos → ficha. AHORRA la llamada cara al Analista (Opus+web); todo lo demás es idéntico,
+así que la calidad se mide con el MISMO gate (no me auto-certifico). Base empírica del modelo: doc 49 (el valor
+es Opus+web agéntico; da igual si corre por la API o por un plan flat, mientras sea agéntico con web real).
+
+    .venv/bin/python -m ops.ingestar_dossier <TICKER> <dossier.json> [--fuentes urls.txt] [--comparar]
+
+<dossier.json>  JSON que valida contra schemas.Dossier (lo emite el Analista corrido en plan flat).
+--fuentes       archivo con una URL por línea (procedencia extra para el Verificador); se UNE a las citas
+                del propio dossier (claims.source_url). Sin archivo, usa solo las citas del dossier.
+--comparar      A/B de calidad: NO persiste nada. Corre el Verificador sobre MI dossier e imprime el veredicto
+                + un diff contra el dossier CACHEADO del mismo ticker (para probar que lo hago bien antes de escalar).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from datetime import date
+
+from backend.agentes import data_pack as dp
+from backend.agentes.orquestador import CacheDossiers, _CACHE_PATH, hash_pack
+from backend.agentes.schemas import Dossier
+from backend.agentes.verificador import verificar
+
+
+def _fuentes_de(dossier: Dossier, archivo: str | None) -> list[str]:
+    """Procedencia para el Verificador: las URLs citadas en los claims del dossier + las del archivo (si hay)."""
+    urls = {c.source_url for c in dossier.claims if c.source_url}
+    if archivo:
+        with open(archivo, encoding="utf-8") as fh:
+            urls |= {ln.strip() for ln in fh if ln.strip() and not ln.startswith("#")}
+    return sorted(urls)
+
+
+def _verificar_contra_pack(dossier: Dossier, fuentes: list[str], pack, hoy: date):
+    knowns = [p.known_at for p in pack.puntos if p.known_at and "xbrl" in (p.source.name or "").lower()]
+    return verificar(dossier, fuentes, pack={p.metric: p for p in pack.puntos},
+                     ultimo_filing_periodico=max(knowns) if knowns else None, hoy=hoy)
+
+
+def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, persistir: bool = True) -> dict:
+    """Mismo camino que `_deep_real` salvo que el dossier viene dado (no se llama al Analista pago)."""
+    from backend.agentes.ficha_store import escribir_ficha_desde_dossier
+    from ops.backfill_fichas import _datos_de_pack
+
+    hoy = date.today()
+    pack = dp.ensamblar(ticker, as_of=hoy)
+    verif = _verificar_contra_pack(dossier, fuentes, pack, hoy)
+    out = {"ticker": ticker.upper(), "veredicto": verif.veredicto,
+           "motivos": list(verif.motivos), "flags": list(verif.flags_supervivencia)}
+    if not persistir:
+        return {**out, "verif": verif}
+    if verif.veredicto == "fail":     # FAIL → ROTA (mismo contrato que el deep pago)
+        escribir_ficha_desde_dossier(ticker, dossier, "fail")
+        return {**out, "estado_ficha": "ROTA", "zona": None}
+    CacheDossiers(_CACHE_PATH).guardar(ticker, hash_pack(pack), dossier, verif, hoy)
+    datos = _datos_de_pack(ticker, as_of=hoy) or {}
+    f = escribir_ficha_desde_dossier(ticker, dossier, verif.veredicto, datos=datos)   # UN solo camino de ficha
+    return {**out, "estado_ficha": (f.estado if f else None),
+            "zona": (f.latido.zona if (f and f.latido) else None),
+            "datos_conflicted": (f.datos_conflicted if f else None)}
+
+
+def _comparar(ticker: str, mio: dict) -> None:
+    """A/B: imprime MI veredicto vs el del dossier CACHEADO (deep pago previo), si existe."""
+    prev = CacheDossiers(_CACHE_PATH).ultimo(ticker)
+    print(f"\n=== A/B {ticker.upper()} — MÍO (flat) vs CACHEADO (API pago) ===")
+    print(f"  veredicto     MÍO={mio['veredicto']:7}   CACHE={prev.verif.veredicto if prev else '—'}")
+    if not prev:
+        print("  (no hay dossier cacheado para comparar)")
+        return
+    md, pd = mio["verif"], prev.verif
+    print(f"  checks        MÍO={len(md.checks)}        CACHE={len(pd.checks)}")
+    print(f"  flags_superv  MÍO={md.flags_supervivencia}   CACHE={pd.flags_supervivencia}")
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("ticker")
+    ap.add_argument("dossier_json", help="ruta a un JSON que valida contra schemas.Dossier")
+    ap.add_argument("--fuentes", default=None, help="archivo con URLs (una por línea), procedencia extra")
+    ap.add_argument("--comparar", action="store_true", help="A/B vs el cacheado, SIN persistir")
+    a = ap.parse_args(argv)
+
+    with open(a.dossier_json, encoding="utf-8") as fh:
+        dossier = Dossier.model_validate(json.load(fh))
+    if dossier.ticker.upper() != a.ticker.upper():
+        print(f"⚠️  el ticker del dossier ({dossier.ticker}) ≠ argumento ({a.ticker})")
+        return 1
+    fuentes = _fuentes_de(dossier, a.fuentes)
+    print(f"ingesta {a.ticker.upper()}: {len(dossier.claims)} claims · {len(fuentes)} fuentes · "
+          f"underwriting={dossier.underwriting.status if dossier.underwriting else 'legacy'}")
+
+    res = ingestar(a.ticker, dossier, fuentes, persistir=not a.comparar)
+    if a.comparar:
+        _comparar(a.ticker, res)
+        print("\n(--comparar: NO se persistió nada)")
+    else:
+        print(f"→ veredicto={res['veredicto']} · ficha={res.get('estado_ficha')}/{res.get('zona')} "
+              f"· conflicted={res.get('datos_conflicted')}")
+        if res["motivos"]:
+            print("  motivos:", "; ".join(res["motivos"][:4]))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

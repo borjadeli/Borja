@@ -1,0 +1,69 @@
+"""Puente de ingesta de dossiers hechos fuera de la API medida (ops.ingestar_dossier). Verifica que:
+- las fuentes para el Verificador salen de las citas del dossier + archivo,
+- el flujo reusa Verificador→caché→ficha (mockeando pack y verificador, hermético),
+- un FAIL del Verificador marca la ficha ROTA (mismo contrato que el deep pago)."""
+from __future__ import annotations
+
+import json
+
+import backend.agentes.schemas as sc
+from ops import ingestar_dossier as ing
+
+_META = sc.AgentMeta(agent="analista", prompt_version="v1", model="flat")
+_ESC = sc.Escenario(tesis="t", supuestos=["a"], contraste_con_calculadoras="c")
+_FALS = sc.Falsador(afirmacion="a", fecha_limite="2027-01-01", que_lo_mataria="b")
+
+
+def _dossier(ticker="OKLO"):
+    c1 = sc.Claim(claim_id="c1", contenido="x", tipo="hecho", source_url="https://sec.gov/a",
+                  cited_text="c", materiality="central", verification="confirmed_by_filing")
+    c2 = sc.Claim(claim_id="c2", contenido="y", tipo="hecho", source_url="https://ir.co/b",
+                  cited_text="d", materiality="soporte", verification="confirmed_by_filing")
+    return sc.Dossier(meta=_META, ticker=ticker, negocio_y_posicion_cuello="n", claims=[c1, c2],
+                      tesis_claims_soporte=["c1"], valuacion_que_exige_el_precio="T*", bull=_ESC, bear=_ESC,
+                      falsador=_FALS, conviccion_0_1=0.5)
+
+
+def test_fuentes_de_dossier_mas_archivo(tmp_path):
+    d = _dossier()
+    f = tmp_path / "urls.txt"
+    f.write_text("# comentario\nhttps://extra.com/x\nhttps://sec.gov/a\n", encoding="utf-8")
+    fuentes = ing._fuentes_de(d, str(f))
+    assert "https://sec.gov/a" in fuentes and "https://ir.co/b" in fuentes and "https://extra.com/x" in fuentes
+    assert fuentes == sorted(set(fuentes))        # dedup + ordenado (sec.gov/a aparece en ambos, una sola vez)
+
+
+def test_fuentes_solo_dossier():
+    assert ing._fuentes_de(_dossier(), None) == ["https://ir.co/b", "https://sec.gov/a"]
+
+
+class _Pack:
+    puntos = []
+
+
+def test_ingesta_no_persiste_en_modo_comparar(monkeypatch):
+    # --comparar / persistir=False: corre el Verificador pero NO toca caché ni ficha.
+    monkeypatch.setattr(ing.dp, "ensamblar", lambda tk, as_of=None: _Pack())
+    vr = sc.VerificationReport(meta=_META, ticker="OKLO", checks=[], veredicto="pass")
+    monkeypatch.setattr(ing, "_verificar_contra_pack", lambda *a, **k: vr)
+    res = ing.ingestar("OKLO", _dossier(), ["https://sec.gov/a"], persistir=False)
+    assert res["veredicto"] == "pass" and "verif" in res and "estado_ficha" not in res
+
+
+def test_ingesta_fail_marca_rota(monkeypatch):
+    monkeypatch.setattr(ing.dp, "ensamblar", lambda tk, as_of=None: _Pack())
+    vr = sc.VerificationReport(meta=_META, ticker="OKLO", checks=[], veredicto="fail",
+                               motivos=["claim central sin procedencia"])
+    monkeypatch.setattr(ing, "_verificar_contra_pack", lambda *a, **k: vr)
+    escrito = {}
+    import backend.agentes.ficha_store as fs
+    monkeypatch.setattr(fs, "escribir_ficha_desde_dossier",
+                        lambda tk, dossier, vered, **k: escrito.update(tk=tk, vered=vered))
+    res = ing.ingestar("OKLO", _dossier(), [], persistir=True)
+    assert res["estado_ficha"] == "ROTA" and escrito["vered"] == "fail"
+
+
+def test_main_rechaza_ticker_que_no_coincide(tmp_path, capsys):
+    p = tmp_path / "d.json"
+    p.write_text(json.dumps(_dossier("OKLO").model_dump(mode="json")), encoding="utf-8")
+    assert ing.main(["MP", str(p)]) == 1          # el dossier es de OKLO, se pidió MP → rechaza

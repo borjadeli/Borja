@@ -577,6 +577,20 @@ def test_piso_pedido_chico_rechaza_no_sube(tmp_path):
     assert any("no elige tu tamaño" in a for a in res.alertas)       # vuelve al PM con el motivo
 
 
+def test_b1_canasta_desplegada_no_bloquea_la_compra(tmp_path):
+    # r13 B1: con la canasta (SMH) desplegada, la cartera está 100% invertida y la caja da 0. Antes el gate
+    # contaba el ETF como capital OCUPADO → caja negativa → se caían TODOS los aumentos. El ETF es caja
+    # disponible (se desarma primero) → la compra tiene que entrar (el residual lo reajusta el estacionamiento).
+    orq = OrquestadorDecision(_ips(estacionamiento={"activo": True, "canasta_default": {"SMH": 1.0}}),
+                              LedgerDecisiones(path=tmp_path / "ld.jsonl"))
+    res = orq.procesar(_decision([_accion("OKLO", 0.05, "comprar")]),
+                       cartera_actual={"MP": 0.60, "SMH": 0.40}, caja_actual=0.0,
+                       contexto=_ctx(), ciclo="c")
+    assert res.pesos_finales.get("OKLO") == 0.05        # la compra entra (financiada desarmando la canasta)
+    assert "MP" in res.pesos_finales                    # la tenencia real sigue
+    assert not any("caja" in a for a in res.alertas)    # ya NO rebota por caja ocupada
+
+
 def test_piso_no_toca_posicion_que_ya_pesa(tmp_path):
     orq = OrquestadorDecision(_ips(peso_min_nombre=0.05), LedgerDecisiones(path=tmp_path / "ld.jsonl"))
     res = orq.procesar(_decision([_accion("OKLO", 0.08, "comprar")]), cartera_actual={}, caja_actual=1.0,

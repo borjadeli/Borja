@@ -354,10 +354,14 @@ class OrquestadorDecision:
                 cand = {t: w for t, w in {**tras_red, **ok}.items() if w > 0}
 
         # 5. Agregado GLOBAL (caja/ops-sesión/turnover-rotación/max_pos): bloquea TODOS los aumentos restantes.
-        caja_cand = round(1.0 - sum(cand.values()), 6)
-        ops_sesiones = self.ledger.sesiones_ops_en_semana(hoy) + (1 if (hay_reduccion or ok) else 0)
+        # B1 (r13): los ETFs de estacionamiento cuentan como CAJA disponible (se desarman primero), NO como
+        # capital ocupado. Si no, con la canasta desplegada la caja daba 0 y toda compra siguiente se rechazaba
+        # (rompía el primer ciclo en vivo con la canasta puesta). Mismo criterio que _rotacion (ya los excluye).
         from backend.agentes.estacionamiento import tickers_parking
-        rot = _rotacion(cartera, cand, excluir=tickers_parking(self.ips.cfg))
+        _parking = tickers_parking(self.ips.cfg)
+        caja_cand = round(1.0 - sum(w for t, w in cand.items() if t not in _parking), 6)
+        ops_sesiones = self.ledger.sesiones_ops_en_semana(hoy) + (1 if (hay_reduccion or ok) else 0)
+        rot = _rotacion(cartera, cand, excluir=_parking)
         glob = [v for v in self.ips.validar(cand, contexto, caja=caja_cand, ops_semana=ops_sesiones,
                                             turnover=rot)
                 if v.tipo == "agregada" and v.regla not in _GRUPO_REGLAS]
@@ -366,7 +370,7 @@ class OrquestadorDecision:
             caidos = True
             ok = {}
             cand = {t: w for t, w in tras_red.items() if w > 0}
-            caja_cand = round(1.0 - sum(cand.values()), 6)
+            caja_cand = round(1.0 - sum(w for t, w in cand.items() if t not in _parking), 6)
 
         # P0.4 (doc 91) — INVARIANTE POST-TRADE: la cartera FINAL no debe quedar con stubs sub-piso (0<w<piso).
         # Nadie chequeaba el estado final (IA1+IA2): una REDUCCIÓN parcial podía dejar un stub (el piso solo se

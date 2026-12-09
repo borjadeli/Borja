@@ -167,8 +167,8 @@ class RunnerSemanal:
                 _log.info("PM Decision Packet: sin fichas en el store todavía → el PM decide con dossiers + "
                           "cartera (esperado en bootstrap, NO en régimen).")
                 return ""
-            # Capa 1 de memoria (Parte C §2): tesis original inmutable + última decisión + falsador + objeciones.
-            memoria = self.decision.ledger.memoria_por_ticker()
+            # Capa 1 de memoria (Parte C §2): tesis original del episodio + última decisión + falsador (vencido?).
+            memoria = self.decision.ledger.memoria_por_ticker(hoy=hoy)
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
                                     scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy)

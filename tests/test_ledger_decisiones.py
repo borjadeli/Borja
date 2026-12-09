@@ -64,6 +64,23 @@ def test_memoria_por_ticker_conserva_original_y_ultima(tmp_path):
     assert m["falsador"]["afirmacion"] == "se frena el backlog" and m["falsador"]["fecha"] == "2027-06-01"
 
 
+def test_memoria_resetea_original_tras_salida(tmp_path):
+    """r13 B3: la tesis ORIGINAL es la del EPISODIO vigente — tras una salida total, una re-entrada arranca un
+    original nuevo (no queda pegada la del episodio anterior)."""
+    def _a(accion, peso, tesis, h):
+        return PMAccion(ticker="OKLO", accion=accion, peso_objetivo=peso, conviccion_0_1=0.7,
+                        por_que_ese_tamano="e", tesis=tesis,
+                        falsador=Falsador(afirmacion="a", fecha_limite="2027-01-01", que_lo_mataria="b"),
+                        que_me_haria_vender="c", dossier_hash=h)
+    ld = _ledger(tmp_path)
+    ld.registrar_decision(_a("comprar", 0.08, "EPISODIO 1", "h1"), ciclo="2026-09-01")
+    ld.registrar_decision(_a("vender", 0.0, "salida", "h1"), ciclo="2026-10-01", peso_resultante=0.0)
+    ld.registrar_decision(_a("comprar", 0.06, "EPISODIO 2", "h2"), ciclo="2026-11-01")
+    m = ld.memoria_por_ticker()["OKLO"]
+    assert m["original"]["tesis"] == "EPISODIO 2"       # reseteó tras la salida, no quedó en EPISODIO 1
+    assert m["ultima"]["accion"] == "comprar" and m["ultima"]["ejecutada"] is True
+
+
 def test_objeciones_auditor_se_registran(tmp_path):
     ld = _ledger(tmp_path)
     audit = AuditReport(

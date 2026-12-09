@@ -222,24 +222,36 @@ class LedgerDecisiones:
     def decisiones(self) -> list[RegistroDecision]:
         return [RegistroDecision.model_validate(e) for e in self._eventos() if e.get("tipo") == "decision"]
 
-    def memoria_por_ticker(self) -> dict[str, dict]:
-        """Memoria activa Capa 1 (Parte C §2, triangulación IA1+IA2): por ticker, la tesis ORIGINAL de entrada
-        (inmutable, anti-deriva) + la ÚLTIMA decisión + su falsador + las objeciones del Auditor. Determinista
-        desde el log append-only (primera decisión = original, última = la vigente). SIN precio de entrada ni
-        PnL no realizada (anti-efecto-disposición, Parte C §3). Es lo que el PM ve para tener continuidad con lo
-        que él mismo pensó — INFORMA, no obliga (puede cambiar de opinión diciendo qué cambió)."""
+    def memoria_por_ticker(self, hoy: date | None = None) -> dict[str, dict]:
+        """Memoria activa Capa 1 (Parte C §2, triangulación IA1+IA2). Por ticker:
+        - `original`: tesis de ENTRADA del EPISODIO vigente = primer comprar/aumentar EJECUTADO; se RESETEA tras
+          una salida total (r13 B3: antes agarraba el primer registro de cualquier tipo, incluso uno bloqueado).
+        - `ultima`: última decisión, marcando si se EJECUTÓ (el PM no debe creer que compró algo que el gate frenó).
+        - `falsador`: el de la última decisión, marcado `vencido` si pasó su fecha (r13 B5).
+        Ordenado por RECENCIA (r13 B4) → el recorte del packet muestra lo reciente, no lo más viejo. SIN precio de
+        entrada ni PnL (anti-disposición, §3). NO incluye objeciones del Auditor: hoy no están atribuidas por
+        ticker (AuditObjecion sin campo ticker) y mostrarlas pegaba la objeción al nombre equivocado (r13 B2);
+        vuelven cuando el Auditor emita la objeción con su ticker. INFORMA, no obliga."""
+        hoy_s = (hoy or date.today()).isoformat()
         out: dict[str, dict] = {}
         for d in self.decisiones():                     # orden cronológico (append-only)
             tk = d.ticker.upper()
-            m = out.get(tk)
-            if m is None:
-                m = {"ticker": tk, "original": {"ciclo": d.ciclo, "tesis": d.tesis}}
-                out[tk] = m
+            m = out.setdefault(tk, {"ticker": tk, "original": None})
+            cerrada = d.accion in ("vender", "caja") or (d.peso_resultante is not None
+                                                         and d.peso_resultante <= 1e-9)
+            if cerrada:
+                m["original"] = None                    # episodio cerrado → la próxima entrada es un original nuevo
+            elif m["original"] is None and d.accion in ("comprar", "aumentar") and d.ejecutada:
+                m["original"] = {"ciclo": d.ciclo, "tesis": d.tesis}
             m["ultima"] = {"ciclo": d.ciclo, "accion": d.accion, "tesis": d.tesis,
-                           "conviccion": d.conviccion_0_1}
-            m["falsador"] = {"afirmacion": d.falsador_afirmacion, "fecha": d.falsador_fecha_limite}
-            m["objeciones"] = [f"{o.tipo}: {o.detalle}" for o in d.objeciones_auditor]
-        return out
+                           "conviccion": d.conviccion_0_1, "ejecutada": d.ejecutada}
+            m["falsador"] = {"afirmacion": d.falsador_afirmacion, "fecha": d.falsador_fecha_limite,
+                             "vencido": bool(d.falsador_fecha_limite and d.falsador_fecha_limite <= hoy_s)}
+            m["_ts"] = d.ts
+        ordenado = dict(sorted(out.items(), key=lambda kv: kv[1]["_ts"], reverse=True))   # recencia (B4)
+        for m in ordenado.values():
+            m.pop("_ts", None)
+        return ordenado
 
     def sesiones_ops_en_semana(self, hoy: date) -> int:
         """Cantidad de SESIONES (ciclos distintos) con al menos una operación EJECUTADA en la SEMANA

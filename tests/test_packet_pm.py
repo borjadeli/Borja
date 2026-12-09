@@ -63,21 +63,21 @@ def test_packet_arma_posiciones_banca_y_alertas():
 
 
 def test_render_memoria_por_nombre_capa1():
-    """Capa 1 (Parte C): el render muestra tesis ORIGINAL + última + falsador, sin precio de entrada."""
+    """Capa 1 (Parte C + r13 B2/B5): muestra tesis ORIGINAL de entrada + última (con si se ejecutó) + falsador
+    (marcado vencido). NO muestra objeciones (no atribuidas por ticker). Sin precio de entrada."""
     memoria = [{"ticker": "OKLO",
                 "original": {"ciclo": "2026-10-01", "tesis": "SMR con offtake contratado"},
                 "ultima": {"ciclo": "2026-11-01", "accion": "aumentar", "tesis": "aceleró el backlog",
-                           "conviccion": 0.8},
-                "falsador": {"afirmacion": "se frena el backlog", "fecha": "2027-06-01"},
-                "objeciones": ["concentracion: muy grande vs cartera"]}]
+                           "conviccion": 0.8, "ejecutada": False},
+                "falsador": {"afirmacion": "se frena el backlog", "fecha": "2026-01-01", "vencido": True}}]
     pack = construir_packet(fichas={}, posiciones={}, caja_pct=1.0, equity=100000.0,
                             decisiones_previas=memoria, as_of=date(2026, 11, 13))
     txt = render_packet(pack)
     assert "MEMORIA POR NOMBRE" in txt
-    assert "tesis ORIGINAL (2026-10-01)" in txt and "SMR con offtake" in txt
-    assert "última (2026-11-01): aumentar" in txt
-    assert "tu falsador: se frena el backlog" in txt
-    assert "objeciones del Auditor: concentracion" in txt
+    assert "tesis ORIGINAL de entrada (2026-10-01)" in txt and "SMR con offtake" in txt
+    assert "última (2026-11-01): aumentar [NO ejecutada" in txt      # el PM ve que el gate la frenó (B5)
+    assert "tu falsador: se frena el backlog" in txt and "VENCIDO" in txt   # falsador vencido marcado (B5)
+    assert "objeciones del Auditor" not in txt                        # B2: no se muestran (mal atribuidas)
 
 
 def _rp(tk, peso, ret, bear, zona="MANTENER"):

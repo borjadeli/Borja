@@ -239,19 +239,18 @@ def render_packet(pack: PaquetePM) -> str:
         L.append("\nMEMORIA POR NOMBRE (tu historial — continuidad, NO una orden; podés cambiar de opinión "
                  "diciendo QUÉ cambió):")
         for d in pack.decisiones_previas[:12]:
-            orig, ult = d.get("original") or {}, d.get("ultima") or {}
-            fals, objs = d.get("falsador") or {}, d.get("objeciones") or []
+            orig, ult, fals = d.get("original") or {}, d.get("ultima") or {}, d.get("falsador") or {}
             if orig or ult:                                       # formato Capa 1 (memoria enriquecida)
                 L.append(f"- {d.get('ticker')}:")
                 if orig.get("tesis"):
-                    L.append(f"    tesis ORIGINAL ({orig.get('ciclo', '?')}): {str(orig['tesis'])[:140]}")
+                    L.append(f"    tesis ORIGINAL de entrada ({orig.get('ciclo', '?')}): {str(orig['tesis'])[:140]}")
                 if ult:
-                    L.append(f"    última ({ult.get('ciclo', '?')}): {ult.get('accion')} · conv "
+                    ejec = "" if ult.get("ejecutada", True) else " [NO ejecutada — el gate la frenó]"
+                    L.append(f"    última ({ult.get('ciclo', '?')}): {ult.get('accion')}{ejec} · conv "
                              f"{ult.get('conviccion')} · {str(ult.get('tesis', ''))[:140]}")
                 if fals.get("afirmacion"):
-                    L.append(f"    tu falsador: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')})")
-                if objs:
-                    L.append(f"    objeciones del Auditor: {'; '.join(objs)[:200]}")
+                    venc = " ⚠ VENCIDO — revisalo" if fals.get("vencido") else ""
+                    L.append(f"    tu falsador: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')}){venc}")
             else:                                                 # formato legacy (última acción + tesis plana)
                 L.append(f"- {d.get('ticker')}: {d.get('accion')} ({d.get('tesis', '')[:80]})")
     if pack.presupuesto:

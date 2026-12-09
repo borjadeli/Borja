@@ -150,31 +150,35 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
 
 
 def mesa_asignacion(pack: PaquetePM) -> list[dict]:
-    """Parte D paso 2 (competencia entre ideas): TODO lo que compite por el próximo dólar en una tabla
-    homogénea — tenencias (mantener/aumentar/recortar), candidatas (entrar), la canasta de ETFs (exposición
-    sistemática) y la caja (opcionalidad). `ret/riesgo` = retorno_esperado / |pérdida_bear|: es INFORMACIÓN para
-    comparar, NO un score que decide. Alimenta el razonamiento '¿esto EN LUGAR DE qué?' del PM."""
+    """Parte D paso 2 (competencia entre ideas): TODO lo que compite por el próximo dólar en una tabla —
+    tenencias, candidatas, la canasta de ETFs (beta) y la caja (opcionalidad). Muestra `ret_esp` y `downside`
+    (= max(0,−pérdida_bear)) SEPARADOS, NO un cociente: el retorno es anual y la pérdida bear es total del
+    horizonte → dividirlos mezcla unidades (r13 B6). Las fichas no VIGENTES van al FONDO y marcadas: su
+    valuación está vieja y no debe encabezar la comparación (r13 B7). Es INFORMACIÓN; el PM decide '¿en lugar
+    de qué?' — no hay score que ordene por él más allá del retorno esperado (unidad limpia)."""
+    import math
+
     def _num(x):
-        return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) else None
 
     def _fila(r, uso: str) -> dict:
         re_, pb = _num(r.retorno_esperado), _num(r.perdida_bear)
-        rr = (re_ / abs(pb)) if (re_ is not None and pb not in (None, 0)) else None
-        return {"ticker": r.ticker, "uso": uso, "peso": r.peso, "ret_esp": re_, "perdida_bear": pb,
-                "ret_riesgo": (round(rr, 2) if rr is not None else None),
-                "zona": r.zona, "estado": r.estado_tesis}
+        return {"ticker": r.ticker, "uso": uso, "peso": r.peso, "ret_esp": re_,
+                "downside": (round(max(0.0, -pb), 4) if pb is not None else None),
+                "estado": r.estado_tesis, "zona": r.zona, "vigente": (r.estado_tesis == "VIGENTE")}
 
     filas = [_fila(r, "TENENCIA (mantener/aumentar/recortar)") for r in pack.posiciones]
     filas += [_fila(r, "ENTRAR (en zona)") for r in pack.banca_en_zona]
     filas += [_fila(r, "ENTRAR (fuera de zona)") for r in pack.radar]
-    filas.sort(key=lambda f: (f["ret_riesgo"] is None, -(f["ret_riesgo"] or 0.0)))   # lente, no decisión
+    # VIGENTE primero; dentro, por retorno esperado desc (unidad limpia); sin ret y no-vigente al fondo (B6/B7).
+    filas.sort(key=lambda f: (not f["vigente"], f["ret_esp"] is None, -(f["ret_esp"] or 0.0)))
     # baseline: dónde queda el capital si NINGÚN nombre gana (la alternativa a cada entrada)
     filas.append({"ticker": "CANASTA ETF", "uso": "EXPOSICIÓN SISTEMÁTICA (beta del mandato)",
-                  "peso": pack.etf_pct, "ret_esp": None, "perdida_bear": None, "ret_riesgo": None,
-                  "zona": None, "estado": "beta"})
+                  "peso": pack.etf_pct, "ret_esp": None, "downside": None, "estado": "beta",
+                  "zona": None, "vigente": True})
     filas.append({"ticker": "CAJA", "uso": "OPCIONALIDAD (decisión deliberada, se justifica)",
-                  "peso": pack.caja_pct, "ret_esp": None, "perdida_bear": None, "ret_riesgo": None,
-                  "zona": None, "estado": "—"})
+                  "peso": pack.caja_pct, "ret_esp": None, "downside": None, "estado": "—",
+                  "zona": None, "vigente": True})
     return filas
 
 
@@ -182,14 +186,16 @@ def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
          f"Equity ${pack.equity:,.0f} · caja {pack.caja_pct:.0%} · ETFs estacionamiento {pack.etf_pct:.0%}", ""]
-    L.append("MESA DE ASIGNACIÓN — todo lo que compite por el próximo dólar (ordenado por retorno/riesgo; es "
-             "INFORMACIÓN, vos decidís 'EN LUGAR DE QUÉ'. Estar invertido ya se cumple con la canasta → una "
-             "acción entra solo si le gana a su ETF):")
+    L.append("MESA DE ASIGNACIÓN — todo lo que compite por el próximo dólar (ordenado por retorno esperado; es "
+             "INFORMACIÓN, vos decidís 'EN LUGAR DE QUÉ'. ret_esp (anual) y downside son unidades distintas: "
+             "NO los dividas, juzgá los dos. Estar invertido ya se cumple con la canasta → una acción entra "
+             "solo si le gana a su ETF):")
     for f in mesa_asignacion(pack):
+        marca = "" if (f.get("vigente", True) or f.get("estado") in ("beta", "—")) \
+            else f" ⚠ficha {f.get('estado')} (valuación vieja, no la rankees arriba)"
         L.append(f"- {f['ticker']} [{f['uso']}] peso {f['peso']:.1%} · ret_esp "
-                 f"{f['ret_esp'] if f['ret_esp'] is not None else '—'} · bear "
-                 f"{f['perdida_bear'] if f['perdida_bear'] is not None else '—'} · ret/riesgo "
-                 f"{f['ret_riesgo'] if f['ret_riesgo'] is not None else '—'}")
+                 f"{f['ret_esp'] if f['ret_esp'] is not None else '—'} · downside "
+                 f"{f['downside'] if f['downside'] is not None else '—'}{marca}")
     L.append("")
     L.append("TENENCIAS (1 línea c/u — tesis / zona / retorno esperado / pérdida bear / falsador / edad de la tesis):")
     for r in pack.posiciones:

@@ -80,35 +80,39 @@ def test_render_memoria_por_nombre_capa1():
     assert "objeciones del Auditor" not in txt                        # B2: no se muestran (mal atribuidas)
 
 
-def _rp(tk, peso, ret, bear, zona="MANTENER"):
-    return ResumenPosicion(ticker=tk, peso=peso, nivel="CORE", estado_tesis="VIGENTE", zona=zona,
+def _rp(tk, peso, ret, bear, zona="MANTENER", estado="VIGENTE"):
+    return ResumenPosicion(ticker=tk, peso=peso, nivel="CORE", estado_tesis=estado, zona=zona,
                            retorno_esperado=ret, perdida_bear=bear, exige_el_precio=None, precio=10.0,
                            gatillo_compra=8.0, gatillo_recorte=15.0)
 
 
-def test_mesa_asignacion_compara_ordena_y_baseline():
-    """Parte D paso 2: tenencias + candidatas + canasta + caja en UNA tabla, ordenada por ret/riesgo
-    (información, no decisión), con la canasta y la caja como baseline al final."""
+def test_mesa_asignacion_ordena_por_retorno_ficha_vieja_al_fondo():
+    """r13 B6/B7: ordena por retorno esperado (unidad limpia, NO un cociente anual/total), downside separado,
+    ficha no VIGENTE al fondo, canasta y caja como baseline al final."""
     pack = PaquetePM(as_of="2026-11-13", data_cutoff="2026-11-13", equity=100000.0, caja_pct=0.3, etf_pct=0.2,
-                     posiciones=[_rp("AAA", 0.10, 0.20, -0.40),    # ret/riesgo 0.5
-                                 _rp("BBB", 0.10, 0.30, -0.30)],   # ret/riesgo 1.0
-                     banca_en_zona=[_rp("CCC", 0.0, 0.15, -0.10, zona="COMPRA")])  # ret/riesgo 1.5
+                     posiciones=[_rp("AAA", 0.10, 0.20, -0.40),
+                                 _rp("BBB", 0.10, 0.30, -0.30),
+                                 _rp("OLD", 0.05, 0.99, -0.10, estado="EN_REVISION")],  # ret alto pero VIEJA
+                     banca_en_zona=[_rp("CCC", 0.0, 0.15, -0.10, zona="COMPRA")])
     mesa = mesa_asignacion(pack)
     alpha = [f["ticker"] for f in mesa if f["ticker"] not in ("CANASTA ETF", "CAJA")]
-    assert alpha == ["CCC", "BBB", "AAA"]                  # ordenado por ret/riesgo desc
-    assert mesa[0]["ret_riesgo"] == 1.5
-    assert [f["ticker"] for f in mesa[-2:]] == ["CANASTA ETF", "CAJA"]   # baseline al final
-    assert mesa[-2]["peso"] == 0.2 and mesa[-1]["peso"] == 0.3
+    assert alpha == ["BBB", "AAA", "CCC", "OLD"]           # vigentes por ret desc; la vieja al fondo (B7)
+    assert mesa[0]["downside"] == 0.30                     # downside = max(0,−bear), no un cociente (B6)
+    assert "ret_riesgo" not in mesa[0]                     # el cociente mal calculado se SACÓ
+    assert [f["ticker"] for f in mesa[-2:]] == ["CANASTA ETF", "CAJA"]
     txt = render_packet(pack)
-    assert "MESA DE ASIGNACIÓN" in txt and "EN LUGAR DE QUÉ" in txt
-    assert "CANASTA ETF" in txt and "CAJA" in txt
+    assert "downside" in txt and "ret/riesgo" not in txt
+    assert "valuación vieja" in txt                        # la ficha no vigente queda marcada
 
 
-def test_mesa_ret_riesgo_none_si_falta_bear():
+def test_mesa_downside_none_y_nan_no_rompen():
     pack = PaquetePM(as_of="2026-11-13", data_cutoff="2026-11-13", equity=100000.0, caja_pct=0.5, etf_pct=0.0,
-                     posiciones=[_rp("AAA", 0.10, 0.20, None)])
-    fila = mesa_asignacion(pack)[0]
-    assert fila["ret_riesgo"] is None                      # sin bear numérico, no inventa el ratio
+                     posiciones=[_rp("AAA", 0.10, 0.20, None),             # sin bear → downside None
+                                 _rp("NAN", 0.10, float("nan"), -0.2)])     # ret NaN → tratado como sin dato
+    mesa = mesa_asignacion(pack)
+    porticker = {f["ticker"]: f for f in mesa}
+    assert porticker["AAA"]["downside"] is None and porticker["AAA"]["ret_esp"] == 0.20
+    assert porticker["NAN"]["ret_esp"] is None             # isfinite filtra el NaN, no rompe el orden
 
 
 def test_render_memoria_formato_legacy_sigue_andando():

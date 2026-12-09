@@ -173,7 +173,7 @@ def mesa_asignacion(pack: PaquetePM) -> list[dict]:
     # VIGENTE primero; dentro, por retorno esperado desc (unidad limpia); sin ret y no-vigente al fondo (B6/B7).
     filas.sort(key=lambda f: (not f["vigente"], f["ret_esp"] is None, -(f["ret_esp"] or 0.0)))
     # baseline: dónde queda el capital si NINGÚN nombre gana (la alternativa a cada entrada)
-    filas.append({"ticker": "CANASTA ETF", "uso": "EXPOSICIÓN SISTEMÁTICA (beta del mandato)",
+    filas.append({"ticker": "CANASTA ETF", "uso": "BENCHMARK del mandato (vara de comparación, no se compra sola)",
                   "peso": pack.etf_pct, "ret_esp": None, "downside": None, "estado": "beta",
                   "zona": None, "vigente": True})
     filas.append({"ticker": "CAJA", "uso": "OPCIONALIDAD (decisión deliberada, se justifica)",
@@ -188,8 +188,8 @@ def render_packet(pack: PaquetePM) -> str:
          f"Equity ${pack.equity:,.0f} · caja {pack.caja_pct:.0%} · ETFs estacionamiento {pack.etf_pct:.0%}", ""]
     L.append("MESA DE ASIGNACIÓN — todo lo que compite por el próximo dólar (ordenado por retorno esperado; es "
              "INFORMACIÓN, vos decidís 'EN LUGAR DE QUÉ'. ret_esp (anual) y downside son unidades distintas: "
-             "NO los dividas, juzgá los dos. Estar invertido ya se cumple con la canasta → una acción entra "
-             "solo si le gana a su ETF):")
+             "NO los dividas, juzgá los dos. La CANASTA ETF es el BENCHMARK del mandato —la vara— NO algo que el "
+             "código compre por vos; lo que no desplegás en nombres queda en CAJA, tu decisión justificada):")
     for f in mesa_asignacion(pack):
         marca = "" if (f.get("vigente", True) or f.get("estado") in ("beta", "—")) \
             else f" ⚠ficha {f.get('estado')} (valuación vieja, no la rankees arriba)"

@@ -419,12 +419,11 @@ class RunnerSemanal:
             zonas_por_ticker=zonas_tk, clase_por_ticker=clase_tk_ficha,
             falsador_dossier_por_ticker=fals_dossier)
 
-        # 4bis. Estacionamiento (r7a #1): el residual que el PM NO desplegó en nombres NI dejó como caja
-        # deliberada se aparca en ETFs temáticos, NUNCA en nombres caros. Solo si el PM opera (operar_ahora): si
-        # eligió NO operar, todo el residual es caja macro-justificada. r13: la `caja_objetivo` del PM se RESPETA
-        # (no se aparca) — el reparto nombres/canasta/caja lo decide el PM, no el código.
-        if decision.operar_ahora:
-            self._estacionar(res_dec, contexto, caja_objetivo=decision.caja_objetivo)
+        # 4bis. NADA se invierte solo (directiva operador 2026-12-09): el código ya NO aparca el residual en
+        # ETFs ("no comprar ETFs porque no sabemos qué hacer con la plata"). El PM decide TODO el capital —
+        # empresas, y el residual que no despliega queda en CAJA (su decisión, justificada en razon_timing). El
+        # `_estacionar` queda disponible solo para la cartera de CONTROL (benchmark), no para el libro del PM.
+        # (Paso 2: que el PM pueda comprar ETFs de la canasta como acción EXPLÍCITA y justificada.)
 
         # 5. Paper + persistir alertas para la corrida siguiente (item 5).
         paper = ejecutar_paper(session, res_dec, precios=precios, fecha_fill=hoy, comision=comision,

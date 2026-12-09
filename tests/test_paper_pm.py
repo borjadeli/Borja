@@ -92,6 +92,30 @@ def test_nombre_sin_precio_no_se_opera(sesion):
     assert r.fills == [] and r.sin_precio == ["XYZ"]
 
 
+def test_snap_mata_el_drift_de_flotante():
+    # bug 2026-12-09 (SANM): un "mantener" llega como peso_actual = shares·precio/equity; el roundtrip
+    # floor(peso·equity/precio) da 45.9999… (error ~7e-15) → floor shaveaba a 45 → venta espuria de 1 acción
+    # CADA corrida (SANM sangró 47→44). Triple real que shavea: shares=46, precio=157.595, equity=96000.
+    from backend.agentes.paper_pm import _shares_objetivo
+    equity, precio = 96_000.0, 157.595
+    peso = 46 * precio / equity                                  # peso de un "mantener" de 46 acciones
+    import math
+    assert math.floor(peso * equity / precio) == 45             # el floor crudo shavea (bug)
+    assert _shares_objetivo(peso, equity, precio) == 46         # el snap lo recupera
+    assert _shares_objetivo(46.8 * precio / equity, equity, precio) == 46   # no rompe un objetivo fraccionario
+
+
+def test_mantener_no_gotea_shares(sesion):
+    # integración: un "mantener" (peso objetivo == peso actual) no genera fill ni toca la posición.
+    from backend.agentes.runner_semanal import cartera_desde_ledger
+    core.registrar_fill(sesion, ticker="SANM", lado="buy", shares=46, precio=150.0, fecha_fill=F)
+    precios = {"SANM": 157.595}                                   # precio ≠ costo → equity ≠ costo (ruta real)
+    pesos, _caja, _eq = cartera_desde_ledger(sesion, precios)     # peso actual exacto (la ruta del "mantener")
+    r = ejecutar(sesion, _res(pesos), precios=precios, fecha_fill=F)
+    assert r.fills == []                                          # NO vende
+    assert core.proyectar(sesion, precios)["posiciones"]["SANM"].shares == 46
+
+
 def test_equity_cero_sin_deposito():
     engine = create_engine("sqlite:///:memory:", future=True)
     crear_tablas(engine)

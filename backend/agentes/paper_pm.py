@@ -35,6 +35,17 @@ class _Orden:
     precio: float
 
 
+def _shares_objetivo(peso: float, equity: float, precio: float, tol: float = 1e-6) -> int:
+    """Acciones enteras para un peso objetivo = floor(peso·equity/precio), pero SNAP al entero más cercano
+    cuando el valor cae a ~`tol` de un entero. Un "mantener" llega acá como peso_actual = shares·precio/equity;
+    el roundtrip peso→shares es floor(shares·precio/equity · equity/precio), que en flotante da p.ej. 45.9999…
+    (error ~7e-15) → floor lo shaveaba a 45 → venta espuria de 1 acción cada corrida. El snap devuelve 46 sin
+    romper un objetivo genuinamente fraccionario (46.8 → 46)."""
+    x = peso * equity / precio
+    r = round(x)
+    return int(r) if abs(x - r) <= tol * max(1.0, abs(r)) else int(math.floor(x))
+
+
 @dataclass
 class ResultadoPaper:
     fills: list[dict] = field(default_factory=list)       # {ticker, lado, shares, precio}
@@ -75,7 +86,7 @@ def ejecutar(session: Session, resultado: ResultadoDecision, *, precios: dict[st
             res.sin_precio.append(tk)
             continue
         precio = precios.get(tk, 0.0)
-        objetivo_shares = int(math.floor(peso * equity / precio)) if peso > 0 and precio > 0 else 0
+        objetivo_shares = _shares_objetivo(peso, equity, precio) if peso > 0 and precio > 0 else 0
 
         # demora: un aumento demorado por el Auditor se MANTIENE COMO ESTÁ — ni se agranda NI se vende.
         # (bug 2026-12-03) el guard anterior solo cubría objetivo>actual; si el nombre demorado quedaba FUERA de

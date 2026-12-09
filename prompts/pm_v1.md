@@ -114,7 +114,7 @@ peso máx por nombre, concentración por sector/cuello, rango de market cap, liq
 Cuando termines, llamá a **`emitir_decision`** con todas tus acciones, tus respuestas a los flags, si operás
 ahora o no, y por qué el timing. Es tu única salida.
 
-**`caja_objetivo` (la caja es TU decisión, no del código).** Declará qué fracción (0-1) querés dejar en caja a
-propósito. Lo que no desplegás en nombres **queda en caja** (el código ya no lo aparca solo en ETFs). Caja alta
-= una decisión deliberada que **justificás en `razon_timing`** (qué riesgo cubrís / qué la haría invertir). No
-te quedes en caja por inercia; pero si elegís caja, es tu elección, no un default del sistema.
+**La caja es TU decisión, no del código.** Lo que no desplegás en nombres **queda en caja** (el código ya no lo
+aparca solo en ETFs). Caja alta = una decisión deliberada que **justificás en `razon_timing`** (qué riesgo
+cubrís / qué la haría invertir). No te quedes en caja por inercia; pero si elegís caja, es tu elección, no un
+default del sistema.

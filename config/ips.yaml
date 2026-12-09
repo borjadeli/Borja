@@ -128,16 +128,13 @@ presupuesto_bootstrap_usd: 25.0     # tope PROPIO de la primera pasada del unive
 # entraba el memo (al Analista, al PM y al Auditor). Dejalo "" si no querés dar marco. Parco y concreto.
 nota_macro: ""
 
-# --- Estacionamiento en ETFs temáticos (r7a #1) ---
-# El residual que NO encuentra nombres con margen de seguridad se aparca acá (ponderado por los clusters del
-# mapa), NUNCA en nombres caros para llegar al 90%. La caja alta sigue exigiendo tesis macro. Los ETFs de esta
-# lista NO cuentan como posición (max_posiciones) ni como operación (max_ops_semana) y se desarman primero.
+# --- ETFs temáticos: solo BENCHMARK (directiva operador 2026-12-09) ---
+# El código YA NO compra ETFs ni aparca el residual: el PM decide EMPRESAS o CAJA (nada automático). Lo que
+# sigue abajo se usa SOLO como vara de comparación (benchmark en la mesa) y para la cartera de control; el
+# `_estacionar` que leía esto ya no corre en el libro del PM. Los ETFs de esta lista están exentos de los caps
+# por nombre del IPS (son beta). `canasta_default` = los pesos de referencia del benchmark (los fija el operador).
 estacionamiento:
   activo: true
-  # Canasta ESTRATÉGICA por defecto (Parte D paso 1, triangulación IA1+IA2 2026-12-09): pesos FIJOS que define
-  # el OPERADOR — es la cartera por defecto del mandato. REEMPLAZA el reparto por `clusters_peso` (la cantidad de
-  # nombres/EV por cluster seguía a la atención y la atención al calor → pro-cíclico encubierto). "Estar invertido"
-  # ya se cumple con esta canasta; una acción entra solo si le gana a su ETF. Si se deja vacío, cae al reparto viejo.
   canasta_default:
     SMH: 0.30                           # semis / fotónica
     URA: 0.25                           # nuclear / uranio / energía

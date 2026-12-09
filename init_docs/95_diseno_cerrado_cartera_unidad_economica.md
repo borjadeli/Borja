@@ -1,5 +1,14 @@
 # PARTE D — La cartera como UNIDAD ECONÓMICA (BORJA, CERRADO 2026-12-09)
 
+> **⚠️ ACTUALIZACIÓN 2026-12-09 (directiva del operador — SUPERA el §2/§3 sobre la canasta).** La "canasta de
+> ETFs por defecto" que absorbía el residual **se SACÓ**: el operador no quiere comprar ETFs por inercia ("no
+> sé qué hacer con la plata"). **Modelo vigente, simple:** el PM decide TODO — compra EMPRESAS o deja CAJA,
+> cada una justificada; **nada automático**. El ETF queda SOLO como **BENCHMARK** (vara de comparación en la
+> mesa), NO como algo que el PM compre ni que el código aparque. La "caja deliberada" ya no es un campo: lo que
+> el PM no despliega es caja, justificada en `razon_timing`. Donde abajo diga "canasta por defecto / estar
+> invertido se cumple con la canasta / el PM compra ETFs", leer esto en su lugar. El resto de la Parte D
+> (asignación marginal, mesa, exposición a supuestos, calibración del Analista, etc.) sigue vigente.
+
 > Cerrado tras triangular con IA1 + IA2 (convergieron fuerte; IA2 además revisó el repo en 301e111). Extiende
 > Parte C (memoria). **Principio:** el PM deja de elegir acciones de a una y pasa a gestionar una cartera —
 > informado, NO gateado. Cero agentes nuevos, cero base nueva; casi todo es RENDER de data que BORJA ya

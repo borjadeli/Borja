@@ -192,3 +192,9 @@ def test_render_pm_sin_market_cap_no_puentea():
     ctx = {"RGTI": ContextoTicker(sector="quantum", cuello="qc", market_cap=None, adv_usd=10e6)}
     txt = _render_dossiers([(_dossier_con_escenarios(), _verif("RGTI"))], ctx)
     assert "PUENTE ECONÓMICO" not in txt                           # sin valor_hoy no se fabrica
+
+
+def test_prompt_version_se_deriva_del_prompt():
+    # r13 §3: la versión del método se deriva del contenido del prompt (hash) → no queda vieja a mano.
+    from backend.agentes.pm import PROMPT_VERSION
+    assert PROMPT_VERSION.startswith("pm_v2-") and len(PROMPT_VERSION) == 14   # pm_v2- + 8 hex

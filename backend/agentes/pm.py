@@ -10,6 +10,7 @@ Sin web: el PM decide sobre evidencia ya verificada (el research agéntico lo hi
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from datetime import date
 from pathlib import Path
@@ -20,8 +21,12 @@ from backend.agentes.futuro import puente_economico
 from backend.agentes.ips import IPS, ContextoTicker
 from backend.agentes.schemas import AgentMeta, Dossier, PMDecision, VerificationReport
 
-PROMPT_VERSION = "pm_v1"
 _PROMPT = (Path(__file__).resolve().parent.parent.parent / "prompts" / "pm_v1.md").read_text()
+# r13 §3 / doc 93 §5: la versión del método se DERIVA del contenido real del prompt (hash) para que NUNCA
+# quede vieja a mano — cada cambio del prompt bumpea la versión solo, y queda marcada en cada decisión del
+# ledger (prompt_version), así se puede separar antes/después al medir. "pm_v2" = era con mesa de asignación +
+# memoria activa + caja_objetivo + piso-por-rechazo (vs el pm_v1 original).
+PROMPT_VERSION = "pm_v2-" + hashlib.sha256(_PROMPT.encode("utf-8")).hexdigest()[:8]
 
 _ACCION = ["comprar", "vender", "recortar", "aumentar", "mantener", "caja"]
 _FLAG_ACCION = ["acepta", "reduce", "no_opera"]

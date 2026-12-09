@@ -147,11 +147,9 @@ class PM:
             # ops ya USADAS en la semana vienen del LEDGER, no del input del PM (auditoría r2 item 2); la
             # propuesta suma 1 sesión.
             ops = ops_previas + 1
-            # B1 (r13): los ETFs de estacionamiento son caja disponible (se desarman primero), igual que en el
-            # gate — así el dry-run NO da OK y después el gate rechaza por caja ocupada por la canasta.
-            from backend.agentes.estacionamiento import tickers_parking
-            _parking = tickers_parking(self.ips.cfg)
-            caja = round(1.0 - sum(w for t, w in pesos.items() if t not in _parking), 6)
+            # Los ETFs de la canasta que el PM compra EXPLÍCITO cuentan como posición (consumen caja), igual que
+            # en el gate (directiva 2026-12-09: el ETF es una decisión del PM, no relleno automático).
+            caja = round(1.0 - sum(pesos.values()), 6)
             viol = self.ips.validar(pesos, contexto, caja=caja, ops_semana=ops)
             return json.dumps({
                 "caja_resultante": caja,

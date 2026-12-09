@@ -253,8 +253,17 @@ class OrquestadorDecision:
         candado_on = comprable is not None   # opt-in: solo aplica si el caller pasó comprable_por_ticker
         if candado_on and not pipeline_fresco:   # DEAD MAN'S SWITCH: sin poller vivo no se confía en ninguna vigencia
             alertas.append("PIPELINE_CAIDO — el poller no corrió (>26h); fail-closed: NINGUNA compra/aumento se abre")
+        from backend.agentes.estacionamiento import tickers_parking
+        _parking = tickers_parking(self.ips.cfg)
         ok: dict[str, float] = {}
         for tk, tgt in aumentos.items():
+            if tk in _parking:
+                # ETF de la canasta = instrumento pre-aprobado por el operador (benchmark del mandato), NO un
+                # nombre a analizar. El PM lo compra EXPLÍCITO y justificado (directiva 2026-12-09): sin ficha/
+                # candado/mcap/clase. Cuenta en la caja como cualquier posición (consume capital); exento del
+                # peso_max/sector del IPS (es beta diversificada, no una apuesta small-cap).
+                ok[tk] = tgt
+                continue
             if candado_on and not pipeline_fresco:   # dead man's switch: bloquea TODOS los aumentos
                 continue
             # CANDADO DURO: sin ficha VIGENTE + datos limpios → NO se abre (ni chico). Es el requisito inequívoco.
@@ -308,10 +317,11 @@ class OrquestadorDecision:
                 continue
             ok[tk] = tgt
 
-        # 3. Drift trim de existentes (banda).
+        # 3. Drift trim de existentes (banda). Los ETFs de la canasta están EXENTOS del peso_max (son beta
+        # diversificada pre-aprobada, igual que en IPS.validar) → no se recortan por peso.
         cand = {**tras_red, **ok}
         for tk, w in list(cand.items()):
-            if tk not in aumentos and w > peso_max + banda + 1e-9:
+            if tk not in aumentos and tk not in _parking and w > peso_max + banda + 1e-9:
                 cand[tk], clip_local = peso_max, True
         cand = {t: w for t, w in cand.items() if w > 0}
 
@@ -354,12 +364,12 @@ class OrquestadorDecision:
                 cand = {t: w for t, w in {**tras_red, **ok}.items() if w > 0}
 
         # 5. Agregado GLOBAL (caja/ops-sesión/turnover-rotación/max_pos): bloquea TODOS los aumentos restantes.
-        # B1 (r13): los ETFs de estacionamiento cuentan como CAJA disponible (se desarman primero), NO como
-        # capital ocupado. Si no, con la canasta desplegada la caja daba 0 y toda compra siguiente se rechazaba
-        # (rompía el primer ciclo en vivo con la canasta puesta). Mismo criterio que _rotacion (ya los excluye).
-        from backend.agentes.estacionamiento import tickers_parking
-        _parking = tickers_parking(self.ips.cfg)
-        caja_cand = round(1.0 - sum(w for t, w in cand.items() if t not in _parking), 6)
+        # Los ETFs ahora son posiciones DELIBERADAS del PM (ya no relleno automático, directiva 2026-12-09) →
+        # cuentan como capital invertido en la caja: para comprar un nombre sin caja, el PM VENDE el ETF (su
+        # decisión). (Esto deja sin efecto el band-aid B1, que los trataba como caja disponible porque el código
+        # los auto-parkeaba; ese supuesto ya no aplica.) `_rotacion` sí los excluye del turnover (rebalanceo de
+        # la canasta no es churn de tesis).
+        caja_cand = round(1.0 - sum(cand.values()), 6)
         ops_sesiones = self.ledger.sesiones_ops_en_semana(hoy) + (1 if (hay_reduccion or ok) else 0)
         rot = _rotacion(cartera, cand, excluir=_parking)
         glob = [v for v in self.ips.validar(cand, contexto, caja=caja_cand, ops_semana=ops_sesiones,
@@ -370,7 +380,7 @@ class OrquestadorDecision:
             caidos = True
             ok = {}
             cand = {t: w for t, w in tras_red.items() if w > 0}
-            caja_cand = round(1.0 - sum(w for t, w in cand.items() if t not in _parking), 6)
+            caja_cand = round(1.0 - sum(cand.values()), 6)
 
         # P0.4 (doc 91) — INVARIANTE POST-TRADE: la cartera FINAL no debe quedar con stubs sub-piso (0<w<piso).
         # Nadie chequeaba el estado final (IA1+IA2): una REDUCCIÓN parcial podía dejar un stub (el piso solo se

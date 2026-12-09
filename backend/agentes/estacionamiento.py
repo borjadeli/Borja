@@ -13,13 +13,24 @@ from __future__ import annotations
 
 
 def tickers_parking(cfg: dict) -> set[str]:
-    """Símbolos de los ETFs de estacionamiento (unión del mapa cluster→ETF + el default). Para que el IPS y la
-    rotación los EXCLUYAN del conteo de posiciones/ops."""
+    """Símbolos de los ETFs de estacionamiento (canasta por defecto + mapa cluster→ETF + default). Para que el
+    IPS y la rotación los EXCLUYAN del conteo de posiciones/ops."""
     est = (cfg or {}).get("estacionamiento") or {}
     etfs = set((est.get("etfs_por_cluster") or {}).values())
+    etfs |= set((est.get("canasta_default") or {}).keys())
     if est.get("etf_default"):
         etfs.add(est["etf_default"])
     return {str(t).upper() for t in etfs}
+
+
+def pesos_canasta_fija(residual: float, canasta: dict[str, float]) -> dict[str, float]:
+    """Reparte `residual` (fracción 0-1) entre los ETFs de la canasta estratégica según sus pesos FIJOS
+    (Parte D paso 1). Normaliza por si no suman 1. Vacío si no hay residual o canasta."""
+    pesos = {str(k).upper(): float(w) for k, w in (canasta or {}).items() if w and w > 0}
+    total = sum(pesos.values())
+    if residual <= 1e-9 or total <= 0:
+        return {}
+    return {k: round(residual * w / total, 6) for k, w in pesos.items()}
 
 
 def pesos_estacionamiento(residual: float, clusters_peso: dict[str, float], *,
@@ -60,9 +71,15 @@ def aplicar_estacionamiento(pesos_nombres: dict[str, float], clusters_peso: dict
     if not est.get("activo"):
         return nombres, round(1.0 - sum(nombres.values()), 6)
     residual = round(1.0 - sum(nombres.values()) - max(0.0, caja_macro), 6)
-    etfs = pesos_estacionamiento(residual, clusters_peso,
-                                 etfs_por_cluster=est.get("etfs_por_cluster") or {},
-                                 etf_default=est.get("etf_default", "SPY"))
+    # Parte D paso 1: la canasta estratégica de pesos FIJOS del operador manda; `clusters_peso` queda solo como
+    # fallback si no hay canasta configurada (evita el reparto pro-cíclico por atención/calor).
+    canasta = est.get("canasta_default") or {}
+    if canasta:
+        etfs = pesos_canasta_fija(residual, canasta)
+    else:
+        etfs = pesos_estacionamiento(residual, clusters_peso,
+                                     etfs_por_cluster=est.get("etfs_por_cluster") or {},
+                                     etf_default=est.get("etf_default", "SPY"))
     finales = dict(nombres)
     for etf, w in etfs.items():                       # un ETF puede coincidir con un nombre (raro) → suma
         finales[etf] = round(finales.get(etf, 0.0) + w, 6)

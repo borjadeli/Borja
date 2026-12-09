@@ -134,6 +134,16 @@ nota_macro: ""
 # lista NO cuentan como posición (max_posiciones) ni como operación (max_ops_semana) y se desarman primero.
 estacionamiento:
   activo: true
+  # Canasta ESTRATÉGICA por defecto (Parte D paso 1, triangulación IA1+IA2 2026-12-09): pesos FIJOS que define
+  # el OPERADOR — es la cartera por defecto del mandato. REEMPLAZA el reparto por `clusters_peso` (la cantidad de
+  # nombres/EV por cluster seguía a la atención y la atención al calor → pro-cíclico encubierto). "Estar invertido"
+  # ya se cumple con esta canasta; una acción entra solo si le gana a su ETF. Si se deja vacío, cae al reparto viejo.
+  canasta_default:
+    SMH: 0.30                           # semis / fotónica
+    URA: 0.25                           # nuclear / uranio / energía
+    ITA: 0.20                           # defensa / espacio
+    COPX: 0.15                          # commodities / cobre
+    SPY: 0.10                           # resto del mandato
   etf_default: SPY                      # clusters sin ETF temático → índice amplio
   etfs_por_cluster:                     # cluster del mapa (nx_nodo) → ETF temático de la cartera sombra
     semis: SMH

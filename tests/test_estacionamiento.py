@@ -1,6 +1,7 @@
 """Estacionamiento en ETFs temáticos (r7a #1): el residual sin margen de seguridad va a ETFs, nunca a nombres;
 se desarma primero al aparecer un nombre; y los ETFs no cuentan como posición en el IPS."""
-from backend.agentes.estacionamiento import (aplicar_estacionamiento, pesos_estacionamiento, tickers_parking)
+from backend.agentes.estacionamiento import (aplicar_estacionamiento, pesos_canasta_fija,
+                                             pesos_estacionamiento, tickers_parking)
 from backend.agentes.ips import ContextoTicker, IPS
 
 _CFG = {
@@ -10,9 +11,39 @@ _CFG = {
     }
 }
 
+# Parte D paso 1: canasta estratégica de pesos FIJOS del operador (reemplaza el reparto por clusters_peso).
+_CFG_CANASTA = {
+    "estacionamiento": {
+        "activo": True, "etf_default": "SPY",
+        "etfs_por_cluster": {"nuclear": "URA", "semis": "SMH"},     # presente pero IGNORADO si hay canasta
+        "canasta_default": {"SMH": 0.30, "URA": 0.25, "ITA": 0.20, "COPX": 0.15, "SPY": 0.10},
+    }
+}
+
 
 def test_tickers_parking():
     assert tickers_parking(_CFG) == {"URA", "SMH", "ITA", "SPY"}
+
+
+def test_tickers_parking_incluye_canasta():
+    assert tickers_parking(_CFG_CANASTA) == {"SMH", "URA", "ITA", "COPX", "SPY"}
+
+
+def test_pesos_canasta_fija_normaliza():
+    # residual 0.5 repartido por pesos fijos que suman 1.0
+    out = pesos_canasta_fija(0.5, {"SMH": 0.30, "URA": 0.25, "ITA": 0.20, "COPX": 0.15, "SPY": 0.10})
+    assert out == {"SMH": 0.15, "URA": 0.125, "ITA": 0.10, "COPX": 0.075, "SPY": 0.05}
+    assert abs(sum(out.values()) - 0.5) < 1e-9
+    assert pesos_canasta_fija(0.0, {"SMH": 1.0}) == {}        # sin residual → vacío
+
+
+def test_canasta_fija_manda_sobre_clusters_peso():
+    """Con canasta_default, el residual se reparte por los pesos FIJOS — NO por clusters_peso (pro-cíclico)."""
+    # clusters_peso sesgado a semis; la canasta igual reparte por sus pesos fijos
+    finales, caja = aplicar_estacionamiento({"OKLO": 0.5}, {"semis": 99.0, "nuclear": 1.0}, _CFG_CANASTA)
+    # residual 0.5 por la canasta fija: SMH 0.15, URA 0.125, ITA 0.10, COPX 0.075, SPY 0.05
+    assert finales["SMH"] == 0.15 and finales["URA"] == 0.125 and finales["COPX"] == 0.075
+    assert abs(caja) < 1e-6                                   # todo invertido (nombres + canasta)
 
 
 def test_sin_nombres_el_residual_va_a_etfs():

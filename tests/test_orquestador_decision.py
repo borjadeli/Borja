@@ -316,6 +316,17 @@ def test_objecion_alta_demora_aumentos(tmp_path):
     assert res.auditoria is not None and res.auditoria.devuelve_al_pm is True
 
 
+def test_compra_demorada_no_figura_ejecutada_en_ledger(tmp_path):
+    # r13: una compra DEMORADA por objeción ALTA no la hace el paper → ejecutada=False en el ledger (si no, la
+    # memoria la muestra como comprada: el PM cree que tiene algo que nunca compró, y cuenta como op).
+    aud = _FakeAuditor([AuditObjecion(tipo="concentracion", detalle="1 apuesta macro", severidad="alta")])
+    orq = _orq(tmp_path, auditor=aud)
+    orq.procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
+                 contexto=_ctx(), ciclo="c")
+    oklo = next(d for d in orq.ledger.decisiones() if d.ticker == "OKLO")
+    assert oklo.ejecutada is False                    # demorada por el Auditor → NO ejecutada
+
+
 def test_ledger_registra_hash_y_procedencia(tmp_path):
     orq = _orq(tmp_path)
     orq.procesar(_decision([_accion("OKLO", 0.1)]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(),

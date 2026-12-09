@@ -444,7 +444,10 @@ class OrquestadorDecision:
         for i, a in enumerate(decision.acciones):
             tk = a.ticker.upper()
             resultante = res.pesos_finales.get(tk, 0.0)
-            ejecutada = abs(resultante - cartera.get(tk, 0.0)) > 1e-9
+            # r13: una compra DEMORADA por el Auditor (objeción ALTA) no la hace el paper → NO es ejecutada,
+            # aunque el peso resultante diera cambio. Si no, la memoria la muestra como comprada (el PM cree que
+            # tiene algo que nunca compró) y cuenta como op. El ticker demorado NO cuenta como ejecutado.
+            ejecutada = tk not in res.demoradas and abs(resultante - cartera.get(tk, 0.0)) > 1e-9
             did = self.ledger.registrar_decision(
                 a.model_copy(update={"dossier_hash": hashes.get(tk, a.dossier_hash)}),
                 ciclo=ciclo, peso_resultante=resultante, ejecutada=ejecutada, clip=res.clip,

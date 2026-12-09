@@ -4,7 +4,8 @@ from datetime import date
 
 from backend.agentes.ficha import backfill_desde_dossier, recalcular
 from backend.agentes.oportunidad import FilaScore
-from backend.agentes.packet_pm import construir_packet, render_packet
+from backend.agentes.packet_pm import (PaquetePM, ResumenPosicion, construir_packet,
+                                        mesa_asignacion, render_packet)
 
 _ESC = [{"nombre": "bear", "metrica_terminal": 200e6, "multiplo_salida": 5, "anios": 4, "prob": 0.25},
         {"nombre": "base", "metrica_terminal": 500e6, "multiplo_salida": 8, "anios": 4, "prob": 0.50},
@@ -77,6 +78,37 @@ def test_render_memoria_por_nombre_capa1():
     assert "última (2026-11-01): aumentar" in txt
     assert "tu falsador: se frena el backlog" in txt
     assert "objeciones del Auditor: concentracion" in txt
+
+
+def _rp(tk, peso, ret, bear, zona="MANTENER"):
+    return ResumenPosicion(ticker=tk, peso=peso, nivel="CORE", estado_tesis="VIGENTE", zona=zona,
+                           retorno_esperado=ret, perdida_bear=bear, exige_el_precio=None, precio=10.0,
+                           gatillo_compra=8.0, gatillo_recorte=15.0)
+
+
+def test_mesa_asignacion_compara_ordena_y_baseline():
+    """Parte D paso 2: tenencias + candidatas + canasta + caja en UNA tabla, ordenada por ret/riesgo
+    (información, no decisión), con la canasta y la caja como baseline al final."""
+    pack = PaquetePM(as_of="2026-11-13", data_cutoff="2026-11-13", equity=100000.0, caja_pct=0.3, etf_pct=0.2,
+                     posiciones=[_rp("AAA", 0.10, 0.20, -0.40),    # ret/riesgo 0.5
+                                 _rp("BBB", 0.10, 0.30, -0.30)],   # ret/riesgo 1.0
+                     banca_en_zona=[_rp("CCC", 0.0, 0.15, -0.10, zona="COMPRA")])  # ret/riesgo 1.5
+    mesa = mesa_asignacion(pack)
+    alpha = [f["ticker"] for f in mesa if f["ticker"] not in ("CANASTA ETF", "CAJA")]
+    assert alpha == ["CCC", "BBB", "AAA"]                  # ordenado por ret/riesgo desc
+    assert mesa[0]["ret_riesgo"] == 1.5
+    assert [f["ticker"] for f in mesa[-2:]] == ["CANASTA ETF", "CAJA"]   # baseline al final
+    assert mesa[-2]["peso"] == 0.2 and mesa[-1]["peso"] == 0.3
+    txt = render_packet(pack)
+    assert "MESA DE ASIGNACIÓN" in txt and "EN LUGAR DE QUÉ" in txt
+    assert "CANASTA ETF" in txt and "CAJA" in txt
+
+
+def test_mesa_ret_riesgo_none_si_falta_bear():
+    pack = PaquetePM(as_of="2026-11-13", data_cutoff="2026-11-13", equity=100000.0, caja_pct=0.5, etf_pct=0.0,
+                     posiciones=[_rp("AAA", 0.10, 0.20, None)])
+    fila = mesa_asignacion(pack)[0]
+    assert fila["ret_riesgo"] is None                      # sin bear numérico, no inventa el ratio
 
 
 def test_render_memoria_formato_legacy_sigue_andando():

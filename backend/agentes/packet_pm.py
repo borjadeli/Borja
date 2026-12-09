@@ -149,10 +149,48 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
     return pack
 
 
+def mesa_asignacion(pack: PaquetePM) -> list[dict]:
+    """Parte D paso 2 (competencia entre ideas): TODO lo que compite por el próximo dólar en una tabla
+    homogénea — tenencias (mantener/aumentar/recortar), candidatas (entrar), la canasta de ETFs (exposición
+    sistemática) y la caja (opcionalidad). `ret/riesgo` = retorno_esperado / |pérdida_bear|: es INFORMACIÓN para
+    comparar, NO un score que decide. Alimenta el razonamiento '¿esto EN LUGAR DE qué?' del PM."""
+    def _num(x):
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+    def _fila(r, uso: str) -> dict:
+        re_, pb = _num(r.retorno_esperado), _num(r.perdida_bear)
+        rr = (re_ / abs(pb)) if (re_ is not None and pb not in (None, 0)) else None
+        return {"ticker": r.ticker, "uso": uso, "peso": r.peso, "ret_esp": re_, "perdida_bear": pb,
+                "ret_riesgo": (round(rr, 2) if rr is not None else None),
+                "zona": r.zona, "estado": r.estado_tesis}
+
+    filas = [_fila(r, "TENENCIA (mantener/aumentar/recortar)") for r in pack.posiciones]
+    filas += [_fila(r, "ENTRAR (en zona)") for r in pack.banca_en_zona]
+    filas += [_fila(r, "ENTRAR (fuera de zona)") for r in pack.radar]
+    filas.sort(key=lambda f: (f["ret_riesgo"] is None, -(f["ret_riesgo"] or 0.0)))   # lente, no decisión
+    # baseline: dónde queda el capital si NINGÚN nombre gana (la alternativa a cada entrada)
+    filas.append({"ticker": "CANASTA ETF", "uso": "EXPOSICIÓN SISTEMÁTICA (beta del mandato)",
+                  "peso": pack.etf_pct, "ret_esp": None, "perdida_bear": None, "ret_riesgo": None,
+                  "zona": None, "estado": "beta"})
+    filas.append({"ticker": "CAJA", "uso": "OPCIONALIDAD (decisión deliberada, se justifica)",
+                  "peso": pack.caja_pct, "ret_esp": None, "perdida_bear": None, "ret_riesgo": None,
+                  "zona": None, "estado": "—"})
+    return filas
+
+
 def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
          f"Equity ${pack.equity:,.0f} · caja {pack.caja_pct:.0%} · ETFs estacionamiento {pack.etf_pct:.0%}", ""]
+    L.append("MESA DE ASIGNACIÓN — todo lo que compite por el próximo dólar (ordenado por retorno/riesgo; es "
+             "INFORMACIÓN, vos decidís 'EN LUGAR DE QUÉ'. Estar invertido ya se cumple con la canasta → una "
+             "acción entra solo si le gana a su ETF):")
+    for f in mesa_asignacion(pack):
+        L.append(f"- {f['ticker']} [{f['uso']}] peso {f['peso']:.1%} · ret_esp "
+                 f"{f['ret_esp'] if f['ret_esp'] is not None else '—'} · bear "
+                 f"{f['perdida_bear'] if f['perdida_bear'] is not None else '—'} · ret/riesgo "
+                 f"{f['ret_riesgo'] if f['ret_riesgo'] is not None else '—'}")
+    L.append("")
     L.append("TENENCIAS (1 línea c/u — tesis / zona / retorno esperado / pérdida bear / falsador / edad de la tesis):")
     for r in pack.posiciones:
         L.append(f"- {r.ticker} {r.peso:.1%} [{r.estado_tesis}/{r.zona}] ret_esp "

@@ -567,13 +567,14 @@ def test_r12_2_factor_cuenta_posicion_existente(tmp_path):
     assert res.pesos_finales.get("AAA") == 0.20  # la existente queda (reducciones nunca se fuerzan)
 
 
-def test_piso_sube_stub_a_5pct(tmp_path):
-    # operador 2026-11-24: una compra chica (3%) se sube al piso 5% (no stubs)
+def test_piso_pedido_chico_rechaza_no_sube(tmp_path):
+    # r13 #2 (directiva operador): una compra bajo el piso (3% < 5%) NO se sube a 5% — se RECHAZA y vuelve al
+    # PM (el determinismo no elige el tamaño). El piso se respeta igual: no se abre un stub.
     orq = OrquestadorDecision(_ips(peso_min_nombre=0.05), LedgerDecisiones(path=tmp_path / "ld.jsonl"))
     res = orq.procesar(_decision([_accion("OKLO", 0.03, "comprar")]), cartera_actual={}, caja_actual=1.0,
                        contexto=_ctx(), ciclo="c")
-    assert res.pesos_finales.get("OKLO") == 0.05
-    assert any("piso" in a for a in res.alertas)
+    assert "OKLO" not in res.pesos_finales                          # NO se abre (no se sube a 5%)
+    assert any("no elige tu tamaño" in a for a in res.alertas)       # vuelve al PM con el motivo
 
 
 def test_piso_no_toca_posicion_que_ya_pesa(tmp_path):
@@ -590,7 +591,7 @@ def test_piso_no_alcanzable_bajo_cap_no_abre(tmp_path):
     res = orq.procesar(_decision([_accion("OKLO", 0.08, "comprar")]), cartera_actual={}, caja_actual=1.0,
                        contexto=_ctx(), ciclo="c", flags_por_ticker={"OKLO": ["going_concern"]})
     assert "OKLO" not in res.pesos_finales
-    assert any("no se abre (no stubs)" in a for a in res.alertas)
+    assert any("cap" in a and "< piso" in a for a in res.alertas)
 
 
 def test_p0_8_aumento_mal_etiquetado_recortar_pasa_por_el_gate(tmp_path):

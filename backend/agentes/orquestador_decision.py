@@ -297,14 +297,15 @@ class OrquestadorDecision:
                 alertas.append(f"{tk}: flag de supervivencia no resuelto → tope {tope:.0%}")
             if tgt > tope + 1e-9:                     # clip al techo PRIMERO
                 tgt, clip_local = tope, True
-            # PISO por posición (operador 2026-11-24): el tamaño FINAL debe ser ≥ piso o 0 (no stubs 1-2%).
+            # PISO por posición (operador 2026-11-24): el tamaño debe ser ≥ piso o 0 (no stubs 1-2%; foco en ≤20
+            # nombres). PERO el determinismo NO elige el tamaño del PM (r13 #2, directiva del operador): si pidió
+            # bajo el piso NO se lo sube — se RECHAZA y vuelve al PM (él sizea ≥ piso o no la abre). El piso se
+            # respeta igual (nunca entra un stub), pero el % lo pone el PM, no el código.
             if piso > 0 and 1e-9 < tgt < piso:
-                if tope + 1e-9 >= piso:               # el techo deja llegar al piso → el PM pidió poco: subir
-                    tgt, clip_local = piso, True
-                    alertas.append(f"{tk}: subido al piso {piso:.0%} (mínimo por posición, no stubs)")
-                else:                                 # un cap (clase/flag) fuerza bajo el piso → no se puede tener ≥piso
-                    alertas.append(f"{tk}: cap {tope:.0%} < piso {piso:.0%} — no se abre (no stubs)")
-                    continue
+                motivo = (f"cap {tope:.0%} < piso" if tope + 1e-9 < piso else f"pedido {tgt:.0%} < piso")
+                alertas.append(f"{tk}: {motivo} {piso:.0%} — NO se abre; subilo a ≥{piso:.0%} o dejalo "
+                               f"(el gate no elige tu tamaño, no stubs)")
+                continue
             ok[tk] = tgt
 
         # 3. Drift trim de existentes (banda).

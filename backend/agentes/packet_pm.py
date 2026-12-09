@@ -185,7 +185,7 @@ def mesa_asignacion(pack: PaquetePM) -> list[dict]:
 def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
-         f"Equity ${pack.equity:,.0f} · caja {pack.caja_pct:.0%} · ETFs estacionamiento {pack.etf_pct:.0%}", ""]
+         f"Equity ${pack.equity:,.0f} · caja {pack.caja_pct:.0%} · ETFs heredados {pack.etf_pct:.0%}", ""]
     L.append("MESA DE ASIGNACIÓN — todo lo que compite por el próximo dólar (ordenado por retorno esperado; es "
              "INFORMACIÓN, vos decidís 'EN LUGAR DE QUÉ'. ret_esp (anual) y downside son unidades distintas: "
              "NO los dividas, juzgá los dos. La CANASTA ETF es el BENCHMARK del mandato —la vara— NO algo que el "
@@ -255,8 +255,9 @@ def render_packet(pack: PaquetePM) -> str:
                     L.append(f"    última ({ult.get('ciclo', '?')}): {ult.get('accion')}{ejec} · conv "
                              f"{ult.get('conviccion')} · {str(ult.get('tesis', ''))[:140]}")
                 if fals.get("afirmacion"):
-                    venc = " ⚠ VENCIDO — revisalo" if fals.get("vencido") else ""
-                    L.append(f"    tu falsador: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')}){venc}")
+                    estado_f = (" (falsador RESUELTO)" if fals.get("resuelto")
+                                else " ⚠ VENCIDO — revisalo" if fals.get("vencido") else "")
+                    L.append(f"    tu falsador: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')}){estado_f}")
             else:                                                 # formato legacy (última acción + tesis plana)
                 L.append(f"- {d.get('ticker')}: {d.get('accion')} ({d.get('tesis', '')[:80]})")
     if pack.presupuesto:

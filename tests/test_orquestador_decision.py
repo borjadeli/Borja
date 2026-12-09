@@ -577,31 +577,17 @@ def test_piso_pedido_chico_rechaza_no_sube(tmp_path):
     assert any("no elige tu tamaño" in a for a in res.alertas)       # vuelve al PM con el motivo
 
 
-def test_etf_cuenta_como_posicion_hay_que_liberar_caja(tmp_path):
-    # Directiva 2026-12-09: el ETF es una posición DELIBERADA (no relleno auto) → cuenta como capital invertido.
-    # Con {MP 60% + SMH 40%} = 100% invertido, comprar OKLO 5% SIN vender nada NO entra (hay que liberar caja
-    # vendiendo el ETF — decisión del PM). (Esto reemplaza el viejo band-aid B1 que trataba al ETF como caja.)
+def test_etf_heredado_cuenta_como_posicion_y_no_se_recorta(tmp_path):
+    # El código NO compra ETFs (directiva: el PM decide empresa o caja; nada automático). Pero si quedó un ETF
+    # HEREDADO de la canasta automática vieja, cuenta como capital invertido (caja) y está exento del peso_max
+    # (es beta): con {nombres 30% + ETF 70%} = 100% invertido, comprar OKLO 5% sin liberar caja NO entra.
     orq = OrquestadorDecision(_ips(estacionamiento={"activo": True, "canasta_default": {"SMH": 1.0}}),
                               LedgerDecisiones(path=tmp_path / "ld.jsonl"))
-    # fully invested: 2 nombres ≤ peso_max (no se recortan) + ETF 70% (exento de peso_max). Caja = 0.
     res = orq.procesar(_decision([_accion("OKLO", 0.05, "comprar")]),
                        cartera_actual={"MP": 0.15, "OKLO_OLD": 0.15, "SMH": 0.70}, caja_actual=0.0,
                        contexto=_ctx(), ciclo="c")
-    assert "OKLO" not in res.pesos_finales              # sin liberar caja (vender el ETF), no entra
-    assert res.pesos_finales.get("SMH") == 0.70         # el ETF NO se recorta por peso_max (es beta, exento)
-
-
-def test_pm_compra_etf_explicito(tmp_path):
-    # Directiva 2026-12-09: el PM puede comprar un ETF de la canasta como acción EXPLÍCITA — el gate lo acepta
-    # sin ficha/candado/mcap (es instrumento pre-aprobado), y cuenta como posición. Con candado ON (comprable)
-    # para probar que el ETF igual pasa aunque no tenga ficha vigente.
-    orq = OrquestadorDecision(_ips(estacionamiento={"activo": True, "canasta_default": {"SMH": 1.0}}),
-                              LedgerDecisiones(path=tmp_path / "ld.jsonl"))
-    res = orq.procesar(_decision([_accion("SMH", 0.30, "comprar")]),
-                       cartera_actual={}, caja_actual=1.0,
-                       contexto={"SMH": ContextoTicker(sector="semis", market_cap=500e9, adv_usd=1e9)},
-                       ciclo="c", comprable_por_ticker={})   # candado ON, SMH sin ficha → igual entra (es ETF)
-    assert res.pesos_finales.get("SMH") == 0.30         # el ETF entra explícito, exento de ficha/mcap/peso_max
+    assert "OKLO" not in res.pesos_finales              # sin liberar caja, no entra
+    assert res.pesos_finales.get("SMH") == 0.70         # el ETF heredado no se recorta por peso_max (es beta)
 
 
 def test_piso_no_toca_posicion_que_ya_pesa(tmp_path):

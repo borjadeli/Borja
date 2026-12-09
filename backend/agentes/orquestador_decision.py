@@ -254,16 +254,9 @@ class OrquestadorDecision:
         if candado_on and not pipeline_fresco:   # DEAD MAN'S SWITCH: sin poller vivo no se confía en ninguna vigencia
             alertas.append("PIPELINE_CAIDO — el poller no corrió (>26h); fail-closed: NINGUNA compra/aumento se abre")
         from backend.agentes.estacionamiento import tickers_parking
-        _parking = tickers_parking(self.ips.cfg)
+        _parking = tickers_parking(self.ips.cfg)   # ETFs de la canasta: exentos de peso_max/sector + turnover (son beta)
         ok: dict[str, float] = {}
         for tk, tgt in aumentos.items():
-            if tk in _parking:
-                # ETF de la canasta = instrumento pre-aprobado por el operador (benchmark del mandato), NO un
-                # nombre a analizar. El PM lo compra EXPLÍCITO y justificado (directiva 2026-12-09): sin ficha/
-                # candado/mcap/clase. Cuenta en la caja como cualquier posición (consume capital); exento del
-                # peso_max/sector del IPS (es beta diversificada, no una apuesta small-cap).
-                ok[tk] = tgt
-                continue
             if candado_on and not pipeline_fresco:   # dead man's switch: bloquea TODOS los aumentos
                 continue
             # CANDADO DURO: sin ficha VIGENTE + datos limpios → NO se abre (ni chico). Es el requisito inequívoco.

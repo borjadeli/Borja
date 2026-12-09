@@ -81,6 +81,34 @@ def test_memoria_resetea_original_tras_salida(tmp_path):
     assert m["ultima"]["accion"] == "comprar" and m["ultima"]["ejecutada"] is True
 
 
+def test_memoria_venta_no_ejecutada_no_cierra_episodio(tmp_path):
+    # r13 #4: una venta NO ejecutada (bloqueada / operar_ahora=False) NO cierra el episodio — la tenencia sigue
+    # viva y la tesis original se conserva (antes la borraba y el próximo aumento figuraba como original nuevo).
+    def _a(accion, peso, tesis):
+        return PMAccion(ticker="OKLO", accion=accion, peso_objetivo=peso, conviccion_0_1=0.7,
+                        por_que_ese_tamano="e", tesis=tesis,
+                        falsador=Falsador(afirmacion="a", fecha_limite="2027-01-01", que_lo_mataria="b"),
+                        que_me_haria_vender="c", dossier_hash="h1")
+    ld = _ledger(tmp_path)
+    ld.registrar_decision(_a("comprar", 0.08, "ORIGINAL"), ciclo="c1")
+    ld.registrar_decision(_a("vender", 0.0, "intento de salida"), ciclo="c2", ejecutada=False)  # NO ejecutada
+    ld.registrar_decision(_a("aumentar", 0.10, "aumento"), ciclo="c3")
+    m = ld.memoria_por_ticker()["OKLO"]
+    assert m["original"]["tesis"] == "ORIGINAL"         # el episodio NO se cerró (la venta no se ejecutó)
+
+
+def test_memoria_falsador_resuelto_no_marca_vencido(tmp_path):
+    # r13 #5: un falsador RESUELTO no queda "VENCIDO" para siempre; y una fecha no-ISO no "vence" por comparar texto.
+    from datetime import date
+    ld = _ledger(tmp_path)
+    did = ld.registrar_decision(_accion("OKLO", conv_fecha="2020-01-01"), ciclo="c")   # falsador con fecha pasada
+    m = ld.memoria_por_ticker(hoy=date(2026, 12, 9))["OKLO"]
+    assert m["falsador"]["vencido"] is True and m["falsador"]["resuelto"] is False   # vencido, sin resolver
+    ld.resolver_falsador(did, "no_disparado")           # la tesis se sostuvo
+    m2 = ld.memoria_por_ticker(hoy=date(2026, 12, 9))["OKLO"]
+    assert m2["falsador"]["resuelto"] is True and m2["falsador"]["vencido"] is False  # ya no "VENCIDO"
+
+
 def test_objeciones_auditor_se_registran(tmp_path):
     ld = _ledger(tmp_path)
     audit = AuditReport(

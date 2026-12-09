@@ -172,7 +172,8 @@ class RunnerSemanal:
                           "cartera (esperado en bootstrap, NO en régimen).")
                 return ""
             # Capa 1 de memoria (Parte C §2): tesis original del episodio + última decisión + falsador (vencido?).
-            memoria = self.decision.ledger.memoria_por_ticker(hoy=hoy)
+            # r13 #8: las tenencias actuales van primero (no se caen del recorte del packet).
+            memoria = self.decision.ledger.memoria_por_ticker(hoy=hoy, tenencias=set(pesos))
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
                                     scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy)

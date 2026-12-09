@@ -222,33 +222,48 @@ class LedgerDecisiones:
     def decisiones(self) -> list[RegistroDecision]:
         return [RegistroDecision.model_validate(e) for e in self._eventos() if e.get("tipo") == "decision"]
 
-    def memoria_por_ticker(self, hoy: date | None = None) -> dict[str, dict]:
+    def memoria_por_ticker(self, hoy: date | None = None,
+                           tenencias: set[str] | None = None) -> dict[str, dict]:
         """Memoria activa Capa 1 (Parte C §2, triangulación IA1+IA2). Por ticker:
         - `original`: tesis de ENTRADA del EPISODIO vigente = primer comprar/aumentar EJECUTADO; se RESETEA tras
-          una salida total (r13 B3: antes agarraba el primer registro de cualquier tipo, incluso uno bloqueado).
+          una salida total EJECUTADA (r13 B3/#4: una venta NO ejecutada ya NO cierra el episodio).
         - `ultima`: última decisión, marcando si se EJECUTÓ (el PM no debe creer que compró algo que el gate frenó).
-        - `falsador`: el de la última decisión, marcado `vencido` si pasó su fecha (r13 B5).
-        Ordenado por RECENCIA (r13 B4) → el recorte del packet muestra lo reciente, no lo más viejo. SIN precio de
-        entrada ni PnL (anti-disposición, §3). NO incluye objeciones del Auditor: hoy no están atribuidas por
-        ticker (AuditObjecion sin campo ticker) y mostrarlas pegaba la objeción al nombre equivocado (r13 B2);
-        vuelven cuando el Auditor emita la objeción con su ticker. INFORMA, no obliga."""
-        hoy_s = (hoy or date.today()).isoformat()
+        - `falsador`: el de la última decisión; `vencido` SOLO si pasó su fecha (parseada ISO) y NO está resuelto;
+          `resuelto` si ya tiene resolución (r13 #5: antes un falsador resuelto quedaba "VENCIDO" para siempre, y
+          una fecha no-ISO nunca vencía por comparar texto).
+        SIN precio de entrada ni PnL (anti-disposición, §3). Orden: las TENENCIAS actuales primero (r13 #8: que no
+        se caigan del recorte del packet), después por RECENCIA. NO incluye objeciones del Auditor: hoy no están
+        atribuidas por ticker (AuditObjecion sin campo ticker) y mostrarlas pegaba la objeción al nombre equivocado
+        (r13 B2); vuelven cuando el Auditor emita la objeción con su ticker. INFORMA, no obliga."""
+        hoy = hoy or date.today()
+        tenencias = {t.upper() for t in (tenencias or set())}
+        resueltos = {e["decision_id"] for e in self._eventos() if e.get("tipo") == "resolucion_falsador"}
         out: dict[str, dict] = {}
         for d in self.decisiones():                     # orden cronológico (append-only)
             tk = d.ticker.upper()
             m = out.setdefault(tk, {"ticker": tk, "original": None})
-            cerrada = d.accion in ("vender", "caja") or (d.peso_resultante is not None
-                                                         and d.peso_resultante <= 1e-9)
+            # r13 #4: solo una salida EJECUTADA cierra el episodio (una venta bloqueada/no operada NO).
+            cerrada = d.ejecutada and (d.accion in ("vender", "caja")
+                                       or (d.peso_resultante is not None and d.peso_resultante <= 1e-9))
             if cerrada:
                 m["original"] = None                    # episodio cerrado → la próxima entrada es un original nuevo
             elif m["original"] is None and d.accion in ("comprar", "aumentar") and d.ejecutada:
                 m["original"] = {"ciclo": d.ciclo, "tesis": d.tesis}
             m["ultima"] = {"ciclo": d.ciclo, "accion": d.accion, "tesis": d.tesis,
                            "conviccion": d.conviccion_0_1, "ejecutada": d.ejecutada}
+            resuelto = d.decision_id in resueltos
+            vencido = False
+            if d.falsador_fecha_limite and not resuelto:
+                try:
+                    vencido = date.fromisoformat(d.falsador_fecha_limite) <= hoy    # r13 #5: parseo ISO real
+                except ValueError:
+                    vencido = False
             m["falsador"] = {"afirmacion": d.falsador_afirmacion, "fecha": d.falsador_fecha_limite,
-                             "vencido": bool(d.falsador_fecha_limite and d.falsador_fecha_limite <= hoy_s)}
+                             "vencido": vencido, "resuelto": resuelto}
             m["_ts"] = d.ts
-        ordenado = dict(sorted(out.items(), key=lambda kv: kv[1]["_ts"], reverse=True))   # recencia (B4)
+        # r13 #8: tenencias primero (no se caen del recorte del packet); dentro de cada grupo, recientes primero.
+        ordenado = dict(sorted(out.items(),
+                               key=lambda kv: (0 if kv[0] in tenencias else 1, -kv[1]["_ts"].timestamp())))
         for m in ordenado.values():
             m.pop("_ts", None)
         return ordenado

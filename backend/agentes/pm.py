@@ -51,6 +51,9 @@ def _emitir_decision_schema() -> dict:
         "solicitudes_deep": {"type": "array", "items": solicitud_deep},
         "operar_ahora": {"type": "boolean"},
         "razon_timing": _S,
+        # Caja DELIBERADA (r13): el PM declara cuánta caja PURA deja a propósito (0 = todo entre nombres y
+        # canasta). Es SU decisión, no del código. Obligatorio → la caja siempre es una decisión explícita.
+        "caja_objetivo": _N,
     })
 
 
@@ -194,6 +197,7 @@ class PM:
         for a in payload.get("acciones", []):       # acotar numéricos (el schema no fija rango)
             a["peso_objetivo"] = _clamp(a.get("peso_objetivo", 0.0))
             a["conviccion_0_1"] = _clamp(a.get("conviccion_0_1", 0.0))
+        payload["caja_objetivo"] = _clamp(payload.get("caja_objetivo", 0.0))   # r13: caja deliberada, en [0,1]
         return PMDecision.model_validate({"meta": meta.model_dump(), **payload})
 
 

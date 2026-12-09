@@ -106,10 +106,12 @@ class RunnerSemanal:
         self.alertas_path.parent.mkdir(parents=True, exist_ok=True)
         self.alertas_path.write_text(json.dumps(alertas, ensure_ascii=False), encoding="utf-8")
 
-    def _estacionar(self, res_dec: ResultadoDecision, contexto: dict[str, ContextoTicker]) -> None:
+    def _estacionar(self, res_dec: ResultadoDecision, contexto: dict[str, ContextoTicker],
+                    caja_objetivo: float = 0.0) -> None:
         """r7a #1: aparca el residual de `res_dec.pesos_finales` en ETFs temáticos ponderados por los clusters
         del mapa (sector del nombre). Weighting: por los sectores donde el PM TIENE convicción (nombres con
-        peso); si no hay nombres, por la distribución de sectores del universo (contexto). Mutá res_dec."""
+        peso); si no hay nombres, por la distribución de sectores del universo (contexto). Mutá res_dec.
+        `caja_objetivo` (r13): caja PURA que el PM decidió dejar — NO se aparca (residual = 1 − nombres − caja)."""
         from collections import Counter
 
         from backend.agentes.estacionamiento import aplicar_estacionamiento, tickers_parking
@@ -129,7 +131,7 @@ class RunnerSemanal:
         # canasta configurada Y tampoco clusters (ahí no hay con qué repartir).
         if not clusters and not (cfg.get("estacionamiento") or {}).get("canasta_default"):
             return
-        finales, caja = aplicar_estacionamiento(nombres, dict(clusters), cfg)
+        finales, caja = aplicar_estacionamiento(nombres, dict(clusters), cfg, caja_macro=caja_objetivo)
         res_dec.pesos_finales = finales
         res_dec.caja_final = caja
 
@@ -417,11 +419,12 @@ class RunnerSemanal:
             zonas_por_ticker=zonas_tk, clase_por_ticker=clase_tk_ficha,
             falsador_dossier_por_ticker=fals_dossier)
 
-        # 4bis. Estacionamiento (r7a #1): el residual que el PM NO desplegó en nombres con margen de seguridad
-        # se aparca en ETFs temáticos (ponderados por los clusters del mapa), NUNCA en nombres caros. Solo si
-        # el PM opera (operar_ahora): si eligió NO operar, es caja macro-justificada y se respeta.
+        # 4bis. Estacionamiento (r7a #1): el residual que el PM NO desplegó en nombres NI dejó como caja
+        # deliberada se aparca en ETFs temáticos, NUNCA en nombres caros. Solo si el PM opera (operar_ahora): si
+        # eligió NO operar, todo el residual es caja macro-justificada. r13: la `caja_objetivo` del PM se RESPETA
+        # (no se aparca) — el reparto nombres/canasta/caja lo decide el PM, no el código.
         if decision.operar_ahora:
-            self._estacionar(res_dec, contexto)
+            self._estacionar(res_dec, contexto, caja_objetivo=decision.caja_objetivo)
 
         # 5. Paper + persistir alertas para la corrida siguiente (item 5).
         paper = ejecutar_paper(session, res_dec, precios=precios, fecha_fill=hoy, comision=comision,

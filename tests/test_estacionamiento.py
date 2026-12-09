@@ -129,6 +129,24 @@ def test_runner_canasta_fija_despliega_sin_clusters():
     assert abs(res.caja_final) < 1e-6                         # la canasta absorbió el residual, no quedó en caja
 
 
+def test_runner_respeta_caja_objetivo_del_pm():
+    # r13 caja deliberada: el PM decide dejar 20% en caja PURA → NO se aparca; solo el resto va a la canasta.
+    from backend.agentes.ips import ContextoTicker, IPS
+    from backend.agentes.orquestador_decision import ResultadoDecision
+    from backend.agentes.runner_semanal import RunnerSemanal
+
+    class _Dec:
+        ips = IPS(cfg={"estacionamiento": {"activo": True, "etf_default": "SPY",
+                                           "canasta_default": {"SMH": 1.0}}})
+    r = RunnerSemanal.__new__(RunnerSemanal)
+    r.decision = _Dec()
+    res = ResultadoDecision(pesos_objetivo={}, pesos_finales={"OKLO": 0.5}, caja_final=0.5,
+                            clip="none", no_action=False)
+    r._estacionar(res, {"OKLO": ContextoTicker(sector="nuclear")}, caja_objetivo=0.2)
+    assert abs(res.pesos_finales["SMH"] - 0.3) < 1e-6      # residual = 1 − 0.5 nombres − 0.2 caja → canasta
+    assert abs(res.caja_final - 0.2) < 1e-6                # la caja que el PM pidió se respeta (no se aparca)
+
+
 def test_runner_sin_nombres_diversifica_por_universo():
     from backend.agentes.ips import ContextoTicker, IPS
     from backend.agentes.orquestador_decision import ResultadoDecision

@@ -355,6 +355,10 @@ class PMDecision(BaseModel):
     solicitudes_deep: list[SolicitudDeep] = Field(default_factory=list)   # doc 85 F2: el PM dirige investigación
     operar_ahora: bool                        # puede quedarse en caja / no operar
     razon_timing: str
+    # Caja DELIBERADA (r13 / Parte D): cuánta caja PURA querés dejar a propósito (0-1). El residual que NO es
+    # esta caja ni nombres va a la canasta de ETFs. Antes el reparto lo decidía el código (todo a canasta); ahora
+    # lo decide el PM. "Estar invertido" se cumple con la canasta → la caja pura alta se justifica (razon_timing).
+    caja_objetivo: float = 0.0
 
 
 # --------------------------------------------------------------------------- 8. Auditor

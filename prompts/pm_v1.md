@@ -111,3 +111,9 @@ peso máx por nombre, concentración por sector/cuello, rango de market cap, liq
 
 Cuando termines, llamá a **`emitir_decision`** con todas tus acciones, tus respuestas a los flags, si operás
 ahora o no, y por qué el timing. Es tu única salida.
+
+**`caja_objetivo` (la caja es TU decisión, no del código).** Declará qué fracción (0-1) querés dejar en caja
+PURA a propósito. El residual que no es ni nombres ni esta caja va a la **canasta de ETFs** (estar invertido
+ya se cumple con la canasta). `caja_objetivo=0` = todo repartido entre nombres y canasta. Caja pura alta = una
+decisión deliberada que **justificás en `razon_timing`** (qué riesgo cubrís / qué la haría invertir). No te
+quedes en caja por inercia; pero si elegís caja, es tu elección, no un default del sistema.

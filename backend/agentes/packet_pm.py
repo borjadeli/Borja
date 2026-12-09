@@ -198,9 +198,24 @@ def render_packet(pack: PaquetePM) -> str:
         for a in pack.alertas:
             L.append(f"- [{a['tipo']}] {a.get('detalle', a['ticker'])}")
     if pack.decisiones_previas:
-        L.append("\nDECISIONES PREVIAS (última por nombre — por qué + qué revisar):")
+        L.append("\nMEMORIA POR NOMBRE (tu historial — continuidad, NO una orden; podés cambiar de opinión "
+                 "diciendo QUÉ cambió):")
         for d in pack.decisiones_previas[:12]:
-            L.append(f"- {d.get('ticker')}: {d.get('accion')} ({d.get('tesis', '')[:80]})")
+            orig, ult = d.get("original") or {}, d.get("ultima") or {}
+            fals, objs = d.get("falsador") or {}, d.get("objeciones") or []
+            if orig or ult:                                       # formato Capa 1 (memoria enriquecida)
+                L.append(f"- {d.get('ticker')}:")
+                if orig.get("tesis"):
+                    L.append(f"    tesis ORIGINAL ({orig.get('ciclo', '?')}): {str(orig['tesis'])[:140]}")
+                if ult:
+                    L.append(f"    última ({ult.get('ciclo', '?')}): {ult.get('accion')} · conv "
+                             f"{ult.get('conviccion')} · {str(ult.get('tesis', ''))[:140]}")
+                if fals.get("afirmacion"):
+                    L.append(f"    tu falsador: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')})")
+                if objs:
+                    L.append(f"    objeciones del Auditor: {'; '.join(objs)[:200]}")
+            else:                                                 # formato legacy (última acción + tesis plana)
+                L.append(f"- {d.get('ticker')}: {d.get('accion')} ({d.get('tesis', '')[:80]})")
     if pack.presupuesto:
         L.append(f"\nPresupuesto: {pack.presupuesto}")
     return "\n".join(L)

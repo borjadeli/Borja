@@ -43,6 +43,27 @@ def test_clip_marca_pm_clip(tmp_path):
     assert d.peso_objetivo == 0.25 and d.peso_resultante == 0.20 and d.clip == "local_simple"
 
 
+def test_memoria_por_ticker_conserva_original_y_ultima(tmp_path):
+    """Capa 1 (Parte C §2): la tesis ORIGINAL (primera decisión, inmutable) se conserva aunque la ÚLTIMA
+    cambie — anti-deriva. Devuelve también el falsador vigente."""
+    ld = _ledger(tmp_path)
+    a1 = PMAccion(ticker="OKLO", accion="comprar", peso_objetivo=0.05, conviccion_0_1=0.6,
+                  por_que_ese_tamano="entrada", tesis="TESIS ORIGINAL: SMR con offtake",
+                  falsador=Falsador(afirmacion="pierde DoE", fecha_limite="2027-01-01", que_lo_mataria="x"),
+                  que_me_haria_vender="y", dossier_hash="h1")
+    a2 = PMAccion(ticker="OKLO", accion="aumentar", peso_objetivo=0.10, conviccion_0_1=0.8,
+                  por_que_ese_tamano="más convicción", tesis="TESIS NUEVA: aceleró el backlog",
+                  falsador=Falsador(afirmacion="se frena el backlog", fecha_limite="2027-06-01", que_lo_mataria="z"),
+                  que_me_haria_vender="w", dossier_hash="h2")
+    ld.registrar_decision(a1, ciclo="2026-10-01")
+    ld.registrar_decision(a2, ciclo="2026-11-01")
+    m = ld.memoria_por_ticker()["OKLO"]
+    assert m["original"]["tesis"].startswith("TESIS ORIGINAL") and m["original"]["ciclo"] == "2026-10-01"
+    assert m["ultima"]["accion"] == "aumentar" and m["ultima"]["conviccion"] == 0.8
+    assert m["ultima"]["tesis"].startswith("TESIS NUEVA") and m["ultima"]["ciclo"] == "2026-11-01"
+    assert m["falsador"]["afirmacion"] == "se frena el backlog" and m["falsador"]["fecha"] == "2027-06-01"
+
+
 def test_objeciones_auditor_se_registran(tmp_path):
     ld = _ledger(tmp_path)
     audit = AuditReport(

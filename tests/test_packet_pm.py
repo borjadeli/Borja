@@ -61,6 +61,32 @@ def test_packet_arma_posiciones_banca_y_alertas():
     assert [o["ticker"] for o in pack.oportunidades_top] == ["NUEVA"]   # ficha-less top score
 
 
+def test_render_memoria_por_nombre_capa1():
+    """Capa 1 (Parte C): el render muestra tesis ORIGINAL + última + falsador, sin precio de entrada."""
+    memoria = [{"ticker": "OKLO",
+                "original": {"ciclo": "2026-10-01", "tesis": "SMR con offtake contratado"},
+                "ultima": {"ciclo": "2026-11-01", "accion": "aumentar", "tesis": "aceleró el backlog",
+                           "conviccion": 0.8},
+                "falsador": {"afirmacion": "se frena el backlog", "fecha": "2027-06-01"},
+                "objeciones": ["concentracion: muy grande vs cartera"]}]
+    pack = construir_packet(fichas={}, posiciones={}, caja_pct=1.0, equity=100000.0,
+                            decisiones_previas=memoria, as_of=date(2026, 11, 13))
+    txt = render_packet(pack)
+    assert "MEMORIA POR NOMBRE" in txt
+    assert "tesis ORIGINAL (2026-10-01)" in txt and "SMR con offtake" in txt
+    assert "última (2026-11-01): aumentar" in txt
+    assert "tu falsador: se frena el backlog" in txt
+    assert "objeciones del Auditor: concentracion" in txt
+
+
+def test_render_memoria_formato_legacy_sigue_andando():
+    """Backward-compat: si llega el formato viejo (accion+tesis plano), el render no rompe."""
+    pack = construir_packet(fichas={}, posiciones={}, caja_pct=1.0, equity=100000.0,
+                            decisiones_previas=[{"ticker": "MP", "accion": "mantener", "tesis": "x"}])
+    txt = render_packet(pack)
+    assert "MP: mantener" in txt
+
+
 def test_shortlist_muestra_datos_economicos_crudos():
     # P1 visibilidad (triangulación): el PM debe ver los datos que producen el score, no solo el score.
     fs = FilaScore("NUEVA", "nuclear", 0.8, 0.9, 0.7, 0.6, 1.0,

@@ -167,12 +167,10 @@ class RunnerSemanal:
                 _log.info("PM Decision Packet: sin fichas en el store todavía → el PM decide con dossiers + "
                           "cartera (esperado en bootstrap, NO en régimen).")
                 return ""
-            ult_dec: dict[str, dict] = {}
-            for reg in self.decision.ledger.decisiones():
-                ult_dec[reg.ticker.upper()] = {"ticker": reg.ticker.upper(), "accion": reg.accion,
-                                               "tesis": reg.tesis}
+            # Capa 1 de memoria (Parte C §2): tesis original inmutable + última decisión + falsador + objeciones.
+            memoria = self.decision.ledger.memoria_por_ticker()
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
-                                    scores=scores, memo_macro=memo, decisiones_previas=list(ult_dec.values()),
+                                    scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy)
             return render_packet(pack)
         except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio

@@ -230,3 +230,26 @@ def test_r2_alertas_se_persisten(tmp_path, sesion):
                   contexto={"OKLO": ContextoTicker(sector="energia", cuello="smr", market_cap=70e9, adv_usd=10e6)},
                   hoy=F, ciclo="c")
     assert ruta.exists() and "inadmisible" in ruta.read_text(encoding="utf-8")
+
+
+def test_fix0_packet_falla_fuerte_no_mudo(tmp_path, sesion, monkeypatch, caplog):
+    """Fix 0 (spec Parte C §0): si armar el PM Decision Packet falla, NO se traga el error en silencio —
+    loguea ERROR con traceback (antes el PM decidía ciego y nadie se enteraba). Igual devuelve "" para no
+    tumbar el ciclo."""
+    import logging
+
+    from backend.agentes import ficha_store, packet_pm
+
+    pm = PM(Agente("pm", "pm_v1", "claude-opus-5-5", cliente=ScriptedLLM([])), _ips())
+    decision = OrquestadorDecision(_ips(), LedgerDecisiones(path=tmp_path / "ld.jsonl"))
+    runner = RunnerSemanal(research=_StubResearch(_research_con()), pm=pm, decision=decision, alertas_path=None)
+    monkeypatch.setattr(ficha_store.StoreFichas, "todos", lambda self: ["ficha-no-vacia"])
+
+    def _boom(**kw):
+        raise RuntimeError("boom de prueba")
+
+    monkeypatch.setattr(packet_pm, "construir_packet", _boom)
+    with caplog.at_level(logging.ERROR):
+        out = runner._packet_txt({"OKLO": 0.1}, 0.9, 100_000.0, "memo", F)
+    assert out == ""                                              # no tumba el ciclo
+    assert any("SIN memoria ni fichas" in r.message for r in caplog.records)   # pero NO en silencio

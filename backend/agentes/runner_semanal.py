@@ -164,6 +164,8 @@ class RunnerSemanal:
             from backend.agentes.packet_pm import construir_packet, render_packet
             fichas = StoreFichas().todos()
             if not fichas:
+                _log.info("PM Decision Packet: sin fichas en el store todavía → el PM decide con dossiers + "
+                          "cartera (esperado en bootstrap, NO en régimen).")
                 return ""
             ult_dec: dict[str, dict] = {}
             for reg in self.decision.ledger.decisiones():
@@ -173,7 +175,11 @@ class RunnerSemanal:
                                     scores=scores, memo_macro=memo, decisiones_previas=list(ult_dec.values()),
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy)
             return render_packet(pack)
-        except Exception:  # noqa: BLE001 — el packet es contexto; si falla, el PM decide igual
+        except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio
+            # Fix 0 (spec Parte C §0): el except mudo dejaba al PM decidir CIEGO sin que nadie se enterara.
+            # Ahora falla FUERTE: queda en el log con traceback para saber que la memoria/fichas NO llegaron.
+            _log.error("FALLÓ armar el PM Decision Packet → el PM decide SIN memoria ni fichas este ciclo. "
+                       "Esto NO debería pasar en régimen; revisar el traceback:", exc_info=True)
             return ""
 
     def _hit_rate_resumen(self) -> str:

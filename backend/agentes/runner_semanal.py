@@ -125,7 +125,9 @@ class RunnerSemanal:
                 clusters[ctx.sector] += w
         if not clusters:                                          # sin nombres → diversifica por el mapa
             clusters = Counter(c.sector for c in contexto.values() if c and c.sector)
-        if not clusters:
+        # r13 B8: la canasta FIJA no necesita clusters (reparte por pesos propios). Solo cortamos si NO hay
+        # canasta configurada Y tampoco clusters (ahí no hay con qué repartir).
+        if not clusters and not (cfg.get("estacionamiento") or {}).get("canasta_default"):
             return
         finales, caja = aplicar_estacionamiento(nombres, dict(clusters), cfg)
         res_dec.pesos_finales = finales

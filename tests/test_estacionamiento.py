@@ -111,6 +111,24 @@ def test_runner_estaciona_residual_en_etfs():
     assert abs(res.caja_final) < 1e-6
 
 
+def test_runner_canasta_fija_despliega_sin_clusters():
+    # r13 B8: con canasta fija y SIN clusters (contexto sin sectores), la canasta igual se despliega
+    # (antes cortaba antes de tiempo y el residual quedaba en caja).
+    from backend.agentes.ips import ContextoTicker, IPS
+    from backend.agentes.orquestador_decision import ResultadoDecision
+    from backend.agentes.runner_semanal import RunnerSemanal
+
+    class _Dec:
+        ips = IPS(cfg={"estacionamiento": {"activo": True, "etf_default": "SPY",
+                                           "canasta_default": {"SMH": 0.60, "URA": 0.40}}})
+    r = RunnerSemanal.__new__(RunnerSemanal)
+    r.decision = _Dec()
+    res = ResultadoDecision(pesos_objetivo={}, pesos_finales={}, caja_final=1.0, clip="none", no_action=False)
+    r._estacionar(res, {})                                   # contexto vacío → sin clusters
+    assert abs(res.pesos_finales["SMH"] - 0.60) < 1e-6 and abs(res.pesos_finales["URA"] - 0.40) < 1e-6
+    assert abs(res.caja_final) < 1e-6                         # la canasta absorbió el residual, no quedó en caja
+
+
 def test_runner_sin_nombres_diversifica_por_universo():
     from backend.agentes.ips import ContextoTicker, IPS
     from backend.agentes.orquestador_decision import ResultadoDecision

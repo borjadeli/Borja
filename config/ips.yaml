@@ -47,6 +47,9 @@ max_por_sector: 0.30
 max_por_cuello: 0.35           # requiere mapa poblado (nx_nodo) — ya está
 caja_min: 0.0
 caja_max: 1.0                  # puede ir 100% a caja (disciplina sobre actividad)
+caja_revision_umbral: 0.50     # Risk3 (directiva 'la caja se justifica igual que una empresa'): si la caja propuesta
+#                                supera esto Y cambió >10pp vs la última decisión, el Auditor revisa la decisión de
+#                                caja (razon_timing). Selectivo: no audita un hold estable día a día (acota costo LLM).
 max_ops_semana: 2              # por SEMANA CALENDARIO (se cuenta desde el ledger, no por decisión)
 banda_peso_existente: 0.03     # una posición que derivó sobre el cap se recorta solo si supera cap + banda
 

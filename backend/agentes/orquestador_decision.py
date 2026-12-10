@@ -163,11 +163,20 @@ class OrquestadorDecision:
             from backend.agentes.clasificacion import clasificacion_efectiva
             clase_tk = {t.upper(): clasificacion_efectiva(c) for t, c in clasif_por_ticker.items()}
 
-        # operar_ahora=False → no se ejecuta nada; NO se llama al Auditor (item 6).
+        # operar_ahora=False → no se ejecuta capital. Risk3 (directiva 'la caja se justifica IGUAL que una
+        # empresa', triangulación 2026-12-09): si la caja es MATERIAL y cambió vs la última decisión, el Auditor
+        # igual revisa la decisión de CAJA (ya recibe operar_ahora + razon_timing). Selectivo (no cada hold
+        # diario) y acotado a 1 llamada (no vuelve al PM) para acotar el costo.
         if not decision.operar_ahora:
             res = ResultadoDecision(pesos_objetivo=aplicar_decision(cartera, decision.acciones),
                                     pesos_finales=dict(cartera), caja_final=caja_actual, clip="none",
                                     no_action=False, alertas=["PM no opera ahora (operar_ahora=False)"])
+            if self._debe_auditar_caja(caja_actual):
+                res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
+                                              factores=factores_por_ticker, clasif=clasif_por_ticker)
+                objs = [o for o in (res.auditoria.objeciones if res.auditoria else [])
+                        if o.severidad in ("media", "alta")]
+                res.alertas += [f"Auditor cuestiona la caja ({o.severidad}): {o.detalle}" for o in objs]
             self._registrar(res, decision, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
             return res
 
@@ -434,6 +443,18 @@ class OrquestadorDecision:
                              bandas=g("bandas_clasificacion", {}), cap_bucket=cap_b, cap_cluster=cap_c,
                              peso_max_nombre=float(g("peso_max_nombre", 1.0)))
         return "\n\n" + render_sizing(an, g("sizing_modo", "sombra"), cap_bucket=cap_b, cap_cluster=cap_c)
+
+    def _debe_auditar_caja(self, caja_actual: float) -> bool:
+        """Risk3: ¿el Auditor debe revisar esta decisión de caja? Sí si la caja supera el umbral del IPS Y cambió
+        >10pp vs la última decisión de cartera registrada (o no hay registro previo). Así no audita un hold de
+        caja estable día a día (acota el costo LLM) pero sí cada movimiento material hacia/dentro de mucha caja."""
+        if self.auditor is None:
+            return False
+        umbral = float(self.ips.cfg.get("caja_revision_umbral", 0.50))
+        if caja_actual <= umbral:
+            return False
+        prev = self.ledger.ultima_cartera() if self.ledger is not None else None
+        return prev is None or abs(caja_actual - prev.caja_final) > 0.10
 
     def _registrar(self, res, decision, cartera, precios, hashes, verifs, ciclo, bull=None, zonas=None,
                    fals_dossier=None, contexto=None) -> None:

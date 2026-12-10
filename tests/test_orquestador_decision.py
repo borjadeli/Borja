@@ -470,10 +470,12 @@ def test_r2_1d_repropuesta_una_vez_con_holguras(tmp_path):
 
 
 def test_r2_6_operar_ahora_false_no_llama_al_auditor(tmp_path):
+    # operar_ahora=False con caja NO material (40% ≤ umbral 50%) → el Auditor NO corre (ni demoras). La excepción
+    # es Risk3: con caja material el Auditor sí revisa la decisión de caja (ver test_risk3_audita_la_caja_material).
     aud = _FakeAuditor([AuditObjecion(tipo="concentracion", detalle="x", severidad="alta")])
     res = _orq_ips(tmp_path, _ips(), auditor=aud).procesar(
         _decision([_accion("OKLO", 0.1, "comprar")], operar=False),
-        cartera_actual={}, caja_actual=1.0, contexto=_ctx(), ciclo="c")
+        cartera_actual={"OKLO": 0.60}, caja_actual=0.40, contexto=_ctx(), ciclo="c")
     assert res.auditoria is None and res.demoradas == []
 
 
@@ -630,3 +632,24 @@ def test_p0_8_aumento_mal_etiquetado_recortar_pasa_por_el_gate(tmp_path):
     res = _orq(tmp_path).procesar(_decision([acc]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(), ciclo="c",
                                   comprable_por_ticker={"OKLO": False})
     assert res.pesos_finales.get("OKLO", 0.0) == 0.0   # no se coló como reducción
+
+
+def test_risk3_audita_la_caja_material(tmp_path):
+    # Risk3 (directiva 'la caja se justifica IGUAL que una empresa'): con operar_ahora=False y caja MATERIAL
+    # (>50%) sin registro previo, el Auditor igual revisa la decisión de caja y su objeción llega como alerta.
+    obj = AuditObjecion(tipo="concentracion", detalle="¿por qué 80% en caja y no desplegás?", severidad="media")
+    orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
+    res = orq.procesar(_decision([], operar=False), cartera_actual={"OKLO": 0.20}, caja_actual=0.80,
+                       contexto=_ctx(), ciclo="2026-12-09", precios={"OKLO": 50.0})
+    assert res.auditoria is not None
+    assert any("Auditor cuestiona la caja" in a for a in res.alertas)
+
+
+def test_risk3_no_audita_caja_bajo_umbral(tmp_path):
+    # caja 40% (<= umbral 50%) → el Auditor NO corre en el camino no-op (no se paga por un hold de caja chica).
+    obj = AuditObjecion(tipo="concentracion", detalle="x", severidad="media")
+    orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
+    res = orq.procesar(_decision([], operar=False), cartera_actual={"OKLO": 0.60}, caja_actual=0.40,
+                       contexto=_ctx(), ciclo="2026-12-09", precios={"OKLO": 50.0})
+    assert res.auditoria is None
+    assert not any("cuestiona la caja" in a for a in res.alertas)

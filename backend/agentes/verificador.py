@@ -198,12 +198,14 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         motivos.append(f"tasa alta de gaps no-centrales ({gaps_no_central}/{n_no_central}) — "
                        f"el dossier cita de memoria")
 
-    # D3 — verificar el INSUMO del gate de invertibilidad que es un hecho presente: una tracción ALTA
-    # (≥3 = contrato vinculante / take-or-pay) tiene que estar respaldada por un claim de FUENTE PRIMARIA.
-    # Si se declara ≥3 sin ningún central primario que lo sostenga → tracción inflada (MOU vendido como
-    # contrato) → REVIEW. El Verificador verifica la EVIDENCIA de la tesis, no la tesis (doc 70 D3).
+    # D3 — verificar el INSUMO del gate de invertibilidad que es un hecho presente: una tracción de CONTRATO
+    # VINCULANTE declarado (nivel 3) tiene que estar respaldada por un claim de FUENTE PRIMARIA; si se declara
+    # sin ningún central primario que lo sostenga → tracción inflada (MOU vendido como contrato) → REVIEW.
+    # Risk4 (triangulación 2026-12-09): el nivel 4 (REVENUE RECURRENTE) NO entra acá — su respaldo es el income
+    # statement (XBRL), que ya se contrasta numéricamente; pedirle un "claim de contrato primario" hacía caer mal
+    # en REVIEW a una empresa con revenue real (EME, contratista con RPO de $18,6B, salía "posible MOU inflado").
     inv = dossier.invertibilidad
-    if inv is not None and inv.traccion_0_4 >= 3:
+    if inv is not None and inv.traccion_0_4 == 3:
         hay_primaria = any(clase_por_url(c.source_url) in ("primaria_regulatoria",)
                            for c in dossier.claims if c.claim_id in central)
         if not hay_primaria:

@@ -137,6 +137,30 @@ def test_numerico_matchea_xbrl_pasa_aunque_url_no_primaria():
     assert r.veredicto == "pass"
 
 
+def _inv(traccion):
+    return sc.Invertibilidad(
+        riesgo_remanente="comercial", next_value_inflection="x", fundamental_impact_if_successful="x",
+        independent_evidence="x", traccion_0_4=traccion, milestone_funding_coverage="x",
+        stress_funding_gap="x", subsequent_capital_need="x", dilution_exposure="x",
+        price_implied_requirements="x", critical_unverified_assumption="x", test_de_atraso="x",
+        analyst_classification="satelite")
+
+
+def test_risk4_traccion4_revenue_recurrente_no_es_mou_inflado():
+    # Risk4 (triangulación 2026-12-09): el check de "MOU inflado" aplicaba a traccion>=3 → incluía el nivel 4
+    # (revenue recurrente), cuyo respaldo es el income statement (contraste numérico XBRL, URL no primaria). Un
+    # contratista con revenue real (EME, RPO $18,6B) caía mal en REVIEW. Ahora el check es solo nivel 3 (vinculante).
+    c = sc.Claim(claim_id="c1", contenido="caja ~1.4B", tipo="hecho", source_url="https://www.alpha-sense.com/x",
+                 cited_text="x", source_date="2026-03-17", known_at="2026-03-17", materiality="central",
+                 verification="media_report", ref_metrica="cash", valor_num=1.4, escala="B", periodo="instant")
+    base = _dossier([c], soporte=["c1"])
+    pack = {"cash": _dp_ref("cash", 1_430_000_000)}
+    r4 = verificar(base.model_copy(update={"invertibilidad": _inv(4)}), ["https://www.alpha-sense.com/x"], pack=pack)
+    assert r4.veredicto == "pass" and not any("MOU" in m for m in r4.motivos)      # nivel 4: NO es MOU inflado
+    r3 = verificar(base.model_copy(update={"invertibilidad": _inv(3)}), ["https://www.alpha-sense.com/x"], pack=pack)
+    assert r3.veredicto == "review" and any("MOU" in m for m in r3.motivos)        # nivel 3: el check sigue cazando
+
+
 def test_numerico_contradice_xbrl_es_fail():
     c = sc.Claim(claim_id="c1", contenido="caja 5B", tipo="hecho", source_url="https://sec.gov/a",
                  cited_text="x", source_date="2026-03-17", known_at="2026-03-17", materiality="central",

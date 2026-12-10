@@ -83,6 +83,7 @@ class RegistroDecision(BaseModel):
     verif_veredicto: str | None = None        # pass/review/fail
     ips_hash: str = ""
     prompt_version: str = ""
+    metodo_version: str = ""                   # epoch del método (doc 93 §5): separa antes/después al medir
     model: str = ""
     objeciones_auditor: list[ObjecionRegistrada] = Field(default_factory=list)
     # Puente económico (doc 74 D1) — snapshot para puntuar ex-post si Tier B mejora la OPORTUNIDAD, no solo
@@ -112,6 +113,7 @@ class RegistroCartera(BaseModel):
     deeps_pedidos: list[str] = Field(default_factory=list)
     clip: str = "none"
     restricciones: list[str] = Field(default_factory=list)             # reglas del IPS que activaron holgura
+    metodo_version: str = ""                                           # epoch del método (doc 93 §5)
 
 
 class ResolucionFalsador(BaseModel):
@@ -186,7 +188,7 @@ class LedgerDecisiones:
                             peso_resultante: float | None = None, ejecutada: bool = True,
                             clip: ClipTipo = "none", precio: float | None = None,
                             verif_veredicto: str | None = None, ips_hash: str = "",
-                            prompt_version: str = "", model: str = "",
+                            prompt_version: str = "", metodo_version: str = "", model: str = "",
                             auditoria: AuditReport | None = None, bull: dict | None = None,
                             fuera_de_zona: bool = False, zona_al_entrar: str | None = None,
                             reevaluado: bool = False, falsador_dossier: dict | None = None) -> str:
@@ -210,7 +212,7 @@ class LedgerDecisiones:
             zona_al_entrar=zona_al_entrar, fuera_de_zona=fuera_de_zona,
             justificacion_zona=(accion.por_que_ese_tamano if fuera_de_zona else None),
             verif_veredicto=verif_veredicto, ips_hash=ips_hash,
-            prompt_version=prompt_version, model=model, objeciones_auditor=objeciones,
+            prompt_version=prompt_version, metodo_version=metodo_version, model=model, objeciones_auditor=objeciones,
             prob_bull=b.get("prob"), prob_bull_implicita=b.get("prob_implicita"),
             horizonte_bull_fecha=b.get("horizonte_fecha"), escenarios=b.get("escenarios") or [])
         self._append(reg)
@@ -220,7 +222,7 @@ class LedgerDecisiones:
                           cartera_previa: dict[str, float], cartera_deseada: dict[str, float],
                           cartera_autorizada: dict[str, float], caja_final: float,
                           deeps_pedidos: list[str] | None = None, clip: str = "none",
-                          restricciones: list[str] | None = None) -> RegistroCartera:
+                          restricciones: list[str] | None = None, metodo_version: str = "") -> RegistroCartera:
         """B5: persiste la decisión a nivel CARTERA (razon_timing + plan + deeps) de una sesión del PM."""
         prev = {t.upper(): float(w) for t, w in (cartera_previa or {}).items() if w}
         reg = RegistroCartera(
@@ -230,7 +232,7 @@ class LedgerDecisiones:
             cartera_deseada={t.upper(): float(w) for t, w in (cartera_deseada or {}).items() if w},
             cartera_autorizada={t.upper(): float(w) for t, w in (cartera_autorizada or {}).items() if w},
             deeps_pedidos=[t.upper() for t in (deeps_pedidos or [])], clip=clip,
-            restricciones=list(restricciones or []))
+            restricciones=list(restricciones or []), metodo_version=metodo_version)
         self._append(reg)
         return reg
 

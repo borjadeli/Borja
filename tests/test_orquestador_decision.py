@@ -653,3 +653,14 @@ def test_risk3_no_audita_caja_bajo_umbral(tmp_path):
                        contexto=_ctx(), ciclo="2026-12-09", precios={"OKLO": 50.0})
     assert res.auditoria is None
     assert not any("cuestiona la caja" in a for a in res.alertas)
+
+
+def test_metodo_version_se_estampa_en_decision_y_cartera(tmp_path):
+    # Andamiaje de medición (doc 93 §5): la epoch del método del IPS se estampa en cada decisión y en el registro
+    # de cartera, para separar antes/después al medir (el prompt_version no cambia cuando el método cambia por código).
+    ld = LedgerDecisiones(path=tmp_path / "ld.jsonl")
+    orq = OrquestadorDecision(_ips(metodo_version="r14-test"), ld, auditor=None)
+    orq.procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
+                 contexto=_ctx(), ciclo="c", precios={"OKLO": 50.0})
+    assert ld.decisiones()[0].metodo_version == "r14-test"
+    assert ld.ultima_cartera().metodo_version == "r14-test"

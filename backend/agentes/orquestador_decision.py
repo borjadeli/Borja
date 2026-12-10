@@ -473,7 +473,8 @@ class OrquestadorDecision:
                 a.model_copy(update={"dossier_hash": hashes.get(tk, a.dossier_hash)}),
                 ciclo=ciclo, peso_resultante=resultante, ejecutada=ejecutada, clip=res.clip,
                 precio=precios.get(tk), verif_veredicto=verifs.get(tk), ips_hash=self.ips.hash(),
-                prompt_version=decision.meta.prompt_version, model=decision.meta.model,
+                prompt_version=decision.meta.prompt_version,
+                metodo_version=str(self.ips.cfg.get("metodo_version", "")), model=decision.meta.model,
                 auditoria=res.auditoria if i == 0 else None, bull=bull.get(tk),
                 fuera_de_zona=(tk in fuera), zona_al_entrar=zonas.get(tk),
                 reevaluado=getattr(res, "reevaluado_por_auditor", False),
@@ -486,7 +487,8 @@ class OrquestadorDecision:
             ciclo=ciclo, operar_ahora=decision.operar_ahora, razon_timing=decision.razon_timing,
             cartera_previa=cartera, cartera_deseada=res.pesos_objetivo, cartera_autorizada=res.pesos_finales,
             caja_final=res.caja_final, deeps_pedidos=[s.ticker for s in decision.solicitudes_deep],
-            clip=res.clip, restricciones=[v.regla for v in (getattr(res, "holguras", []) or [])])
+            clip=res.clip, restricciones=[v.regla for v in (getattr(res, "holguras", []) or [])],
+            metodo_version=str(self.ips.cfg.get("metodo_version", "")))
         # HOOK EN SOMBRA (doc 91 §8.ter): corre P1 en sombra y lo registra append-only. NO toca autoridad ni `res`.
         # Gated por el flag del IPS; best-effort (un fallo del logger NO afecta la decisión ya registrada arriba).
         if self.ips.cfg.get("hook_sombra_p1"):

@@ -45,6 +45,10 @@ residual_weights:
   auto_liquidate: false                 # NUNCA liquidación automática gatillada solo por el peso
 max_por_sector: 0.30
 max_por_cuello: 0.35           # requiere mapa poblado (nx_nodo) — ya está
+# Epoch del MÉTODO (doc 93 §5): etiqueta que se estampa en cada decisión para separar ANTES/DESPUÉS al medir.
+# El prompt_version (hash del prompt) NO cambia cuando el método cambia por CÓDIGO (gate/verificador/ledger) →
+# hace falta esta marca manual. Subirla cuando el método cambie material. r14 = triangulación del run 2026-12-09.
+metodo_version: "r14-2026-12-10"
 caja_min: 0.0
 caja_max: 1.0                  # puede ir 100% a caja (disciplina sobre actividad)
 caja_revision_umbral: 0.50     # Risk3 (directiva 'la caja se justifica igual que una empresa'): si la caja propuesta

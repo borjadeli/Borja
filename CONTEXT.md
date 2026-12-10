@@ -24,10 +24,11 @@ nuclear, defensa, commodities/minerales, espacio, robótica, healthcare/biotech,
 mayor riesgo, elegido a propósito: donde un sistema disciplinado genera más diferencial (tesis **power-law**).
 **Modo de uso: ADVISORY** (asesora; el humano ejecuta). Hay **paper trading** autónomo que valida el método
 con capital simulado. Filosofía (doc 80, 2026-11-13): **PACIENCIA** — se despliega capital solo en nombres con
-**margen de seguridad** (precio en zona de compra); lo que no encuentra margen se **estaciona** en ETFs temáticos
-(que se desarman al aparecer una oportunidad), no se fuerza a nombres caros. La caja/estacionamiento no es
-fracaso: es lo correcto cuando nada está barato. Las zonas de la ficha (COMPRA/RECORTE/…) son INFORMACIÓN que
-abre revisión, no órdenes.
+**margen de seguridad** (precio en zona de compra); lo que no encuentra margen queda en **CAJA**, no se fuerza a
+nombres caros. **Directiva del operador (2026-12-10): estar INVERTIDO; la caja se justifica IGUAL que comprar una
+empresa** (decisión explícita y argumentada, no un residual pasivo). Los **ETF son solo comparables/benchmark —
+NO se compran** (decisión de simplicidad). La caja no es fracaso: es lo correcto cuando nada está barato, pero
+debe estar justificada. Las zonas de la ficha (COMPRA/RECORTE/…) son INFORMACIÓN que abre revisión, no órdenes.
 
 ## 2. El cambio de dirección v2 (quién decide)
 > **El determinismo informa y limita; la IA decide.** Datos, cálculos, detección de eventos, presupuesto y

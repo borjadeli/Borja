@@ -35,6 +35,24 @@ def test_registrar_devuelve_id_y_es_append(tmp_path):
     assert ds[0].conviccion_0_1 == 0.7 and ds[0].clip == "none"
 
 
+def test_b5_registra_y_recupera_decision_de_cartera(tmp_path):
+    # B5 (triangulación 2026-12-09): la decisión a nivel CARTERA (razon_timing + plan + deeps) se persiste y se
+    # recupera — antes solo vivía en el stdout y se perdía. El caso caja (operar_ahora=False) también se guarda.
+    ld = _ledger(tmp_path)
+    assert ld.ultima_cartera() is None
+    ld.registrar_cartera(ciclo="2026-12-09", operar_ahora=False,
+                         razon_timing="83% caja deliberada: nada en zona; amplío con deeps",
+                         cartera_previa={"ICHR": 0.05, "SANM": 0.07}, cartera_deseada={"ICHR": 0.07, "SANM": 0.07},
+                         cartera_autorizada={"ICHR": 0.05, "SANM": 0.07}, caja_final=0.88,
+                         deeps_pedidos=["crwv", "hims"], clip="none", restricciones=["max_ops_semana"])
+    c = ld.ultima_cartera()
+    assert c is not None and c.operar_ahora is False and "83% caja" in c.razon_timing
+    assert c.deeps_pedidos == ["CRWV", "HIMS"] and c.restricciones == ["max_ops_semana"]
+    assert c.caja_final == 0.88 and c.cartera_deseada["ICHR"] == 0.07
+    # no contamina las decisiones por ticker
+    assert ld.decisiones() == []
+
+
 def test_clip_marca_pm_clip(tmp_path):
     ld = _ledger(tmp_path)
     ld.registrar_decision(_accion("OKLO", peso=0.25), ciclo="c",

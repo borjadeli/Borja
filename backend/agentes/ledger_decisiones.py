@@ -94,6 +94,26 @@ class RegistroDecision(BaseModel):
     escenarios: list[dict] = Field(default_factory=list)      # snapshot: nombre/metrica/multiplo/anios/prob
 
 
+class RegistroCartera(BaseModel):
+    """Decisión a nivel CARTERA de una sesión del PM (B5, triangulación 2026-12-09 + directiva del operador 'la
+    caja se justifica IGUAL que una empresa'). Persiste el `razon_timing`, el plan (deseada vs autorizada) y los
+    deeps pedidos, que antes SOLO vivían en el stdout → se perdían (la memoria por ticker no los veía). Uno por
+    ciclo, append-only. Es el registro de la decisión de CAJA tanto como de la de capital."""
+    tipo: Literal["cartera"] = "cartera"
+    ts: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    ciclo: str
+    operar_ahora: bool
+    razon_timing: str = ""
+    caja_previa: float = 0.0
+    caja_final: float = 0.0
+    cartera_previa: dict[str, float] = Field(default_factory=dict)      # pesos antes de decidir
+    cartera_deseada: dict[str, float] = Field(default_factory=dict)     # lo que propuso el PM (pre-gate)
+    cartera_autorizada: dict[str, float] = Field(default_factory=dict)  # lo que pasó el gate (pesos_finales)
+    deeps_pedidos: list[str] = Field(default_factory=list)
+    clip: str = "none"
+    restricciones: list[str] = Field(default_factory=list)             # reglas del IPS que activaron holgura
+
+
 class ResolucionFalsador(BaseModel):
     tipo: Literal["resolucion_falsador"] = "resolucion_falsador"
     ts: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -195,6 +215,29 @@ class LedgerDecisiones:
             horizonte_bull_fecha=b.get("horizonte_fecha"), escenarios=b.get("escenarios") or [])
         self._append(reg)
         return reg.decision_id
+
+    def registrar_cartera(self, *, ciclo: str, operar_ahora: bool, razon_timing: str,
+                          cartera_previa: dict[str, float], cartera_deseada: dict[str, float],
+                          cartera_autorizada: dict[str, float], caja_final: float,
+                          deeps_pedidos: list[str] | None = None, clip: str = "none",
+                          restricciones: list[str] | None = None) -> RegistroCartera:
+        """B5: persiste la decisión a nivel CARTERA (razon_timing + plan + deeps) de una sesión del PM."""
+        prev = {t.upper(): float(w) for t, w in (cartera_previa or {}).items() if w}
+        reg = RegistroCartera(
+            ciclo=ciclo, operar_ahora=operar_ahora, razon_timing=razon_timing or "",
+            caja_previa=round(1.0 - sum(prev.values()), 6), caja_final=round(float(caja_final), 6),
+            cartera_previa=prev,
+            cartera_deseada={t.upper(): float(w) for t, w in (cartera_deseada or {}).items() if w},
+            cartera_autorizada={t.upper(): float(w) for t, w in (cartera_autorizada or {}).items() if w},
+            deeps_pedidos=[t.upper() for t in (deeps_pedidos or [])], clip=clip,
+            restricciones=list(restricciones or []))
+        self._append(reg)
+        return reg
+
+    def ultima_cartera(self) -> RegistroCartera | None:
+        """La última decisión de cartera registrada (para dar continuidad al PM: su propio plan previo)."""
+        cs = [e for e in self._eventos() if e.get("tipo") == "cartera"]
+        return RegistroCartera.model_validate(cs[-1]) if cs else None
 
     def resolver_falsador(self, decision_id: str, estado: EstadoFalsador, *, nota: str | None = None) -> None:
         self._append(ResolucionFalsador(decision_id=decision_id, estado=estado, nota=nota))

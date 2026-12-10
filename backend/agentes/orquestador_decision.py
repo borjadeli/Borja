@@ -459,6 +459,13 @@ class OrquestadorDecision:
                 falsador_dossier=fals_dossier.get(tk))
             self._id_append(res, did)
             res.decision_id_por_ticker[tk] = did    # link fill↔decisión (I2/I3): el último gana si un tk se repite
+        # B5 (triangulación 2026-12-09 + directiva 'la caja se justifica igual que una empresa'): persistir la
+        # decisión a nivel CARTERA (razon_timing + plan + deeps) que antes solo vivía en el stdout y se perdía.
+        self.ledger.registrar_cartera(
+            ciclo=ciclo, operar_ahora=decision.operar_ahora, razon_timing=decision.razon_timing,
+            cartera_previa=cartera, cartera_deseada=res.pesos_objetivo, cartera_autorizada=res.pesos_finales,
+            caja_final=res.caja_final, deeps_pedidos=[s.ticker for s in decision.solicitudes_deep],
+            clip=res.clip, restricciones=[v.regla for v in (getattr(res, "holguras", []) or [])])
         # HOOK EN SOMBRA (doc 91 §8.ter): corre P1 en sombra y lo registra append-only. NO toca autoridad ni `res`.
         # Gated por el flag del IPS; best-effort (un fallo del logger NO afecta la decisión ya registrada arriba).
         if self.ips.cfg.get("hook_sombra_p1"):

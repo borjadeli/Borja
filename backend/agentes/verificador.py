@@ -100,7 +100,7 @@ def flags_supervivencia(red_flags) -> list[str]:
 
 def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] | None = None,
               pack: dict | None = None, ultimo_filing_periodico: date | None = None,
-              hoy: date | None = None,
+              hoy: date | None = None, delta_sin_web: bool = False,
               consistencia_fn: Callable[[Dossier], tuple[str | None, list[str], AgentMeta | None]] | None = None,
               model: str = "claude-sonnet-5-5") -> VerificationReport:
     hoy = hoy or date.today()
@@ -232,6 +232,13 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
             motivos.append(f"calibración bull (D3): {motivo_cal}")
         elif estado_cal == "nota" and motivo_cal:
             notas.append(f"calibración bull (D3): {motivo_cal}")
+
+    # B6 parte 2 (triangulación 2026-12-09): un DELTA que no hizo NINGUNA búsqueda web no pudo re-verificar la
+    # frescura (8-K/noticias nuevas) → no puede certificar PASS. Degrada a REVIEW (no FAIL: la tesis previa sigue,
+    # pero sin confirmar lo nuevo). Caza el caso EME/ICHR: deltas que salían PASS arrastrando el deep anterior.
+    if delta_sin_web:
+        hay_review = True
+        motivos.append("delta sin búsqueda web: no se pudo re-verificar frescura (8-K/noticias) → REVIEW")
 
     flags = flags_supervivencia(dossier.red_flags)
     if falla_central:

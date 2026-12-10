@@ -137,6 +137,15 @@ def test_numerico_matchea_xbrl_pasa_aunque_url_no_primaria():
     assert r.veredicto == "pass"
 
 
+def test_b6p2_delta_sin_web_capa_pass_a_review():
+    # B6 parte 2 (triangulación 2026-12-09): un delta que no hizo NINGUNA búsqueda web no pudo re-verificar
+    # frescura → no puede salir PASS (arrastraría el deep anterior sin confirmar lo nuevo). Degrada a REVIEW.
+    d = _dossier([_claim("c1", "https://sec.gov/a")], soporte=["c1"])
+    assert verificar(d, FUENTES).veredicto == "pass"                       # full/con web: PASS normal
+    r = verificar(d, FUENTES, delta_sin_web=True)
+    assert r.veredicto == "review" and any("sin búsqueda web" in m for m in r.motivos)
+
+
 def _inv(traccion):
     return sc.Invertibilidad(
         riesgo_remanente="comercial", next_value_inflection="x", fundamental_impact_if_successful="x",

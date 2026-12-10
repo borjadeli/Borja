@@ -531,10 +531,12 @@ def main() -> int:
         print(f"AUDITOR — {len(aud.objeciones)} objeciones (el PM reevaluó: {res.resultado_decision.reevaluado_por_auditor}):")
         for o in aud.objeciones:
             print(f"  [{o.severidad}] {o.tipo}: {(o.detalle or '')[:140]}")
-    elif res.decision.operar_ahora:
-        print("AUDITOR: sin objeciones.")
+    elif aud is not None:
+        # corrió sin objeciones: camino normal (operó) o Risk3 (revisó la decisión de caja material).
+        extra = "" if res.decision.operar_ahora else " (revisión de caja, Risk3)"
+        print(f"AUDITOR: sin objeciones{extra}.")
     else:
-        print("AUDITOR: no corrió (el PM eligió no operar; el Auditor solo cuestiona decisiones de capital).")
+        print("AUDITOR: no corrió (no operó y la caja no ameritó revisión de Risk3).")
     if res.resultado_decision.demoradas:
         print(f"demoradas por el auditor: {res.resultado_decision.demoradas}")
     print(f"fills del paper: {res.paper.fills}")

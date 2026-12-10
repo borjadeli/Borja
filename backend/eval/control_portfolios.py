@@ -61,3 +61,15 @@ def correr_ew_universo(session: Session, nombres: list[str], *, precios: dict[st
     """ew_universo: equal-weight de los nombres con mcap en el rango del IPS (admisibilidad, no el gate full)."""
     admisibles = [t.upper() for t in nombres if _admisible(contexto.get(t.upper()), ips)]
     return correr_ew(session, "ew_universo", admisibles, precios=precios, contexto=contexto, fecha=fecha)
+
+
+def correr_canasta(session: Session, *, precios: dict[str, float],
+                   contexto: dict[str, ContextoTicker], ips: IPS, fecha: date) -> dict:
+    """Canasta de ETFs con pesos FIJOS del operador (`ips.estacionamiento.canasta_default`) — el BENCHMARK del PM:
+    ¿el PM le GANA a simplemente tener la canasta temática fija? Operacionaliza la directiva 'ETF = comparable,
+    no se compra' (el PM NO la compra; acá se mide como control). Sin gate (son ETFs, referencia de mercado).
+    Rebalancea a los pesos fijos cada vez que se la corre."""
+    canasta = (ips.cfg.get("estacionamiento", {}) or {}).get("canasta_default", {}) or {}
+    pesos = {t.upper(): float(w) for t, w in canasta.items() if w and float(w) > 0}
+    return cl.aplicar_objetivo(session, "canasta", pesos_objetivo=pesos, precios=precios,
+                               contexto=contexto, ips=None, fecha=fecha, con_gate=False)

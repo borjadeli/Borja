@@ -132,3 +132,22 @@ def test_rebalanceo_persiste_entre_ciclos(session, ips):
     est2 = cl.proyectar_control(session, "ew_pass", {"AAA": 110.0})
     assert est2["posiciones"] == {}
     assert est2["equity"] > 100_000.0 - 500.0   # ganó algo (subió 10%), neto de costos
+
+
+# --------------------------------- canasta (benchmark del PM) ---------------------------------
+
+def test_canasta_control_pesos_fijos_sin_gate(session, ips):
+    # Andamiaje de medición: la canasta de control = BENCHMARK del PM (¿le gana a tener la canasta fija?). Pesos
+    # FIJOS del operador (ips.estacionamiento.canasta_default), SIN gate — los ETF tienen mcap>$60B y un gate los
+    # vaciaría. Operacionaliza la directiva 'ETF = comparable, no se compra' (acá se mide como control).
+    from backend.eval import control_portfolios as cp
+    cl.depositar_control(session, "canasta", 100_000.0, date(2026, 1, 1))
+    precios = {"SMH": 250.0, "URA": 35.0, "ITA": 140.0, "COPX": 45.0, "SPY": 600.0}
+    ctx = {t: _ctx(80e9) for t in precios}                 # mcap >$60B a propósito: el gate los rechazaría
+    cp.correr_canasta(session, precios=precios, contexto=ctx, ips=ips, fecha=date(2026, 1, 2))
+    est = cl.proyectar_control(session, "canasta", precios)
+    eq = est["equity"]
+    pesos = {t: p.shares * precios[t] / eq for t, p in est["posiciones"].items()}
+    assert abs(pesos["SMH"] - 0.30) < 0.02 and abs(pesos["URA"] - 0.25) < 0.02
+    assert abs(pesos["ITA"] - 0.20) < 0.02 and abs(pesos["COPX"] - 0.15) < 0.02 and abs(pesos["SPY"] - 0.10) < 0.02
+    assert list(session.execute(select(NxControlRechazo)).scalars()) == []   # SIN gate → ningún rechazo

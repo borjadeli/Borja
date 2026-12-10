@@ -143,6 +143,21 @@ def test_r2_dryrun_usa_ops_del_ledger_no_del_input():
     assert any(v["regla"] == "max_ops_semana" for v in out["violaciones"])
 
 
+def test_b1_dryrun_mantener_no_consume_sesion():
+    # B1 (triangulación 2026-12-09): un "mantener" (propuesta == cartera actual) NO consume sesión de ops. Antes
+    # el dry-run sumaba +1 SIEMPRE → con 2 sesiones usadas y max_ops=2 le reportaba al PM una violación en un hold
+    # ("3 > 2 incluso con la cartera sin cambios"). Un cambio real SÍ consume sesión.
+    pm = _pm([], ips=_ips(max_ops_semana=2))
+    handler = pm._handler_validar(_ctx(), 2, {"OKLO": 0.1})
+    hold = json.loads(handler({"pesos": {"OKLO": 0.1}}))
+    assert hold["cartera_cambia"] is False
+    assert not any(v["regla"] == "max_ops_semana" for v in hold["violaciones"])   # el hold NO viola
+    assert "reducciones" in hold["nota"].lower()                                  # aclara que las ventas pasan
+    cambio = json.loads(handler({"pesos": {"OKLO": 0.15}}))                       # +5 pp = cambio real
+    assert cambio["cartera_cambia"] is True
+    assert any(v["regla"] == "max_ops_semana" for v in cambio["violaciones"])     # el cambio SÍ consume → viola
+
+
 def test_pm_ve_la_ficha_de_invertibilidad():
     import backend.agentes.schemas as sc
     inv = sc.Invertibilidad(riesgo_remanente="comercial", next_value_inflection="PPA firme", months_to_inflection=12,

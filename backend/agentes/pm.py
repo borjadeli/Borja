@@ -137,22 +137,33 @@ class PM:
         self.ag = agente
         self.ips = ips
 
-    def _handler_validar(self, contexto: dict[str, ContextoTicker], ops_previas: int):
+    def _handler_validar(self, contexto: dict[str, ContextoTicker], ops_previas: int,
+                         cartera_actual: dict[str, float] | None = None):
+        actual = {t.upper(): float(w) for t, w in (cartera_actual or {}).items() if w and w > 0}
+
         def _validar(entrada: dict) -> str:
             pesos = {k.upper(): float(val) for k, val in (entrada.get("pesos") or {}).items()
                      if _finito(val) and float(val) > 0}
-            # ops ya USADAS en la semana vienen del LEDGER, no del input del PM (auditoría r2 item 2); la
-            # propuesta suma 1 sesión.
-            ops = ops_previas + 1
+            # ops ya USADAS en la semana vienen del LEDGER, no del input del PM (auditoría r2 item 2). El gate
+            # suma 1 SESIÓN solo si la propuesta cambia la cartera (hay_reduccion or ok); el dry-run antes sumaba
+            # +1 SIEMPRE → le decía al PM que un "mantener" violaba max_ops (B1, triangulación 2026-12-09). Comparo
+            # contra la cartera actual con tolerancia de redondeo (0,5%): sin cambios → no consume sesión.
+            tickers = set(pesos) | set(actual)
+            cambia = any(abs(pesos.get(t, 0.0) - actual.get(t, 0.0)) > 0.005 for t in tickers)
+            ops = ops_previas + (1 if cambia else 0)
             # Los ETFs de la canasta que el PM compra EXPLÍCITO cuentan como posición (consumen caja), igual que
             # en el gate (directiva 2026-12-09: el ETF es una decisión del PM, no relleno automático).
             caja = round(1.0 - sum(pesos.values()), 6)
             viol = self.ips.validar(pesos, contexto, caja=caja, ops_semana=ops)
             return json.dumps({
                 "caja_resultante": caja,
+                "cartera_cambia": cambia,
                 "admisible": self.ips.admisible(viol),
                 "violaciones": [{"regla": x.regla, "detalle": x.detalle, "holgura": x.holgura, "tipo": x.tipo}
                                 for x in viol],
+                # igual que el gate: max_ops_semana solo bloquea aumentos/compras; las REDUCCIONES se ejecutan siempre.
+                "nota": "Las reducciones (ventas/recortes) se ejecutan SIEMPRE aunque max_ops_semana esté consumido; "
+                        "el tope solo bloquea compras nuevas y aumentos.",
             }, ensure_ascii=False)
         return _validar
 
@@ -188,7 +199,7 @@ class PM:
         payload, meta = self.ag.conversacion_tools(
             system=_PROMPT, user=user, tools=[VALIDAR_IPS_TOOL, EMITIR_DECISION_TOOL],
             emisor="emitir_decision",
-            manejadores={"validar_ips": self._handler_validar(contexto, ops_semana_previas)},
+            manejadores={"validar_ips": self._handler_validar(contexto, ops_semana_previas, cartera_actual)},
             max_tokens=max_tokens,
         )
         if payload is None:                         # no emitió ni tras el empujón → NO_ACTION explícito

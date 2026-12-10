@@ -24,7 +24,7 @@ _PROMPT = (Path(__file__).resolve().parent.parent.parent / "prompts" / "analista
 
 WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 6}
 # delta-deep (doc 76): re-análisis barato → menos búsquedas (solo valida lo nuevo, no re-investiga de cero).
-DELTA_WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 2}
+DELTA_WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 4}
 
 _TIPO_CLAIM = ["hecho", "declaracion_empresa", "estimacion", "inferencia"]
 _MATERIALITY = ["central", "soporte", "secundaria"]

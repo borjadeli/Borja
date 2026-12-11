@@ -57,7 +57,10 @@ caja_max: 1.0                  # puede ir 100% a caja (disciplina sobre activida
 caja_revision_umbral: 0.50     # Risk3 (directiva 'la caja se justifica igual que una empresa'): si la caja propuesta
 #                                supera esto Y cambió >10pp vs la última decisión, el Auditor revisa la decisión de
 #                                caja (razon_timing). Selectivo: no audita un hold estable día a día (acota costo LLM).
-max_ops_semana: 2              # por SEMANA CALENDARIO (se cuenta desde el ledger, no por decisión)
+max_ops_semana: 5              # RELAJADO 2026-12-11 (auditoría IA1⊕IA2): 2 era fricción con un PM que se despierta
+                               # a diario → le impedía ejecutar su cartera deseada (caso ICHR). El anti-churn REAL
+                               # es el turnover (rotación = min(Σaumentos,Σreducciones), que ya excluye el despliegue
+                               # desde caja). Por SEMANA CALENDARIO (se cuenta desde el ledger, no por decisión).
 banda_peso_existente: 0.03     # una posición que derivó sobre el cap se recorta solo si supera cap + banda
 
 # --- Embudo de análisis (doc 64 + decisión del operador sobre earnings) ---

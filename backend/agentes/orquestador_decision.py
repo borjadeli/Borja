@@ -311,15 +311,14 @@ class OrquestadorDecision:
                 alertas.append(f"{tk}: flag de supervivencia no resuelto → tope {tope:.0%}")
             if tgt > tope + 1e-9:                     # clip al techo PRIMERO
                 tgt, clip_local = tope, True
-            # PISO por posición (operador 2026-11-24): el tamaño debe ser ≥ piso o 0 (no stubs 1-2%; foco en ≤20
-            # nombres). PERO el determinismo NO elige el tamaño del PM (r13 #2, directiva del operador): si pidió
-            # bajo el piso NO se lo sube — se RECHAZA y vuelve al PM (él sizea ≥ piso o no la abre). El piso se
-            # respeta igual (nunca entra un stub), pero el % lo pone el PM, no el código.
+            # PISO por posición = GUÍA, no gate (operador 2026-12-11, tras auditoría IA1⊕IA2 — el piso DURO
+            # producía caja mecánica: excluía bears anchos y bloqueaba el carril de opcionalidad). El determinismo
+            # NO decide el tamaño ni fuerza concentración (el norte): una opcionalidad deliberada (<piso) o un
+            # nombre de bear ancho PUEDEN entrar. El prompt le pide al PM ≥piso y evitar stubs 1-2%; acá solo se
+            # MARCA para el Auditor (el invariante post-trade igual señala los stubs). El gate solo pone CAPS.
             if piso > 0 and 1e-9 < tgt < piso:
-                motivo = (f"cap {tope:.0%} < piso" if tope + 1e-9 < piso else f"pedido {tgt:.0%} < piso")
-                alertas.append(f"{tk}: {motivo} {piso:.0%} — NO se abre; subilo a ≥{piso:.0%} o dejalo "
-                               f"(el gate no elige tu tamaño, no stubs)")
-                continue
+                alertas.append(f"{tk}: entrada {tgt:.1%} por debajo del piso guía {piso:.0%} — opcionalidad/chica, "
+                               f"el PM la justifica (el Auditor la revisa)")
             ok[tk] = tgt
 
         # 3. Drift trim de existentes (banda). Los ETFs de la canasta están EXENTOS del peso_max (son beta

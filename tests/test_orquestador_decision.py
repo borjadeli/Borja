@@ -580,14 +580,15 @@ def test_r12_2_factor_cuenta_posicion_existente(tmp_path):
     assert res.pesos_finales.get("AAA") == 0.20  # la existente queda (reducciones nunca se fuerzan)
 
 
-def test_piso_pedido_chico_rechaza_no_sube(tmp_path):
-    # r13 #2 (directiva operador): una compra bajo el piso (3% < 5%) NO se sube a 5% — se RECHAZA y vuelve al
-    # PM (el determinismo no elige el tamaño). El piso se respeta igual: no se abre un stub.
+def test_piso_es_guia_no_gate_entra_con_alerta(tmp_path):
+    # operador 2026-12-11 (auditoría IA1⊕IA2): el piso es GUÍA, no gate duro. Una compra deliberada bajo el piso
+    # (3% < 5%, p.ej. opcionalidad) AHORA ENTRA (el determinismo no fuerza concentración) — queda MARCADA para
+    # el Auditor. El gate solo pone caps; el piso lo cuida el prompt + el invariante post-trade.
     orq = OrquestadorDecision(_ips(peso_min_nombre=0.05), LedgerDecisiones(path=tmp_path / "ld.jsonl"))
     res = orq.procesar(_decision([_accion("OKLO", 0.03, "comprar")]), cartera_actual={}, caja_actual=1.0,
                        contexto=_ctx(), ciclo="c")
-    assert "OKLO" not in res.pesos_finales                          # NO se abre (no se sube a 5%)
-    assert any("no elige tu tamaño" in a for a in res.alertas)       # vuelve al PM con el motivo
+    assert res.pesos_finales.get("OKLO") == 0.03                     # ENTRA (el PM eligió el tamaño)
+    assert any("por debajo del piso guía" in a for a in res.alertas)  # marcada para el Auditor
 
 
 def test_etf_heredado_cuenta_como_posicion_y_no_se_recorta(tmp_path):
@@ -610,14 +611,15 @@ def test_piso_no_toca_posicion_que_ya_pesa(tmp_path):
     assert res.pesos_finales.get("OKLO") == 0.08
 
 
-def test_piso_no_alcanzable_bajo_cap_no_abre(tmp_path):
-    # flag de supervivencia no resuelto → cap_flag 0.04 < piso 0.05 → no se abre (no stub forzado)
+def test_flag_supervivencia_capea_el_tamano_pero_el_piso_ya_no_bloquea(tmp_path):
+    # flag de supervivencia no resuelto → cap_flag 0.04 capea el tamaño. Con el piso YA como guía (no gate),
+    # OKLO ENTRA al 4% (el cap de supervivencia es un límite REAL; el piso no fuerza "≥5% o nada").
     orq = OrquestadorDecision(_ips(peso_min_nombre=0.05, cap_flag_supervivencia=0.04),
                               LedgerDecisiones(path=tmp_path / "ld.jsonl"))
     res = orq.procesar(_decision([_accion("OKLO", 0.08, "comprar")]), cartera_actual={}, caja_actual=1.0,
                        contexto=_ctx(), ciclo="c", flags_por_ticker={"OKLO": ["going_concern"]})
-    assert "OKLO" not in res.pesos_finales
-    assert any("cap" in a and "< piso" in a for a in res.alertas)
+    assert res.pesos_finales.get("OKLO") == 0.04                      # capeada por el flag, pero ENTRA
+    assert any("flag de supervivencia" in a for a in res.alertas)     # el cap de supervivencia sí aplicó
 
 
 def test_p0_8_aumento_mal_etiquetado_recortar_pasa_por_el_gate(tmp_path):

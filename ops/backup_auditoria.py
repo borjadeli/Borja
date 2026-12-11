@@ -105,7 +105,9 @@ def construir(ciclo: str | None = None) -> str:
     L.append("> **Esto es el CORAZÓN del sistema y queremos que esté óptimo — no solo que 'funcione'.** El flujo es: "
              "universo → se monitorea → se prioriza quién se investiga a fondo (deep) → el PM decide. Una review previa "
              "(una sola IA) cazó HUECOS; ahora queremos una 2ª voz que juzgue la **CALIDAD DEL DISEÑO** y valide el "
-             "camino feliz. Sé escéptico y concreto; el código es la fuente de verdad (repo en GitHub).\n")
+             "camino feliz. Sé escéptico y concreto; **el código es la fuente de verdad: "
+             "github.com/borjadeli/Borja, rama `destete-v2-fase3`** (si no tenés acceso al repo, los archivos clave "
+             "están pegados abajo en la PARTE C).\n")
     L.append("**Las preguntas que importan (respondé cada una con 'sí/no, por qué, y qué haría distinto'):**")
     L.append("1. **¿Es la MEJOR manera de ADMINISTRAR el universo?** Entrada ($150M–$60B + whitelist de países), salida, "
              "tamaño (hoy ~191, tope 500), costo. ¿El pool que llega al PM es el correcto o se pierden oportunidades?")
@@ -118,6 +120,18 @@ def construir(ciclo: str | None = None) -> str:
              "¿Le falta algo para comparar oportunidades entre sí y no derivar a value cíclico?")
     L.append("5. **Validá el CAMINO FELIZ (no solo los huecos):** ¿el candado (comprar exige ficha VIGENTE) y el tope de "
              "presupuesto son correctos y robustos? ¿Hay un mejor diseño del control?\n")
+    L.append("6. **¿El PM DECIDE y DIMENSIONA bien con el CONTEXTO NUEVO (sesión 2026-12-11)?** El prompt del PM se "
+             "REESCRIBIÓ (triangulado con 2 IAs): criterio SIMÉTRICO invertir/caja (sin sesgo a desplegar), sizing en "
+             "5 pasos (admisión→techo→prioridad→tamaño→ajuste de cartera), presupuesto de pérdida ~2% NAV por nombre, "
+             "estándar simétrico para comprar y vender. Y ahora recibe CONTEXTO nuevo: variant perception (dónde "
+             "difiere del consenso), riesgo conjunto por SUPUESTO económico + correlación empírica 60/120d, feedback "
+             "de sus decisiones pasadas (retorno vs contrafáctual), y calibración del Analista. En la última corrida "
+             "terminó con **~86% de CAJA** (en parte por el cupo de operaciones agotado, en parte porque ningún "
+             "candidato superó el hurdle + su peor tenencia). ¿El prompt + ese contexto llevan a BUENAS decisiones o "
+             "meten sesgo/ruido? ¿La caja alta es disciplina correcta o un problema de cobertura de fichas? ¿Sobra o "
+             "falta contexto? Mirá `prompts/pm_v1.md`, `backend/agentes/packet_pm.py`, "
+             "`backend/agentes/auditoria_cartera.py` y `backend/eval/{feedback_decisiones,cambios_opinion,"
+             "calibracion_analista}.py`.\n")
     L.append("> **Ya aplicamos 7 fixes de la 1ª review** (abajo, §7) — revisalos: ¿están bien?, ¿rompen algo?\n")
 
     L.append("## 0. Arquitectura del pipeline (dónde mirar en el código)\n")

@@ -19,11 +19,14 @@ tiers:
   CORE:           {min: 0.05, max: 0.10}   # tesis con margen de seguridad
   HIGH_CONVICTION: {min_exclusive: 0.10, max: 0.15}   # oportunidad excepcional con evidencia robusta
   EXCEPTIONAL:    {min_exclusive: 0.15, max: 0.20}   # concentración extraordinaria
-# Tope por ARQUETIPO (IA2, resuelto 2026-11-25): la pieza que más protege el norte — capea cíclicas e infra a 10% y
-# PROHÍBE pre-revenue en núcleo (solo opcionalidad). Gana el más restrictivo entre este y el tier/banda/evidencia.
+# ⚠️ SOMBRA — NO GATEAN (doc 91 §7 + norte doc 80: "el PM sizea LIBRE hasta peso_max_nombre; el determinismo no
+# decide tamaños"). `caps_posicion.py` computa estos topes y REGISTRA qué cap habría ligado (lo ve el Auditor /
+# harness vía `evaluar_sombra.py`), pero el gate duro NO los aplica. Los ÚNICOS caps que gatean son los límites
+# estructurales del operador: peso_max_nombre (20%), sector/cuello, max_por_factor, liquidez, caja, ops. La
+# protección por arquetipo (cíclica/infra/pre_revenue) hoy vive como JUICIO en el prompt del PM (presupuesto de
+# pérdida ~2% NAV + valuación según arquetipo), no como cap duro. Para hacerlos duros haría falta una decisión
+# explícita del operador (revertiría el norte). Tiers/arquetipo/banda/evidencia = instrumentos de MEDICIÓN.
 cap_por_arquetipo: {compounder: 0.15, ciclica: 0.10, infra: 0.10, pre_revenue: 0.0}
-# Caps de DINERO NUEVO por banda (IA2 §1) y por evidencia en opcionalidad (IA2 §1.opcionalidad). El tamaño final =
-# min(tier, arquetipo, banda, evidencia, + caps existentes de liquidez/superv/sector/cuello). Nada compensa nada.
 cap_por_banda: {COMPRA_FUERTE: 0.15, COMPRA: 0.10, MANTENER: 0.0, RECORTE: 0.0}
 cap_por_evidencia_opcionalidad: {PASS: 0.025, REVIEW: 0.015, FAIL: 0.0}
 

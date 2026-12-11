@@ -18,6 +18,7 @@ class ExposicionFactor:
     factor: str                       # p.ej. "cuello:SMR", "financiacion:ventana_abierta", "cliente:hyperscaler"
     peso: float                       # suma de pesos de la cartera expuestos a ese factor
     tickers: list[str] = field(default_factory=list)
+    perdida: float | None = None      # D3 (re-audit): pérdida del NAV si FALLA el supuesto = Σ peso·carga·|bear|
 
 
 def exposicion_ponderada(pesos: dict[str, float], cargas: dict[str, dict[str, float]]) -> dict[str, float]:
@@ -86,6 +87,25 @@ def mapa_exposicion(pesos: dict[str, float], cargas: dict[str, dict[str, float]]
             e.peso = round(e.peso + w * inten, 6)
             e.tickers.append(tk.upper())
     return sorted((e for e in acc.values() if e.peso > umbral + 1e-9), key=lambda e: -e.peso)
+
+
+def perdida_por_factor(pesos: dict[str, float], cargas: dict[str, dict[str, float]],
+                       bears: dict[str, float]) -> dict[str, float]:
+    """D3 (re-audit IA1⊕IA2): PÉRDIDA del NAV si FALLA cada supuesto = Σ peso·carga·|bear| (el bear es la pérdida
+    fraccional del nombre en su escenario bear). Cuantifica la exposición EN PÉRDIDA, no solo en % de NAV —
+    reemplaza con un número al control por-nombre que se sacó. `bears` = {ticker: perdida_bear} (fracción, <0)."""
+    acc: dict[str, float] = {}
+    for tk, w in pesos.items():
+        if w <= 0:
+            continue
+        bear = bears.get(tk.upper())
+        if bear is None:
+            continue
+        for f, s in (cargas.get(tk.upper(), {}) or {}).items():
+            inten = max(0.0, min(1.0, s))
+            if inten > 0:
+                acc[f] = acc.get(f, 0.0) + w * inten * abs(bear)
+    return {f: round(v, 6) for f, v in acc.items()}
 
 
 def _retornos_por_fecha(serie: dict, ventana: int) -> dict:

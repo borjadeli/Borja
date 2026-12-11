@@ -176,7 +176,10 @@ class RunnerSemanal:
             # Capa 1 de memoria (Parte C §2): tesis original del episodio + última decisión + falsador (vencido?).
             # r13 #8: las tenencias actuales van primero (no se caen del recorte del packet).
             memoria = self.decision.ledger.memoria_por_ticker(hoy=hoy, tenencias=set(pesos))
-            exposicion, correlaciones = self._riesgo_conjunto(pesos, cargas or {}, session)
+            # bears de las fichas (perdida_bear del puente) → pérdida por supuesto en el packet (re-audit IA1⊕IA2).
+            bears = {tk.upper(): f.puente.perdida_bear for tk, f in fichas.items()
+                     if getattr(f, "puente", None) and f.puente.perdida_bear is not None}
+            exposicion, correlaciones = self._riesgo_conjunto(pesos, cargas or {}, session, bears=bears)
             track = self._track_decisiones(precios or {})
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
                                     scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
@@ -201,11 +204,16 @@ class RunnerSemanal:
             _log.warning("C3: no se pudo calcular el track de decisiones", exc_info=True)
             return []
 
-    def _riesgo_conjunto(self, pesos: dict, cargas: dict, session) -> tuple[list, list]:
-        """D3 (doc 95 §3): exposición por SUPUESTO (reusa factores_carga) + correlación empírica 60/120d de las
+    def _riesgo_conjunto(self, pesos: dict, cargas: dict, session, bears: dict | None = None) -> tuple[list, list]:
+        """D3 (doc 95 §3): exposición por SUPUESTO (reusa factores_carga) + PÉRDIDA por supuesto (Σ peso·carga·|bear|,
+        re-audit IA1⊕IA2 — cuantifica el control que reemplaza al per-nombre) + correlación empírica 60/120d de las
         tenencias (reusa la serie de precios ajustados). Puro best-effort: si no hay cargas/serie, listas vacías."""
-        from backend.agentes.auditoria_cartera import correlacion_pares, mapa_exposicion
+        from backend.agentes.auditoria_cartera import correlacion_pares, mapa_exposicion, perdida_por_factor
         exposicion = mapa_exposicion(pesos, cargas) if cargas else []
+        if exposicion and bears:                       # adjunta la pérdida del NAV si falla cada supuesto
+            perd = perdida_por_factor(pesos, cargas, bears)
+            for e in exposicion:
+                e.perdida = perd.get(e.factor)
         correlaciones: list = []
         tenidas = [tk for tk, w in pesos.items() if w > 0]
         if session is not None and len(tenidas) >= 2:

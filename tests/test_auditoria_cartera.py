@@ -124,9 +124,20 @@ def test_packet_rinde_riesgo_conjunto():
     from backend.agentes.auditoria_cartera import ExposicionFactor
     from backend.agentes.packet_pm import PaquetePM, render_packet
     pack = PaquetePM(as_of="2026-12-10", data_cutoff="2026-12-10", equity=100000.0, caja_pct=0.2, etf_pct=0.0,
-                     exposicion_supuestos=[ExposicionFactor("ai_capex", 0.45, ["OKLO", "NBIS"])],
+                     exposicion_supuestos=[ExposicionFactor("ai_capex", 0.45, ["OKLO", "NBIS"], perdida=0.12)],
                      correlaciones=[("OKLO", "NBIS", 0.82, 120, 95)])
     txt = render_packet(pack)
-    assert "RIESGO CONJUNTO" in txt and "ai_capex: 45%" in txt
+    assert "RIESGO CONJUNTO" in txt and "ai_capex: 45%" in txt and "si falla: −12.0% del NAV" in txt
     assert "OKLO~NBIS: r=0.82 (120d, 95 obs)" in txt
     assert "capex de IA" in txt            # pregunta de estrés presente
+
+
+def test_perdida_por_factor():
+    from backend.agentes.auditoria_cartera import perdida_por_factor
+    pesos = {"OKLO": 0.10, "NBIS": 0.10}
+    cargas = {"OKLO": {"ai_capex": 1.0}, "NBIS": {"ai_capex": 0.5}}
+    bears = {"OKLO": -0.60, "NBIS": -0.40}       # perdida_bear fraccional (<0)
+    p = perdida_por_factor(pesos, cargas, bears)
+    # ai_capex: 0.10·1.0·0.60 + 0.10·0.5·0.40 = 0.06 + 0.02 = 0.08 → 8% del NAV si falla el capex de IA
+    assert abs(p["ai_capex"] - 0.08) < 1e-9
+    assert perdida_por_factor(pesos, cargas, {}) == {}   # sin bears → sin cálculo (no inventa)

@@ -88,7 +88,8 @@ bull/base/bear YA incorpora incertidumbre):
    (no un cociente).
 5. **Ajuste de cartera** — el riesgo conjunto: diversificá por **supuesto económico**, no por etiqueta de sector
    (dos "sectores" pueden depender del mismo driver → no diversifican). Acá controlás el downside: **presupuesto
-   de pérdida POR SUPUESTO a nivel cartera** (¿cuánto pierde el fondo si falla un supuesto que ya cargás?), NO por
+   de pérdida POR SUPUESTO a nivel cartera** — el packet te da el número (**"si falla: −X% del NAV"** por
+   supuesto, = Σ peso·carga·|bear|): mirá cuánto pierde el fondo si falla un supuesto que ya cargás. NO por
    nombre (un techo por nombre es demasiado estricto para lo idiosincrático y demasiado laxo para lo
    correlacionado). No es un cap duro; la pregunta es cuánto retorno sacrificás para bajar una dependencia en exceso.
 

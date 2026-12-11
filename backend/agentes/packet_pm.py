@@ -277,12 +277,15 @@ def render_packet(pack: PaquetePM) -> str:
         L.append("\nRIESGO CONJUNTO (diversificá por SUPUESTO, no por etiqueta de sector — dos 'sectores' pueden "
                  "ser un mismo driver; es INFORMACIÓN, no hay cap nuevo):")
         if pack.exposicion_supuestos:
-            L.append("  Exposición por supuesto (% del NAV que depende de cada driver):")
+            L.append("  Exposición por supuesto (% del NAV expuesto + PÉRDIDA del NAV si el supuesto falla, "
+                     "= Σ peso·carga·|bear|):")
             for e in pack.exposicion_supuestos:
                 factor = getattr(e, "factor", None) or (e[0] if isinstance(e, (list, tuple)) else "?")
                 peso = getattr(e, "peso", None) if hasattr(e, "peso") else (e[1] if isinstance(e, (list, tuple)) else 0.0)
                 tks = getattr(e, "tickers", None) or (e[2] if isinstance(e, (list, tuple)) and len(e) > 2 else [])
-                L.append(f"  · {factor}: {peso:.0%} ({', '.join(tks)})")
+                perd = getattr(e, "perdida", None)
+                perd_txt = f" · si falla: −{perd:.1%} del NAV" if isinstance(perd, (int, float)) else ""
+                L.append(f"  · {factor}: {peso:.0%}{perd_txt} ({', '.join(tks)})")
         if pack.correlaciones:
             L.append("  Correlación empírica de retornos (pares que se mueven JUNTOS — diversificación aparente):")
             for c in pack.correlaciones:

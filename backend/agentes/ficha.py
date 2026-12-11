@@ -26,7 +26,7 @@ no puede valer menos que cero (responsabilidad limitada). Con todos los flujos e
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 # Política por clase (hurdles/pisos), aprobada por el operador 2026-11-12 (doc 80 §3). Se puede pasar desde el
 # ips.yaml; estos son los defaults. piso None = sin piso (especulativa: la limita el tamaño, no el downside).
@@ -134,11 +134,35 @@ class Ficha:
         return cls(**d)
 
 
+_TTL_EXTRANJERO_DIAS = 30   # igual que poller.revalidaciones_por_tiempo (dias=30)
+
+
+def _es_extranjero(ticker: str) -> bool:
+    """Ticker sin filings SEC (mercado no-US o numérico). Copia del heurístico de `poller._es_extranjero`
+    (duplicado trivial a propósito: evita el import circular ficha↔poller)."""
+    t = (ticker or "").upper()
+    return ("." in t) or t[:1].isdigit()
+
+
+def _tope_duro(ticker: str, fecha_deep: str) -> str | None:
+    """Expiración DURA de la ficha. US → None (vigencia por EVENTO: el poller ve sus filings SEC). EXTRANJEROS →
+    fecha_deep + TTL: no reportan a la SEC → sin tope quedarían VIGENTE/comprables para siempre hasta que la
+    revalidación por tiempo (2/ciclo) los alcance (bug IA2). Al vencer → VENCIDA (el candado bloquea la compra)."""
+    if not _es_extranjero(ticker):
+        return None
+    try:
+        return (date.fromisoformat(str(fecha_deep)[:10]) + timedelta(days=_TTL_EXTRANJERO_DIAS)).isoformat()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _fecha_investigacion(dossier, hoy: date) -> str:
     """Fecha en que el dossier fue REALMENTE investigado (review IA1 #14: un dossier reutilizado del cache NO debe
     aparentar re-investigación de hoy). Se deriva de `meta.created_at`; si no está, cae a hoy (dossier fresco)."""
     meta = getattr(dossier, "meta", None)
     creado = getattr(meta, "created_at", None) if meta else None
+    if creado is None:
+        return hoy.isoformat()                      # sin meta → hoy (antes str(None)="None" truthy → "None", bug)
     try:
         return creado.date().isoformat() if hasattr(creado, "date") else (str(creado)[:10] or hoy.isoformat())
     except Exception:  # noqa: BLE001
@@ -428,6 +452,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                        "tipo": getattr(fals, "tipo", "BLANDO") or "BLANDO",
                        "consecuencia": getattr(fals, "consecuencia", "REVISION") or "REVISION",
                        "estado": "OK"}]
+    fdeep = _fecha_investigacion(dossier, hoy)
     ficha = Ficha(
         ticker=ticker.upper(), nivel=nivel, clase_d4=clase, cuello=cuello, cobertura_datos=cobertura,
         tesis_resumen=(getattr(dossier, "negocio_y_posicion_cuello", "") or "")[:600],
@@ -435,10 +460,10 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         # figurar "limpia", y así la toma la revalidación automática (revalidaciones_a_encolar mira EN_REVISION) →
         # re-deep que reconcilia, sin depender de que el PM lo pida. (operador 2026-12-02: "debería ser automático")
         dossier_id=dossier_id, visto_hasta=visto_hasta,
-        estado=("EN_REVISION" if datos_conflicted else "VIGENTE"), tope_duro=None,
+        estado=("EN_REVISION" if datos_conflicted else "VIGENTE"), tope_duro=_tope_duro(ticker, fdeep),
         escenarios=escen, dilucion_total=dil, deuda_neta=deuda_neta, acciones=acciones, caja=caja,
         instrumentos=instrumentos,
-        falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=_fecha_investigacion(dossier, hoy),
+        falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=fdeep,
         datos_conflicted=datos_conflicted,
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
         variant=(_variant_a_dict(getattr(dossier, "variant", None))),

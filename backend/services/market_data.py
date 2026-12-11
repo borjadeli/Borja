@@ -298,6 +298,10 @@ def financials_yahoo(ticker: str) -> dict | None:
     }
     if len(ish) >= 2:
         out["revenue_fy_prev"] = usd(raw(ish[1], "totalRevenue"))
+    # Cierre del último ejercicio fiscal (fmt "YYYY-MM-DD"): da un `known_at` ESTABLE al backbone extranjero —
+    # si no, usa 'hoy' y el hash del dossier cambia a diario → re-deep semanal (bug IA2). None si Yahoo no lo trae.
+    if ish:
+        out["period_end"] = (ish[0].get("endDate") or {}).get("fmt")
     return out
 
 

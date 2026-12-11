@@ -572,12 +572,22 @@ def fuente_financials_yahoo(ticker: str, as_of: date, puntos: list[DataPoint]) -
     src = Source(name="Yahoo quoteSummary", document_type="api")
     nota = (f"ANUAL/TTM — NO point-in-time, SIN verificación XBRL (ticker extranjero sin SEC; "
             f"moneda origen {fy.get('currency')}, convertido a USD)")
+    # known_at ESTABLE = cierre del ejercicio fiscal (NO 'hoy'): así el hash del dossier (hash_pack incluye
+    # known_at de los ORIGINAL) NO cambia a diario → el dossier extranjero se REUSA y no se re-deepea cada semana
+    # (bug IA2). Re-deep solo si cambia el dato o el ejercicio. Fallback a as_of si Yahoo no trae la fecha.
+    known = as_of
+    pe = fy.get("period_end")
+    if pe:
+        try:
+            known = date.fromisoformat(str(pe)[:10])
+        except Exception:  # noqa: BLE001
+            known = as_of
     out: list[DataPoint] = []
 
     def add(metric, value, unit="USD"):
         if value is not None:
             out.append(DataPoint(entity=tk, metric=metric, value=float(value), unit=unit, currency="USD",
-                                 kind=DataKind.ORIGINAL, source=src, known_at=as_of, note=nota))
+                                 kind=DataKind.ORIGINAL, source=src, known_at=known, note=nota))
     add("revenue", fy.get("revenue"))
     add("revenue_fy_prev", fy.get("revenue_fy_prev"))
     add("operating_income_loss", fy.get("operating_income_loss"))

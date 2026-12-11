@@ -338,3 +338,19 @@ def test_caso_del_operador_cara_cae_compra_sin_redeep():
     # la TESIS no se tocó (reloj lento intacto): mismos escenarios, mismo dossier
     assert [e.metrica_terminal for e in ficha.escenarios] == escen_antes
     assert ficha.estado == "VIGENTE"
+
+
+def test_tope_duro_extranjeras_expira_por_tiempo_us_no():
+    # IA2: las extranjeras no reportan a la SEC → sin tope_duro quedaban VIGENTE/comprables para siempre. Ahora
+    # expiran por TIEMPO (fecha_deep + 30d); las US siguen con vigencia por EVENTO (tope_duro=None).
+    from datetime import date, timedelta
+    from backend.agentes.ficha import evaluar_vigencia
+    esc = [_Esc("bear", 200e6, 5, 4, 0.25), _Esc("base", 500e6, 8, 4, 0.5), _Esc("bull", 900e6, 12, 4, 0.25)]
+    hoy = date(2026, 12, 11)
+    d = _Dossier(_Inv("satelite"), esc, _Fals("x", "2027-06-30"), dilucion_esperada_pct=0.0)
+    fx = backfill_desde_dossier("6315.T", d, deuda_neta=0.0, acciones=100e6, precio=50.0, hoy=hoy)
+    us = backfill_desde_dossier("OKLO", d, deuda_neta=0.0, acciones=100e6, precio=50.0, hoy=hoy)
+    assert fx.tope_duro == (hoy + timedelta(days=30)).isoformat()      # extranjera: expira
+    assert us.tope_duro is None                                        # US: vigencia por evento
+    assert evaluar_vigencia(fx, hoy=hoy + timedelta(days=31)) == "VENCIDA"   # el candado bloquea la compra
+    assert evaluar_vigencia(us, hoy=hoy + timedelta(days=31)) == us.estado   # US no vence por tiempo

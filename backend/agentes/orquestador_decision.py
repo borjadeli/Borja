@@ -134,7 +134,8 @@ class OrquestadorDecision:
                  memo_macro: str = "", repropuesta_fn=None, reevaluar_auditor_fn=None,
                  zonas_por_ticker: dict[str, str] | None = None,
                  clase_por_ticker: dict[str, str] | None = None,
-                 falsador_dossier_por_ticker: dict[str, dict] | None = None) -> ResultadoDecision:
+                 falsador_dossier_por_ticker: dict[str, dict] | None = None,
+                 filings_nuevos: dict[str, bool] | None = None) -> ResultadoDecision:
         hoy = hoy or date.today()
         # P0.2 (doc 91): falsador ESTRUCTURADO del dossier por ticker (fuente de verdad, no el texto libre del PM).
         fals_dossier = {t.upper(): v for t, v in (falsador_dossier_por_ticker or {}).items()}
@@ -174,7 +175,7 @@ class OrquestadorDecision:
             if self._debe_auditar_caja(caja_actual):
                 res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
                                               factores=factores_por_ticker, clasif=clasif_por_ticker,
-                                              precios=precios)
+                                              precios=precios, filings_nuevos=filings_nuevos)
                 objs = [o for o in (res.auditoria.objeciones if res.auditoria else [])
                         if o.severidad in ("media", "alta")]
                 res.alertas += [f"Auditor cuestiona la caja ({o.severidad}): {o.detalle}" for o in objs]
@@ -193,7 +194,7 @@ class OrquestadorDecision:
         # El Auditor cuestiona la decisión que pasó el gate.
         res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
                                       factores=factores_por_ticker, clasif=clasif_por_ticker,
-                                      precios=precios)
+                                      precios=precios, filings_nuevos=filings_nuevos)
         # doc 85 + directiva del operador: una objeción MEDIA+ del Auditor le VUELVE al PM → re-decide (puede
         # MANTENER su decisión o MODIFICARLA, por escrito). UNA sola vuelta (sin loop infinito; +1 llamada al PM).
         objs_media = [o for o in (res.auditoria.objeciones if res.auditoria else []) if o.severidad in ("media", "alta")]
@@ -216,7 +217,7 @@ class OrquestadorDecision:
                 # re-auditar la decisión REVISADA (queda en el ledger; NO vuelve a loopear aunque objete)
                 res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
                                               factores=factores_por_ticker, clasif=clasif_por_ticker,
-                                              precios=precios)
+                                              precios=precios, filings_nuevos=filings_nuevos)
         # ALTA en la auditoría final → demora los aumentos (como antes).
         if res.auditoria and any(o.severidad == "alta" for o in res.auditoria.objeciones):
             res.demoradas = [a.ticker.upper() for a in decision.acciones if a.accion in _AUMENTOS]
@@ -411,7 +412,7 @@ class OrquestadorDecision:
         return res
 
     def _auditar(self, res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
-                 factores=None, clasif=None, precios=None):
+                 factores=None, clasif=None, precios=None, filings_nuevos=None):
         """Corre el Auditor sobre la decisión (NO registra, NO decide demoras — eso lo hace `procesar`).
         Devuelve el `AuditReport` (o None si no hay auditor)."""
         if self.auditor is None:
@@ -429,7 +430,8 @@ class OrquestadorDecision:
         # misma_lectura. El Auditor los mira SELECTIVAMENTE (solo la justificación económica, no la consistencia).
         from backend.eval.cambios_opinion import (detectar_cambios, previas_desde_ledger,
                                                   render_para_auditor as _render_cambios)
-        cambios = detectar_cambios(decision.acciones, previas_desde_ledger(self.ledger), precios_hoy=precios or {})
+        cambios = detectar_cambios(decision.acciones, previas_desde_ledger(self.ledger), precios_hoy=precios or {},
+                                   filings_nuevos=filings_nuevos or {})
         txt_cambios = _render_cambios(cambios)
         if txt_cambios:
             cartera_analisis += "\n\n" + txt_cambios

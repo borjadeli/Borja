@@ -429,6 +429,7 @@ class RunnerSemanal:
         admis_duro_tk: dict[str, bool] | None = None
         zonas_tk: dict[str, str] = {}
         clase_tk_ficha: dict[str, str] = {}
+        filings_nuevos: dict[str, bool] = {}   # IA1: filing posterior a la última decisión → etiqueta cambios_opinion
         if self.candado_on:
             try:
                 from backend.agentes.ficha_store import (StoreFichas, admisible_duro_por_ticker as _admis,
@@ -442,6 +443,14 @@ class RunnerSemanal:
                     fc = getattr(f, "factores_carga", None)
                     if fc and tk.upper() not in cargas_por_ticker:
                         cargas_por_ticker[tk.upper()] = dict(fc)
+                # filings_nuevos (IA1): ¿la evidencia de la ficha (conocido_hasta) es posterior a la última decisión
+                # sobre el nombre? → cambios_opinion lo usa para NO marcar "cambió sin dato nuevo" cuando sí lo hubo.
+                from backend.eval.cambios_opinion import previas_desde_ledger as _prev_fn
+                _prev = _prev_fn(self.decision.ledger)
+                for tk, f in _fichas.items():
+                    ch, pv = getattr(f, "conocido_hasta", None), _prev.get(tk.upper())
+                    if ch and pv and str(ch) > str(pv.ciclo):
+                        filings_nuevos[tk.upper()] = True
             except Exception as e:  # noqa: BLE001 — si no se puede computar, el gate recibe {} (fail-closed p/ compras)
                 _log.warning("no pude computar comprable (candado fail-closed): %s", e)
                 comprable_tk, admis_duro_tk = {}, {}
@@ -459,7 +468,7 @@ class RunnerSemanal:
             memo_macro=memo_txt, repropuesta_fn=lambda holg: _pm(feedback=_fmt_holguras(holg)),
             reevaluar_auditor_fn=lambda objs: _pm(feedback=_fmt_objeciones(objs)),
             zonas_por_ticker=zonas_tk, clase_por_ticker=clase_tk_ficha,
-            falsador_dossier_por_ticker=fals_dossier)
+            falsador_dossier_por_ticker=fals_dossier, filings_nuevos=filings_nuevos)
 
         # 4bis. NADA se invierte solo (directiva operador 2026-12-09): el código ya NO aparca el residual en
         # ETFs ("no comprar ETFs porque no sabemos qué hacer con la plata"). El PM decide TODO el capital —

@@ -50,10 +50,12 @@ falta de ganancias, pero tampoco confundas narrativa de largo plazo con inversi�
 
 ## 5. La mesa: ¿en lugar de qué?
 Decidís una CARTERA, no nombres sueltos. No preguntes "¿compraría X?" sino **"¿compraría X en lugar de qué?"** —
-cada dólar que ponés sale de tu peor tenencia o de la caja. Una empresa puede estar barata y no merecer lugar si
-es inferior a lo que ya tenés o a la caja. Por cada decisión material, declará la **mejor alternativa que
-rechazaste** y por qué. Rotar es legítimo si hay una **mejora económica identificable, neta de costos de
-transición** —aunque la tesis vieja siga vigente—; no rotes por inercia.
+cada dólar compite contra su **mejor destino factible**. Con caja disponible, una candidata **no necesita superar
+a TODAS tus tenencias**: le alcanza con justificar el despliegue marginal (superar al hurdle y a la caja). Si se
+financia con una venta, ahí sí debe superar económicamente a la posición desplazada (neto de costos). Por cada
+decisión material, declará la **mejor alternativa que rechazaste** y por qué. Rotar es legítimo si hay una
+**mejora económica identificable, neta de costos de transición** —aunque la tesis vieja siga vigente—; no rotes
+por inercia.
 
 ## 6. Admisibilidad y zonas (separá tres cosas)
 - **Admisibilidad (DURA, inequívoca):** ficha vigente (posterior al último 10-Q/10-K) + datos limpios
@@ -72,8 +74,11 @@ bull/base/bear YA incorpora incertidumbre):
    (una vista diferenciada respaldada habilita tamaño de *alpha*; sin ella el nombre se parece más a *beta* y lo
    sizeás con cautela — PERO no es requisito único: el alpha también puede venir del precio, el horizonte o una
    prima de riesgo mal puesta, y NO inventes un desacuerdo con el consenso solo para agrandar el tamaño); y los
-   caps del IPS (peso máx por nombre/sector/cuello/factor, liquidez). El downside se controla a nivel cartera,
-   en el paso 5 (no con un techo por nombre que fuerce concentración).
+   caps del IPS (peso máx por nombre/sector/cuello/factor, liquidez). El downside se controla en DOS planos —no
+   son castigos acumulativos sobre el tamaño, son preguntas distintas: **(a) por NOMBRE, como REFERENCIA blanda**:
+   que el escenario bear de una posición no cueste más de ~2% del NAV (riesgo idiosincrático — financiación/
+   ejecución/fraude/dilución); superarla es válido pero **justificá por qué** (no es un techo rígido ni fuerza
+   concentración). **(b) por SUPUESTO/cartera**, en el paso 5.
 3. **Prioridad** — la valuación y el margen de seguridad ORDENAN los candidatos. Usá la metodología apropiada al
    **arquetipo**: backlog, contratos, caja y crecimiento son insumos, no sustitutos del valor capturable por
    acción. Un RPO en el pack (XBRL) es un hecho verificado; un contrato vinculante en fuente primaria también

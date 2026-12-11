@@ -443,17 +443,23 @@ class RunnerSemanal:
                     fc = getattr(f, "factores_carga", None)
                     if fc and tk.upper() not in cargas_por_ticker:
                         cargas_por_ticker[tk.upper()] = dict(fc)
-                # filings_nuevos (IA1): ¿la evidencia de la ficha (conocido_hasta) es posterior a la última decisión
-                # sobre el nombre? → cambios_opinion lo usa para NO marcar "cambió sin dato nuevo" cuando sí lo hubo.
-                from backend.eval.cambios_opinion import previas_desde_ledger as _prev_fn
-                _prev = _prev_fn(self.decision.ledger)
-                for tk, f in _fichas.items():
-                    ch, pv = getattr(f, "conocido_hasta", None), _prev.get(tk.upper())
-                    if ch and pv and str(ch) > str(pv.ciclo):
-                        filings_nuevos[tk.upper()] = True
             except Exception as e:  # noqa: BLE001 — si no se puede computar, el gate recibe {} (fail-closed p/ compras)
                 _log.warning("no pude computar comprable (candado fail-closed): %s", e)
                 comprable_tk, admis_duro_tk = {}, {}
+
+        # D.1 (re-audit IA1): el contexto AUXILIAR de cambios_opinion (filings_nuevos) va en SU PROPIO try — un
+        # fallo acá NO debe vaciar comprable_tk/admis_duro_tk ni bloquear las compras (no es admisibilidad). Mide
+        # si la evidencia de la ficha (conocido_hasta) es posterior a la última decisión sobre el nombre.
+        try:
+            from backend.agentes.ficha_store import StoreFichas as _SF
+            from backend.eval.cambios_opinion import previas_desde_ledger as _prev_fn
+            _prev = _prev_fn(self.decision.ledger)
+            for tk, f in _SF().todos().items():
+                ch, pv = getattr(f, "conocido_hasta", None), _prev.get(tk.upper())
+                if ch and pv and str(ch) > str(pv.ciclo):
+                    filings_nuevos[tk.upper()] = True
+        except Exception:  # noqa: BLE001 — contexto auxiliar; no afecta la admisibilidad
+            _log.warning("no pude computar filings_nuevos (contexto cambios_opinion)", exc_info=True)
 
         # 4. Gate duro del IPS + Auditor + ledger; re-propuesta UNA vez si el gate rechaza aumentos (1d). Y, si el
         # Auditor objeta (media+), el PM REEVALÚA una vez (doc 85): mantiene refutando o modifica (reevaluar_auditor_fn).

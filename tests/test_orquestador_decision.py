@@ -666,3 +666,15 @@ def test_metodo_version_se_estampa_en_decision_y_cartera(tmp_path):
                  contexto=_ctx(), ciclo="c", precios={"OKLO": 50.0})
     assert ld.decisiones()[0].metodo_version == "r14-test"
     assert ld.ultima_cartera().metodo_version == "r14-test"
+
+
+def test_aumento_clipeado_por_cap_no_se_vuelve_venta(tmp_path):
+    # re-audit IA1 (A.1): un aumento 6%→8% que el cap de supervivencia recorta a 4% NO debe terminar VENDIENDO
+    # (4% < 6%). Se rechaza el aumento → la posición queda en 6%. Reducir es decisión EXPLÍCITA, no un efecto
+    # colateral del clipping (regresión que introdujo el cambio piso→guía).
+    orq = OrquestadorDecision(_ips(peso_min_nombre=0.05, cap_flag_supervivencia=0.04),
+                              LedgerDecisiones(path=tmp_path / "ld.jsonl"))
+    res = orq.procesar(_decision([_accion("OKLO", 0.08, "aumentar")]), cartera_actual={"OKLO": 0.06},
+                       caja_actual=0.94, contexto=_ctx(), ciclo="c", flags_por_ticker={"OKLO": ["going_concern"]})
+    assert res.pesos_finales.get("OKLO") == 0.06                      # queda como estaba, NO vendió a 4%
+    assert any("NO se abre como venta" in a for a in res.alertas)

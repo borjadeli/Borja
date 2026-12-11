@@ -317,6 +317,14 @@ class OrquestadorDecision:
             # NO decide el tamaño ni fuerza concentración (el norte): una opcionalidad deliberada (<piso) o un
             # nombre de bear ancho PUEDEN entrar. El prompt le pide al PM ≥piso y evitar stubs 1-2%; acá solo se
             # MARCA para el Auditor (el invariante post-trade igual señala los stubs). El gate solo pone CAPS.
+            # re-audit IA1 (A.1): un AUMENTO que un cap recorta POR DEBAJO del peso actual NO debe convertirse en
+            # una VENTA accidental (regresión del piso→guía: antes el piso lo rechazaba). Se rechaza el aumento y
+            # queda el peso actual — una reducción por riesgo tiene que ser una decisión EXPLÍCITA, no un efecto
+            # colateral del clipping.
+            if tgt <= cartera.get(tk, 0.0) + 1e-9:
+                alertas.append(f"{tk}: aumento recortado por cap a {tgt:.1%} ≤ peso actual "
+                               f"{cartera.get(tk, 0.0):.1%} — NO se abre como venta (reducir es decisión explícita)")
+                continue
             if piso > 0 and 1e-9 < tgt < piso:
                 alertas.append(f"{tk}: entrada {tgt:.1%} por debajo del piso guía {piso:.0%} — opcionalidad/chica, "
                                f"el PM la justifica (el Auditor la revisa)")

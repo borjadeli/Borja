@@ -110,11 +110,13 @@ def recalcular_todas(store: StoreFichas, *, precios_fn: Callable[[str], float | 
     hoy = hoy or date.today()
     alertas: list[dict] = []
     for tk, f in store.todos().items():
-        if filings_fn is not None:
-            nuevo = evaluar_vigencia(f, ultimo_filing=filings_fn(tk), hoy=hoy)
-            if nuevo != f.estado:
-                f.estado = nuevo
-                f.historial.append({"fecha": hoy.isoformat(), "evento": "vigencia", "motivo_codigo": nuevo})
+        # re-audit IA1 (C.1): evaluar vigencia SIEMPRE, no solo con filings_fn. evaluar_vigencia chequea el
+        # tope_duro (expiración por TIEMPO) independientemente del filing → sin esto, el TTL de las extranjeras
+        # (tope_duro) nunca disparaba VENCIDA en el job diario (que pasa solo precios) y quedaban comprables.
+        nuevo = evaluar_vigencia(f, ultimo_filing=(filings_fn(tk) if filings_fn is not None else None), hoy=hoy)
+        if nuevo != f.estado:
+            f.estado = nuevo
+            f.historial.append({"fecha": hoy.isoformat(), "evento": "vigencia", "motivo_codigo": nuevo})
         precio = precios_fn(tk)
         if precio is None:
             continue

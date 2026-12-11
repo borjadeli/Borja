@@ -173,8 +173,8 @@ def candidatos_del_universo(session: Session, *, hoy: date | None = None,
         from backend.services.edgar import get_recent_filings
         # Se traen TODOS los tipos candidatos a material; la whitelist fina por ÍTEM la aplica el embudo.
         filings_fn = lambda tk: get_recent_filings(  # noqa: E731
-            tk, tipos=("10-K", "10-Q", "10-K/A", "10-Q/A", "8-K", "S-1", "S-3", "424B5", "SC 13D",
-                       "NT 10-K", "NT 10-Q", "6-K", "20-F"), dias=120)
+            tk, tipos=("10-K", "10-Q", "10-K/A", "10-Q/A", "8-K", "S-1", "S-3", "424B5", "424B3", "424B4",
+                       "SC 13D", "NT 10-K", "NT 10-Q", "6-K", "20-F"), dias=120)
     if precio_hist_fn is None:
         from backend.services.market_data import get_price_history
         precio_hist_fn = lambda tk: [d.get("close") for d in (get_price_history(tk, period="3mo") or [])  # noqa: E731

@@ -31,8 +31,9 @@ ITEMS_8K_MATERIALES = {
 # no contaba como evento material para el comité, que reusaba el dossier viejo y la dejaba TRABADA sin aumentar.
 # Red flags (gobernanza/contabilidad): prioridad máxima.
 ITEMS_8K_REDFLAG = {"4.02", "4.01", "3.01"}
-# Formularios de dilución (crítico en small caps). 424B3/424B4 alineados con event_monitor (IA2).
-FORMS_DILUCION = {"S-1", "S-3", "424B5", "424B3", "424B4"}
+# Formularios de dilución (crítico en small caps). 424B4/424B5 = dilución real; 424B3 se SACÓ (re-audit IA2:
+# es ruido — reventas/prospectos de fusión, no emisión primaria nueva).
+FORMS_DILUCION = {"S-1", "S-3", "424B5", "424B4"}
 # Reportes periódicos + activismo + alarmas.
 FORMS_PERIODICOS = {"10-K", "10-Q", "10-K/A", "10-Q/A", "20-F", "6-K"}
 FORMS_ACTIVISMO = {"SC 13D"}

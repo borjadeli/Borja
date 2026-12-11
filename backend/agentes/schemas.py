@@ -376,8 +376,10 @@ class PMDecision(BaseModel):
         default_factory=list, description="debe cubrir todos los flags de supervivencia; se valida en código")
     solicitudes_deep: list[SolicitudDeep] = Field(default_factory=list)   # doc 85 F2: el PM dirige investigación
     operar_ahora: bool                        # puede quedarse en caja / no operar
-    razon_timing: str                         # incluye el PORQUÉ de la caja: lo que el PM no despliega en
-    #                                           nombres queda en caja (su decisión), se justifica acá.
+    razon_timing: str = ""                     # incluye el PORQUÉ de la caja. DEFAULT "" por ROBUSTEZ (2026-12-11):
+    #                                           el tool es no-strict → el modelo a veces lo omite; un campo faltante
+    #                                           NO debe tumbar toda la corrida (crasheaba el ciclo). El prompt + el
+    #                                           tool lo piden igual; si falta, se registra vacío y sigue.
 
 
 # --------------------------------------------------------------------------- 8. Auditor

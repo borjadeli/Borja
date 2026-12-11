@@ -16,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 # Tipos de cambio que ameritan la mirada del Auditor (§7).
-_DISPARAN_AUDITOR = ("apertura", "liquidacion", "rotacion", "cambio_tesis", "contradice_prediccion")
+_DISPARAN_AUDITOR = ("apertura", "liquidacion", "rotacion", "cambio_tesis")
 
 
 @dataclass
@@ -82,9 +82,10 @@ def detectar_cambios(acciones_nuevas, previas: dict, *, precios_hoy: dict | None
                 direc = "aumento" if peso_nuevo > prev.peso else "recorte"
                 tipo = direc
                 detalle = f"{tk}: {prev.peso:.1%} → {peso_nuevo:.1%}"
-            # contradice una predicción propia aún vigente (falsador pendiente) y además AUMENTA la apuesta
-            if prev.falsador_pendiente and accion in ("comprar", "aumentar") and peso_nuevo > prev.peso:
-                tipo, detalle = "contradice_prediccion", f"{tk}: aumenta con un falsador propio aún vigente"
+            # NOTA (IA1): NO se marca "contradice_prediccion" por tener un falsador PENDIENTE. Pendiente ≠
+            # contradicho: si la tesis es "firma contrato antes de junio" y estamos en febrero, aumentar porque
+            # cayó el precio es racional. Contradecir la propia predicción exige que el falsador esté RESUELTO
+            # como disparado (tesis falsada) y aun así aumente — eso necesita el estado de resolución, no "pendiente".
 
         if tipo is None:
             continue

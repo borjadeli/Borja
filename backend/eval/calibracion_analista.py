@@ -154,8 +154,15 @@ def rank_correlation(pares: list[tuple[float, float]]) -> float | None:
     def rangos(vals):
         orden = sorted(range(n), key=lambda i: vals[i])
         r = [0.0] * n
-        for pos, i in enumerate(orden):
-            r[i] = pos + 1
+        i = 0
+        while i < n:                                   # rangos MEDIOS para empates (Spearman correcto, IA1)
+            j = i
+            while j + 1 < n and vals[orden[j + 1]] == vals[orden[i]]:
+                j += 1
+            rango_medio = (i + j) / 2.0 + 1.0          # promedio de las posiciones 1-based [i..j]
+            for k in range(i, j + 1):
+                r[orden[k]] = rango_medio
+            i = j + 1
         return r
     ra, rb = rangos([p[0] for p in pares]), rangos([p[1] for p in pares])
     ma, mb = sum(ra) / n, sum(rb) / n
@@ -178,20 +185,24 @@ def agregar(observaciones: list[dict], *, por: str = "arquetipo") -> list[dict]:
     for o in vivos:
         clave = (o.get(por) or "?", o["ticker"].upper())
         por_emp.setdefault(clave, []).append(float(o["error"]))
-    emp_prom = {clave: (sum(v) / len(v)) for clave, v in por_emp.items()}
-    # 2. agregar los promedios-por-empresa dentro de cada grupo
+    # 2. por empresa: sesgo = media FIRMADA; mae = media de |error| (el |·| se toma ANTES de promediar firmados,
+    #    si no un +30/−30 de la misma empresa se cancelaría a MAE 0 — bug cazado por IA1).
+    emp_sesgo = {clave: (sum(v) / len(v)) for clave, v in por_emp.items()}
+    emp_mae = {clave: (sum(abs(e) for e in v) / len(v)) for clave, v in por_emp.items()}
     grupos: dict[str, list[float]] = {}
+    grupos_mae: dict[str, list[float]] = {}
     empresas: dict[str, set] = {}
     obs_count: dict[str, int] = {}
-    for (g, tk), err in emp_prom.items():
-        grupos.setdefault(g, []).append(err)
+    for (g, tk) in por_emp:
+        grupos.setdefault(g, []).append(emp_sesgo[(g, tk)])
+        grupos_mae.setdefault(g, []).append(emp_mae[(g, tk)])
         empresas.setdefault(g, set()).add(tk)
     for o in vivos:
         obs_count[o.get(por) or "?"] = obs_count.get(o.get(por) or "?", 0) + 1
     out = []
     for g, errs in grupos.items():
         out.append({por: g, "sesgo": _r(sum(errs) / len(errs)),
-                    "mae": _r(sum(abs(e) for e in errs) / len(errs)), "mediana": _r(median(errs)),
+                    "mae": _r(sum(grupos_mae[g]) / len(grupos_mae[g])), "mediana": _r(median(errs)),
                     "n_empresas": len(empresas[g]), "n_obs": obs_count.get(g, 0)})
     return sorted(out, key=lambda r: -r["n_obs"])
 

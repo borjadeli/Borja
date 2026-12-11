@@ -10,7 +10,10 @@ triangulación del doc 61; acá solo se computan las señales crudas, fielmente.
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, timedelta
+
+_log = logging.getLogger(__name__)
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -196,6 +199,9 @@ def candidatos_del_universo(session: Session, *, hoy: date | None = None,
                 es_posicion=tk.upper() in posiciones, prioridad_cuello=prioridad_fn(tk),
                 valor_percentil=valor_percentiles.get(tk.upper()))
             out.append((tk.upper(), s, resumen))
-        except Exception:  # noqa: BLE001 — un nombre que falla al traer señales no tumba el screening
+        except Exception:  # noqa: BLE001 — un nombre que falla al traer señales no tumba el screening, PERO
+            # NO en silencio (review IA1⊕IA2): un dato faltante ≠ ausencia de oportunidad. Queda logueado como
+            # UNKNOWN de esta corrida (incl. tenencias) para que no se evapore sin que nadie se entere.
+            _log.warning("universo: sin señales para %s esta corrida (red/datos) — UNKNOWN, no desaparece", tk)
             continue
     return out

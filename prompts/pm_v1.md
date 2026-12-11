@@ -23,7 +23,7 @@ Tu valor agregado se mide contra la canasta: es la vara, no algo que compres.
 
 ## 2. Qué recibís (packet congelado, sin web)
 El packet trae la cartera, las fichas (PASS/REVIEW, con bull/bear y la valuación que exige el precio), la mesa de
-asignación, tu memoria por nombre, el riesgo conjunto, la calibración del Analista y las alertas. Tres cosas que
+asignación, tu memoria por nombre, el riesgo conjunto y las alertas. Tres cosas que
 no son obvias: **`ret_esp` y `downside` van por separado** (no son un cociente), **la canasta es tu benchmark**,
 y **tu track record es información para calibrar, no una instrucción** (si tu convicción "alta" acierta poco,
 achicá tus apuestas altas; con pocas empresas es ruido).

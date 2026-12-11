@@ -19,15 +19,20 @@ from datetime import date, datetime
 # 8-K: SOLO estos ítems disparan (el resto, p.ej. 9.01 exhibits, es accesorio y NO dispara).
 ITEMS_8K_MATERIALES = {
     "1.01",  # entrada en acuerdo material     "1.02",  # terminación de acuerdo material
-    "2.01",  # adquisición/disposición         "2.02",  # resultados (earnings)
+    "1.03",  # quiebra (catastrófico)          "2.01",  # adquisición/disposición
+    "2.02",  # resultados (earnings)           "2.04",  # obligación financiera directa / aceleración
     "2.05",  # costos por salida/disposición   "2.06",  # deterioro material
-    "3.01",  # delisting / incumplimiento      "4.01",  # cambio de auditor
-    "4.02",  # no-confiabilidad de estados     "5.02",  # cambios en directorio/management
+    "3.01",  # delisting / incumplimiento      "3.02",  # venta de equity no registrada (dilución)
+    "4.01",  # cambio de auditor               "4.02",  # no-confiabilidad de estados
+    "5.02",  # cambios en directorio/management
 }
+# 1.03/2.04/3.02 agregados 2026-12-11 (auditoría IA2): el poller/event_monitor ya los trata como material
+# (DURO/REVISION/DILUCION) pero el embudo NO los tenía → una tenencia marcada EN_REVISION por una dilución (3.02)
+# no contaba como evento material para el comité, que reusaba el dossier viejo y la dejaba TRABADA sin aumentar.
 # Red flags (gobernanza/contabilidad): prioridad máxima.
 ITEMS_8K_REDFLAG = {"4.02", "4.01", "3.01"}
-# Formularios de dilución (crítico en small caps).
-FORMS_DILUCION = {"S-1", "S-3", "424B5"}
+# Formularios de dilución (crítico en small caps). 424B3/424B4 alineados con event_monitor (IA2).
+FORMS_DILUCION = {"S-1", "S-3", "424B5", "424B3", "424B4"}
 # Reportes periódicos + activismo + alarmas.
 FORMS_PERIODICOS = {"10-K", "10-Q", "10-K/A", "10-Q/A", "20-F", "6-K"}
 FORMS_ACTIVISMO = {"SC 13D"}

@@ -48,10 +48,13 @@ def test_aumento_con_movimiento_de_precio_es_dato_nuevo():
     assert c[0].etiqueta == "dato_nuevo"
 
 
-def test_contradice_prediccion_vigente():
-    prev = {"MP": _prev(peso=0.05, falsador_pendiente=True)}
-    c = detectar_cambios([_Acc("MP", "aumentar", 0.10, "misma")], prev, precios_hoy={"MP": 101})
-    assert c[0].tipo == "contradice_prediccion" and c[0].requiere_auditor
+def test_falsador_pendiente_no_es_contradiccion():
+    # IA1: tener un falsador PENDIENTE no es contradecirlo (ej: "firma antes de junio" y es febrero). Aumentar
+    # es un cambio de PESO normal (aumento), NO "contradice_prediccion".
+    prev = {"MP": _prev(peso=0.05, tesis="tesis original", falsador_pendiente=True)}
+    c = detectar_cambios([_Acc("MP", "aumentar", 0.10, "tesis original")], prev, precios_hoy={"MP": 101})
+    assert c[0].tipo == "aumento"          # cambio de peso normal, NO contradicción
+    assert all(x.tipo != "contradice_prediccion" for x in c)
 
 
 def test_cambio_de_peso_menor_al_umbral_no_cuenta():

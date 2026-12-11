@@ -94,7 +94,9 @@ def track_por_tipo(ledger, precios_hoy: dict[str, float]) -> list[dict]:
 
 def matriz_hipotesis(ledger, precios_hoy: dict[str, float]) -> dict:
     """§4.C: matriz 2×2 tesis correcta/incorrecta × retorno +/− (+ pendientes). El aprendizaje valioso es
-    'la tesis se cumplió pero el retorno fue negativo' (timing/mercado) vs 'la tesis falló' — NO 'perdí plata'."""
+    'la tesis se cumplió pero el retorno fue negativo' (timing/mercado) vs 'la tesis falló' — NO 'perdí plata'.
+    OJO (IA1): "correcta" = el falsador se RESOLVIÓ como no_disparado (su condición de muerte NO se cumplió),
+    no una demostración de que la tesis sea correcta; los falsadores aún no vencidos entran como `pendiente`."""
     fb = feedback_por_nombre(ledger, precios_hoy)
     m = {"correcta_pos": 0, "correcta_neg": 0, "incorrecta_pos": 0, "incorrecta_neg": 0, "pendiente": 0}
     for f in fb:

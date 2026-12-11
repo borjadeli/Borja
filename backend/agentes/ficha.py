@@ -108,6 +108,7 @@ class Ficha:
     instrumentos: list[Instrumento] = field(default_factory=list)   # inventario de capital (doc 83 F2)
     falsadores: list[dict] = field(default_factory=list)
     factores_carga: dict = field(default_factory=dict)   # {factor: intensidad 0/0.5/1} (F4/r12 #2: cap por factor toda la cartera)
+    variant: dict | None = None          # D5 (doc 95 §5): variant perception del dossier (dónde difiere del consenso)
     conocido_hasta: str | None = None   # known_at del hecho más nuevo que vio la tesis (vigencia por evento)
     fecha_deep: str | None = None       # YYYY-MM-DD en que se (re)escribió la ficha — la REFERENCIA de vigencia
                                         # (triangulación 2ª IA): el poller compara eventos contra max(conocido_hasta,
@@ -361,6 +362,17 @@ def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: 
 
 # --------------------------------------------------------------------------- backfill desde el dossier
 
+def _variant_a_dict(v) -> dict | None:
+    """Normaliza la variant perception (D5) a dict. Acepta pydantic (model_dump), dict o None. Si todos los
+    campos de texto están vacíos (dossier legacy o Analista que no diferenció) → None (no ensucia la ficha)."""
+    if v is None:
+        return None
+    d = v.model_dump() if hasattr(v, "model_dump") else dict(v)
+    if not any((d.get(k) or "").strip() for k in ("consenso_mercado", "vista_propia", "evidencia_que_resuelve")):
+        return None
+    return d
+
+
 def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones: float, precio: float | None,
                            cuello: str | None = None, nivel: str = "BANCA", cobertura: str = "FULL",
                            visto_hasta: str | None = None, conocido_hasta: str | None = None,
@@ -429,6 +441,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=_fecha_investigacion(dossier, hoy),
         datos_conflicted=datos_conflicted,
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
+        variant=(_variant_a_dict(getattr(dossier, "variant", None))),
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])
     if precio is not None:
         recalcular(ficha, precio=precio, deuda_neta=deuda_neta, acciones=acciones, **pol)

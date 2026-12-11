@@ -56,6 +56,21 @@ REGLAS DURAS
     consecuencia solo, salvo el tier A catastrófico (quiebra 1.03 / restatement 4.02) que el determinismo sí
     auto-ejecuta. Un BLANDO también despierta al PM. Preferí DUROS verificables (el Verificador rechaza un DURO
     no chequeable por máquina).
+- `variant` (VARIANT PERCEPTION — OBLIGATORIO, lo más importante de tu dossier): dónde tu análisis DIFIERE del
+  consenso. El valor está en la DIFERENCIA, no en repetir lo que el precio ya descuenta. Completá: `consenso_mercado`
+  (qué cree/precia el mercado hoy sobre este nombre — crecimiento, márgenes, riesgo que asume), `vista_propia` (en
+  QUÉ diferís y POR QUÉ — el mercado subestima/sobrestima X), `evidencia_que_resuelve` (qué dato o evento concreto
+  confirma o refuta tu diferencia) y `cuando` (horizonte/fecha en que se resuelve). Si honestamente **NO tenés una
+  vista distinta al consenso** (el precio ya refleja lo que ves), DECILO en `vista_propia` ("sin diferencia material
+  con el consenso") y **bajá la convicción** — un nombre sin variant perception es beta, no alpha. No inventes una
+  diferencia para parecer original; la ausencia de vista es información honesta para el PM.
+- `checkpoint_12m` (proyección EXPLÍCITA a ~12 meses — habilita medir tu calibración): tu mejor estimación del
+  **revenue (o EBITDA) de los próximos 12 meses**, en la MISMA métrica y base que tu escenario base, en USD. `valor`
+  = el número; `tipo_metrica` = revenue|ebitda (usá revenue si la empresa lo reporta); `period_end` = la fecha
+  (YYYY-MM-DD) del período que cierra ~12m adelante (p.ej. el próximo FY o el 4º trimestre futuro). Es tu
+  pronóstico de CORTO plazo, NO el terminal: del terminal no se puede deducir el año 1. Si de verdad no podés
+  proyectar 12m (pre-revenue sin tracción), dejá `valor` en null. Para EBITDA, usá uno GAAP-reconciliable (op.
+  income + D&A), NO "EBITDA ajustado" (no se puede contrastar contra el XBRL).
 - Sé parco y concreto. No incluyas un campo de "razonamiento": poné una explicación corta donde corresponda.
 
 ANÁLISIS DEL FUTURO — completá la ficha `invertibilidad` siguiendo ESTE ORDEN (el orden evita que la

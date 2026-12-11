@@ -173,7 +173,8 @@ class OrquestadorDecision:
                                     no_action=False, alertas=["PM no opera ahora (operar_ahora=False)"])
             if self._debe_auditar_caja(caja_actual):
                 res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
-                                              factores=factores_por_ticker, clasif=clasif_por_ticker)
+                                              factores=factores_por_ticker, clasif=clasif_por_ticker,
+                                              precios=precios)
                 objs = [o for o in (res.auditoria.objeciones if res.auditoria else [])
                         if o.severidad in ("media", "alta")]
                 res.alertas += [f"Auditor cuestiona la caja ({o.severidad}): {o.detalle}" for o in objs]
@@ -191,7 +192,8 @@ class OrquestadorDecision:
 
         # El Auditor cuestiona la decisión que pasó el gate.
         res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
-                                      factores=factores_por_ticker, clasif=clasif_por_ticker)
+                                      factores=factores_por_ticker, clasif=clasif_por_ticker,
+                                      precios=precios)
         # doc 85 + directiva del operador: una objeción MEDIA+ del Auditor le VUELVE al PM → re-decide (puede
         # MANTENER su decisión o MODIFICARLA, por escrito). UNA sola vuelta (sin loop infinito; +1 llamada al PM).
         objs_media = [o for o in (res.auditoria.objeciones if res.auditoria else []) if o.severidad in ("media", "alta")]
@@ -213,7 +215,8 @@ class OrquestadorDecision:
                 res.reevaluado_por_auditor = True
                 # re-auditar la decisión REVISADA (queda en el ledger; NO vuelve a loopear aunque objete)
                 res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
-                                              factores=factores_por_ticker, clasif=clasif_por_ticker)
+                                              factores=factores_por_ticker, clasif=clasif_por_ticker,
+                                              precios=precios)
         # ALTA en la auditoría final → demora los aumentos (como antes).
         if res.auditoria and any(o.severidad == "alta" for o in res.auditoria.objeciones):
             res.demoradas = [a.ticker.upper() for a in decision.acciones if a.accion in _AUMENTOS]
@@ -409,7 +412,7 @@ class OrquestadorDecision:
         return res
 
     def _auditar(self, res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
-                 factores=None, clasif=None):
+                 factores=None, clasif=None, precios=None):
         """Corre el Auditor sobre la decisión (NO registra, NO decide demoras — eso lo hace `procesar`).
         Devuelve el `AuditReport` (o None si no hay auditor)."""
         if self.auditor is None:
@@ -423,6 +426,14 @@ class OrquestadorDecision:
         cambiadas = tesis_cambiada(self.ledger, set(res.pesos_finales))
         cartera_analisis = render_para_auditor(exp, cambiadas)
         cartera_analisis += self._sizing_shadow(res.pesos_finales, clasif, factores)
+        # Parte C §7 (doc 93): cambios de opinión vs la última decisión + etiqueta determinista dato_nuevo/
+        # misma_lectura. El Auditor los mira SELECTIVAMENTE (solo la justificación económica, no la consistencia).
+        from backend.eval.cambios_opinion import (detectar_cambios, previas_desde_ledger,
+                                                  render_para_auditor as _render_cambios)
+        cambios = detectar_cambios(decision.acciones, previas_desde_ledger(self.ledger), precios_hoy=precios or {})
+        txt_cambios = _render_cambios(cambios)
+        if txt_cambios:
+            cartera_analisis += "\n\n" + txt_cambios
         return self.auditor.auditar(
             decision, cartera_actual=cartera, caja_actual=caja_actual,
             memo_macro=memo_macro, verif_por_ticker=verifs, ips_violaciones=viol,

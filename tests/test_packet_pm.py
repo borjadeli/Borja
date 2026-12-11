@@ -39,6 +39,7 @@ class _Dossier:
     falsador: object
     dilucion_esperada_pct: float = 0.0
     negocio_y_posicion_cuello: str = "Proveedor del cuello X."
+    variant: object = None
 
 
 def _ficha(ticker, precio, clase="satelite"):
@@ -180,3 +181,32 @@ def test_render_packet_texto():
     pack = construir_packet(fichas={"MP": held}, posiciones={"MP": 0.06}, caja_pct=0.5, equity=100000.0)
     txt = render_packet(pack)
     assert "PAQUETE DE DECISIÓN" in txt and "MP" in txt and "TENENCIAS" in txt
+
+
+def test_variant_perception_llega_del_dossier_al_packet():
+    """D5 (doc 95 §5): la variant perception del dossier viaja ficha→packet→render; sin ella no se renderiza."""
+    v = {"consenso_mercado": "el mercado precia solo demanda de defensa",
+         "vista_propia": "subestiman el price floor de DoD para NdPr", "evidencia_que_resuelve": "10-K FY27",
+         "cuando": "2027-03"}
+    d_con = _Dossier(_Inv("satelite"), [_E(**e) for e in _ESC], _Fals("x", "2027-06-30"), variant=v)
+    con = backfill_desde_dossier("MP", d_con, deuda_neta=0.0, acciones=100e6, precio=50.0)
+    assert con.variant and con.variant["vista_propia"].startswith("subestiman")
+
+    sin = _ficha("OKLO", 50.0)              # dossier sin variant → None, no ensucia la ficha
+    assert sin.variant is None
+
+    pack = construir_packet(fichas={"MP": con, "OKLO": sin}, posiciones={"MP": 0.06, "OKLO": 0.06},
+                            caja_pct=0.4, equity=100000.0)
+    txt = render_packet(pack)
+    assert "variant: nuestra vista: subestiman" in txt        # el PM VE la diferencia con el consenso
+    assert "se resuelve 2027-03" in txt
+    # OKLO no tiene variant → no aparece una línea variant para OKLO (solo 1 en todo el texto)
+    assert txt.count("    variant:") == 1
+
+
+def test_variant_vacia_no_se_propaga():
+    """Una variant con todos los campos vacíos (Analista que no diferenció) se descarta → None."""
+    d = _Dossier(_Inv("satelite"), [_E(**e) for e in _ESC], _Fals("x", "2027-06-30"),
+                 variant={"consenso_mercado": "", "vista_propia": "   ", "evidencia_que_resuelve": ""})
+    f = backfill_desde_dossier("MP", d, deuda_neta=0.0, acciones=100e6, precio=50.0)
+    assert f.variant is None

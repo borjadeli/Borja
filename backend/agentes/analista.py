@@ -134,6 +134,10 @@ def _emitir_dossier_schema() -> dict:
         "permanent_loss_mechanism": {"type": ["string", "null"]},
         "status": {"type": "string", "enum": ["COMPLETE", "INCOMPLETE", "UNKNOWN"]},
     })
+    # variant perception (D5 doc 95 §5): dónde el análisis difiere del consenso. Sin cociente ni score.
+    variant = _obj({"consenso_mercado": _S, "vista_propia": _S, "evidencia_que_resuelve": _S, "cuando": _S})
+    # checkpoint a 12m (D4-B doc 98): proyección EXPLÍCITA → habilita calibración verdadera del Analista.
+    checkpoint_12m = _obj({"tipo_metrica": _S, "valor": {"type": ["number", "null"]}, "period_end": _S})
     return _obj({
         "negocio_y_posicion_cuello": _S,
         "claims": {"type": "array", "items": claim},
@@ -144,6 +148,8 @@ def _emitir_dossier_schema() -> dict:
         "red_flags": {"type": "array", "items": red_flag},
         "falsador": falsador,
         "underwriting": underwriting,
+        "variant": variant,
+        "checkpoint_12m": checkpoint_12m,
         "invertibilidad": invertibilidad,
         "escenarios": {"type": "array", "items": escenario_val},
         "instrumentos": {"type": "array", "items": instrumento},

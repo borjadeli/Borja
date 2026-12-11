@@ -78,3 +78,55 @@ def test_render_para_auditor():
     txt = render_para_auditor([ExposicionFactor("cuello:SMR", 0.3, ["OKLO", "SMR"])],
                               [{"ticker": "X", "tesis_entrada": "a", "tesis_actual": "b"}])
     assert "cuello:SMR" in txt and "TESIS CAMBIADA" in txt
+
+
+# --------------------------------------------------------------------------- D3 (doc 95 §3)
+
+def test_mapa_exposicion_con_tickers_y_intensidad():
+    from backend.agentes.auditoria_cartera import mapa_exposicion
+    pesos = {"OKLO": 0.12, "NBIS": 0.20, "MP": 0.10}
+    cargas = {"OKLO": {"ai_capex": 1.0}, "NBIS": {"ai_capex": 0.5}, "MP": {"politica_us": 1.0, "ai_capex": 0.0}}
+    mapa = mapa_exposicion(pesos, cargas)
+    ai = next(e for e in mapa if e.factor == "ai_capex")
+    assert abs(ai.peso - (0.12 + 0.10)) < 1e-9          # 0.12 + 0.20×0.5; MP con intensidad 0 NO suma ni figura
+    assert set(ai.tickers) == {"OKLO", "NBIS"}
+    assert mapa[0].peso >= mapa[-1].peso                # ordenado desc
+
+
+def test_correlacion_pares_sobre_fechas_comunes():
+    import math
+    from datetime import date, timedelta
+    from backend.agentes.auditoria_cartera import correlacion_pares
+    base = date(2026, 1, 1)
+    fechas = [base + timedelta(days=i) for i in range(60)]
+    rr = [0.02 * math.sin(i) + 0.001 for i in range(60)]           # retornos VARIABLES (varianza > 0)
+    a, b, c = {}, {}, {}
+    pa = pb = pc = 100.0
+    for i, f in enumerate(fechas):
+        a[f], b[f], c[f] = pa, pb, pc
+        pa *= 1 + rr[i]; pb *= 1 + rr[i]; pc *= 1 - rr[i]          # B = mismo retorno (r≈1); C = opuesto (r≈-1)
+    pares = correlacion_pares({"A": a, "B": b, "C": c}, ventana=50, min_obs=20, umbral=0.6)
+    d = {(x, y): r for x, y, r, _ in pares}
+    assert d[("A", "B")] > 0.99
+    assert d[("A", "C")] < -0.99
+
+
+def test_correlacion_pares_omite_pocos_datos():
+    from datetime import date, timedelta
+    from backend.agentes.auditoria_cartera import correlacion_pares
+    fechas = [date(2026, 1, 1) + timedelta(days=i) for i in range(5)]
+    a = {f: 100.0 + i for i, f in enumerate(fechas)}
+    b = {f: 200.0 + i for i, f in enumerate(fechas)}
+    assert correlacion_pares({"A": a, "B": b}, ventana=50, min_obs=20, umbral=0.6) == []   # <20 obs → nada
+
+
+def test_packet_rinde_riesgo_conjunto():
+    from backend.agentes.auditoria_cartera import ExposicionFactor
+    from backend.agentes.packet_pm import PaquetePM, render_packet
+    pack = PaquetePM(as_of="2026-12-10", data_cutoff="2026-12-10", equity=100000.0, caja_pct=0.2, etf_pct=0.0,
+                     exposicion_supuestos=[ExposicionFactor("ai_capex", 0.45, ["OKLO", "NBIS"])],
+                     correlaciones=[("OKLO", "NBIS", 0.82, 120, 95)])
+    txt = render_packet(pack)
+    assert "RIESGO CONJUNTO" in txt and "ai_capex: 45%" in txt
+    assert "OKLO~NBIS: r=0.82 (120d, 95 obs)" in txt
+    assert "capex de IA" in txt            # pregunta de estrés presente

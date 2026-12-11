@@ -68,6 +68,70 @@ def exposicion_por_factor(pesos: dict[str, float], factores: dict[str, list[str]
     return sorted((e for e in acc.values() if e.peso > umbral + 1e-9), key=lambda e: -e.peso)
 
 
+def mapa_exposicion(pesos: dict[str, float], cargas: dict[str, dict[str, float]], *,
+                    umbral: float = 0.0) -> list[ExposicionFactor]:
+    """D3 (doc 95 §3): mapa de exposición a SUPUESTOS para el PM — % del NAV que depende de cada driver, con las
+    cargas de intensidad (0/0.5/1) de `factores_carga`. A diferencia de `exposicion_por_factor` (binario, para el
+    Auditor), usa la intensidad y lista los tickers que cargan el factor. Ordenado por peso desc. Es INFORMACIÓN
+    para el PM (diversificación por supuesto, no por etiqueta de sector), NO un gate."""
+    acc: dict[str, ExposicionFactor] = {}
+    for tk, w in pesos.items():
+        if w <= 0:
+            continue
+        for f, s in (cargas.get(tk.upper(), {}) or {}).items():
+            inten = max(0.0, min(1.0, s))
+            if inten <= 0:
+                continue
+            e = acc.setdefault(f, ExposicionFactor(factor=f, peso=0.0))
+            e.peso = round(e.peso + w * inten, 6)
+            e.tickers.append(tk.upper())
+    return sorted((e for e in acc.values() if e.peso > umbral + 1e-9), key=lambda e: -e.peso)
+
+
+def _retornos_por_fecha(serie: dict, ventana: int) -> dict:
+    """{fecha: retorno diario} de los últimos `ventana`+1 cierres (necesita el día previo para el 1er retorno)."""
+    fechas = sorted(serie)[-(ventana + 1):]
+    out = {}
+    for a, b in zip(fechas, fechas[1:]):
+        pa, pb = serie.get(a), serie.get(b)
+        if pa and pb and pa > 0:
+            out[b] = pb / pa - 1.0
+    return out
+
+
+def _pearson(xs: list[float], ys: list[float]) -> float | None:
+    n = len(xs)
+    if n < 2:
+        return None
+    mx, my = sum(xs) / n, sum(ys) / n
+    sx = sum((x - mx) ** 2 for x in xs)
+    sy = sum((y - my) ** 2 for y in ys)
+    if sx <= 0 or sy <= 0:
+        return None
+    cov = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    return cov / (sx ** 0.5 * sy ** 0.5)
+
+
+def correlacion_pares(series: dict[str, dict], *, ventana: int, min_obs: int = 20,
+                      umbral: float = 0.6) -> list[tuple]:
+    """D3 (doc 95 §3): correlación empírica |r| ≥ `umbral` de los retornos diarios en los últimos `ventana` días,
+    sobre las FECHAS COMUNES de cada par (sin LLM, $0; la correlación estadística complementa a la económica por
+    factor). `series` = ticker → {fecha: cierre_ajustado}. Pares con menos de `min_obs` días comunes se omiten
+    (fail-closed: sin datos no se afirma correlación). Devuelve [(a, b, r, n_obs)] ordenado por |r| desc."""
+    rets = {tk.upper(): _retornos_por_fecha(s, ventana) for tk, s in series.items() if s}
+    tickers = sorted(rets)
+    pares = []
+    for i, a in enumerate(tickers):
+        for b in tickers[i + 1:]:
+            fechas = sorted(set(rets[a]) & set(rets[b]))
+            if len(fechas) < min_obs:
+                continue
+            c = _pearson([rets[a][f] for f in fechas], [rets[b][f] for f in fechas])
+            if c is not None and abs(c) >= umbral:
+                pares.append((a, b, round(c, 2), len(fechas)))
+    return sorted(pares, key=lambda p: -abs(p[2]))
+
+
 def tesis_cambiada(ledger_decisiones, posiciones: set[str]) -> list[dict]:
     """Posiciones VIVAS cuya tesis ACTUAL difiere de la de ENTRADA (doc 70 adenda: 'congelar la tesis'). Una
     tesis nueva es una decisión nueva que debe pasar por el gate desde cero, no una continuación silenciosa.

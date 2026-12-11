@@ -251,6 +251,26 @@ class Underwriting(BaseModel):
     status: Literal["COMPLETE", "INCOMPLETE", "UNKNOWN"] = "INCOMPLETE"
 
 
+class VariantPerception(BaseModel):
+    """D5 (doc 95 §5): dónde el análisis DIFIERE del consenso. Sin esto, 39/56 fichas tenían P(bull)=tasa base
+    (sin visión diferenciada); un marco sectorial SIN esto EMPEORA el problema (todos saben que 'la fotónica
+    crece por capex de IA'). El valor del comité está en la DIFERENCIA, no en repetir lo que el precio ya sabe.
+    Sub-campos con default '' para que una emisión parcial no tumbe el dossier entero (lección del falsador)."""
+    consenso_mercado: str = ""          # qué cree/precia el mercado hoy
+    vista_propia: str = ""              # en qué diferimos y POR QUÉ
+    evidencia_que_resuelve: str = ""    # qué dato/evento confirma o refuta la diferencia
+    cuando: str | None = None           # horizonte/fecha en que se resuelve la diferencia
+
+
+class Checkpoint12m(BaseModel):
+    """D4-B (doc 98): proyección EXPLÍCITA del Analista a ~12 meses — lo ÚNICO que habilita calibración verdadera
+    (del terminal no se deduce el año 1 sin suponer una curva). El Analista lo emite en su llamada habitual, sin
+    LLM extra. `valor` en la misma métrica/base que el escenario base (revenue/ebitda, USD). None/vacío = legacy."""
+    tipo_metrica: str = "revenue"               # revenue | ebitda (misma que el escenario base)
+    valor: float | None = None                  # proyección a 12m (USD), base GAAP-reconciliable
+    period_end: str | None = None               # YYYY-MM-DD del período que cierra ~12m adelante
+
+
 class Dossier(BaseModel):
     meta: AgentMeta
     ticker: str
@@ -273,6 +293,8 @@ class Dossier(BaseModel):
     caja_neta_terminal: float | None = None        # caja − deuda estimada del año terminal (equity = EV + esto)
     dilucion_esperada_pct: float | None = None     # dilución acumulada al terminal (PISO determinista de Tier A)
     underwriting: Underwriting | None = None        # P1 (doc 91 §8): bloque económico estructurado; None = legacy
+    variant: VariantPerception | None = None         # D5 (doc 95 §5): dónde difiere del consenso; None = legacy
+    checkpoint_12m: Checkpoint12m | None = None      # D4-B (doc 98): proyección explícita a 12m; None = legacy
     conviccion_0_1: float = Field(ge=0, le=1)
 
 

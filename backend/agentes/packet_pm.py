@@ -30,6 +30,7 @@ class ResumenPosicion:
     falsador_estado: str | None = None
     tesis: str | None = None
     fecha_deep: str | None = None       # cuándo se investigó la tesis (edad de la ficha — la IA: el PM debe verla)
+    variant: dict | None = None         # D5 (doc 95 §5): dónde el análisis difiere del consenso
 
 
 @dataclass
@@ -47,6 +48,9 @@ class PaquetePM:
     alertas: list[dict] = field(default_factory=list)                    # recorte/rotación/deterioro/falsador
     decisiones_previas: list[dict] = field(default_factory=list)         # última acción del PM + por qué
     presupuesto: dict = field(default_factory=dict)
+    exposicion_supuestos: list = field(default_factory=list)             # D3: ExposicionFactor por supuesto (% NAV)
+    correlaciones: list = field(default_factory=list)                    # D3: (a, b, r, ventana, n_obs) pares corr.
+    track_decisiones: list = field(default_factory=list)                 # C3: track por tipo de decisión (aprendizaje)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -64,14 +68,16 @@ def _resumen_de_ficha(f, *, peso: float) -> ResumenPosicion:
         exige_el_precio=(p.exige_el_precio if p else None), precio=(p.precio if p else None),
         gatillo_compra=(g.compra if g else None), gatillo_recorte=(g.recorte if g else None),
         falsador=fals.get("afirmacion"), falsador_estado=fals.get("estado"),
-        tesis=(f.tesis_resumen or "")[:240], fecha_deep=getattr(f, "fecha_deep", None))
+        tesis=(f.tesis_resumen or "")[:240], fecha_deep=getattr(f, "fecha_deep", None),
+        variant=getattr(f, "variant", None))
 
 
 def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: float, equity: float,
                      scores=None, memo_macro: str = "", decisiones_previas: list[dict] | None = None,
                      presupuesto: dict | None = None, concentraciones: dict | None = None,
                      tickers_etf: set[str] | None = None, as_of: date | None = None,
-                     data_cutoff: str | None = None) -> PaquetePM:
+                     data_cutoff: str | None = None, exposicion_supuestos=None,
+                     correlaciones=None, track_decisiones=None) -> PaquetePM:
     """Arma el packet. `fichas`: {ticker: Ficha}. `posiciones`: {ticker: peso} del ledger. `scores`: FilaScore
     de P1 (oportunidades ficha-less). TODO con un solo corte (`data_cutoff`)."""
     as_of = as_of or date.today()
@@ -82,7 +88,10 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
     pack = PaquetePM(as_of=as_of.isoformat(), data_cutoff=(data_cutoff or as_of.isoformat()),
                      equity=round(equity, 2), caja_pct=round(caja_pct, 4), etf_pct=etf_pct,
                      concentraciones=concentraciones or {},
-                     decisiones_previas=list(decisiones_previas or []), presupuesto=presupuesto or {})
+                     decisiones_previas=list(decisiones_previas or []), presupuesto=presupuesto or {},
+                     exposicion_supuestos=list(exposicion_supuestos or []),
+                     correlaciones=list(correlaciones or []),
+                     track_decisiones=list(track_decisiones or []))
 
     # 1 página por TENENCIA (con ficha) + alertas de posición.
     for tk, w in sorted(pos_u.items(), key=lambda x: -x[1]):
@@ -182,6 +191,23 @@ def mesa_asignacion(pack: PaquetePM) -> list[dict]:
     return filas
 
 
+def _linea_variant(r: ResumenPosicion) -> str | None:
+    """D5 (doc 95 §5): dónde el análisis difiere del consenso, en una línea. None si no hay variant perception
+    (el PM debe notar su ausencia: un nombre sin diferencia con el consenso es beta, no alpha)."""
+    v = r.variant
+    if not v:
+        return None
+    partes = []
+    if v.get("vista_propia"):
+        partes.append(f"nuestra vista: {str(v['vista_propia'])[:200]}")
+    if v.get("consenso_mercado"):
+        partes.append(f"vs consenso: {str(v['consenso_mercado'])[:140]}")
+    if v.get("evidencia_que_resuelve"):
+        cuando = f" (se resuelve {v['cuando']})" if v.get("cuando") else ""
+        partes.append(f"lo resuelve: {str(v['evidencia_que_resuelve'])[:140]}{cuando}")
+    return ("    variant: " + " · ".join(partes)) if partes else None
+
+
 def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
@@ -204,6 +230,9 @@ def render_packet(pack: PaquetePM) -> str:
                  f"{r.perdida_bear if r.perdida_bear is not None else '—'} · {r.exige_el_precio or ''}"
                  + (f" · falsador: {r.falsador}" if r.falsador else "")
                  + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else ""))
+        lv = _linea_variant(r)
+        if lv:
+            L.append(lv)
     if pack.banca_en_zona:
         L.append("\nBANCA EN ZONA DE COMPRA (candidatas a entrada, tesis vigente — con tesis, pérdida bear y falsador):")
         for r in pack.banca_en_zona:
@@ -213,6 +242,9 @@ def render_packet(pack: PaquetePM) -> str:
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else ""))
             if r.tesis:
                 L.append(f"    tesis: {r.tesis}")
+            lv = _linea_variant(r)
+            if lv:
+                L.append(lv)
             if r.falsador:
                 L.append(f"    falsador: {r.falsador}")
     if pack.radar:
@@ -241,6 +273,26 @@ def render_packet(pack: PaquetePM) -> str:
         L.append("\nALERTAS:")
         for a in pack.alertas:
             L.append(f"- [{a['tipo']}] {a.get('detalle', a['ticker'])}")
+    if pack.exposicion_supuestos or pack.correlaciones:
+        L.append("\nRIESGO CONJUNTO (diversificá por SUPUESTO, no por etiqueta de sector — dos 'sectores' pueden "
+                 "ser un mismo driver; es INFORMACIÓN, no hay cap nuevo):")
+        if pack.exposicion_supuestos:
+            L.append("  Exposición por supuesto (% del NAV que depende de cada driver):")
+            for e in pack.exposicion_supuestos:
+                factor = getattr(e, "factor", None) or (e[0] if isinstance(e, (list, tuple)) else "?")
+                peso = getattr(e, "peso", None) if hasattr(e, "peso") else (e[1] if isinstance(e, (list, tuple)) else 0.0)
+                tks = getattr(e, "tickers", None) or (e[2] if isinstance(e, (list, tuple)) and len(e) > 2 else [])
+                L.append(f"  · {factor}: {peso:.0%} ({', '.join(tks)})")
+        if pack.correlaciones:
+            L.append("  Correlación empírica de retornos (pares que se mueven JUNTOS — diversificación aparente):")
+            for c in pack.correlaciones:
+                a, b, r = c[0], c[1], c[2]
+                vent = f"{c[3]}d" if len(c) > 3 else ""
+                nobs = f", {c[4]} obs" if len(c) > 4 else ""
+                L.append(f"  · {a}~{b}: r={r} ({vent}{nobs})")
+        L.append("  Pregunta de estrés: si el supuesto dominante falla (p.ej. el capex de IA cae 20%), ¿qué parte de "
+                 "la cartera entra en su bear al mismo tiempo? Un nombre nuevo que apila sobre un supuesto ya "
+                 "dominante NO diversifica aunque sea 'otro sector'.")
     if pack.decisiones_previas:
         L.append("\nMEMORIA POR NOMBRE (tu historial — continuidad, NO una orden; podés cambiar de opinión "
                  "diciendo QUÉ cambió):")
@@ -260,6 +312,14 @@ def render_packet(pack: PaquetePM) -> str:
                     L.append(f"    tu falsador: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')}){estado_f}")
             else:                                                 # formato legacy (última acción + tesis plana)
                 L.append(f"- {d.get('ticker')}: {d.get('accion')} ({d.get('tesis', '')[:80]})")
+    if pack.track_decisiones:
+        L.append("\nAPRENDIZAJE — cómo te fue por TIPO de decisión (excedente vs el contrafáctual: comprar/aumentar "
+                 "vs CAJA · vender/recortar vs SEGUIR TENIENDO; desde tu ÚLTIMA decisión, NO desde la compra). Es "
+                 "para CALIBRAR, no para frenarte; con pocas empresas es ruido:")
+        for t in pack.track_decisiones:
+            ruido = " ⚠ n chico (ruido, no concluyas)" if t.get("ruido") else ""
+            L.append(f"- {t['accion']}: excedente medio {t['excedente_medio']:+.1%} · mediana "
+                     f"{t['excedente_mediana']:+.1%} · {t['n_empresas']} empresas{ruido}")
     if pack.presupuesto:
         L.append(f"\nPresupuesto: {pack.presupuesto}")
     return "\n".join(L)

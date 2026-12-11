@@ -158,10 +158,12 @@ class RunnerSemanal:
                 _log.warning("no pude escribir ficha de %s: %s", getattr(d, "ticker", "?"), e)
         return n
 
-    def _packet_txt(self, pesos: dict, caja_pct: float, equity: float, memo: str, hoy, scores=None) -> str:
+    def _packet_txt(self, pesos: dict, caja_pct: float, equity: float, memo: str, hoy, scores=None,
+                    session=None, cargas: dict | None = None, precios: dict | None = None) -> str:
         """Arma + renderiza el PM Decision Packet (r9 P2) desde el store de fichas + el ledger de decisiones.
         `scores`: FilaScore de oportunidades ficha-less (las que NO se mandaron a deep automático) → el PM las ve y
-        puede SOLICITAR_DEEP. Best-effort: si no hay fichas todavía, devuelve "" (el PM sigue con dossiers + cartera)."""
+        puede SOLICITAR_DEEP. `session`+`cargas` (D3): calculan el riesgo conjunto (exposición por supuesto +
+        correlación empírica). Best-effort: si no hay fichas todavía, devuelve "" (el PM sigue con dossiers + cartera)."""
         try:
             from backend.agentes.estacionamiento import tickers_parking
             from backend.agentes.ficha_store import StoreFichas
@@ -174,9 +176,13 @@ class RunnerSemanal:
             # Capa 1 de memoria (Parte C §2): tesis original del episodio + última decisión + falsador (vencido?).
             # r13 #8: las tenencias actuales van primero (no se caen del recorte del packet).
             memoria = self.decision.ledger.memoria_por_ticker(hoy=hoy, tenencias=set(pesos))
+            exposicion, correlaciones = self._riesgo_conjunto(pesos, cargas or {}, session)
+            track = self._track_decisiones(precios or {})
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
                                     scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
-                                    tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy)
+                                    tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy,
+                                    exposicion_supuestos=exposicion, correlaciones=correlaciones,
+                                    track_decisiones=track)
             return render_packet(pack)
         except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio
             # Fix 0 (spec Parte C §0): el except mudo dejaba al PM decidir CIEGO sin que nadie se enterara.
@@ -184,6 +190,40 @@ class RunnerSemanal:
             _log.error("FALLÓ armar el PM Decision Packet → el PM decide SIN memoria ni fichas este ciclo. "
                        "Esto NO debería pasar en régimen; revisar el traceback:", exc_info=True)
             return ""
+
+    def _track_decisiones(self, precios: dict) -> list:
+        """Parte C Capa 2 (doc 93 §5): track por tipo de decisión (excedente vs contrafáctual) para que el PM
+        calibre. Best-effort: sin ledger/precios, lista vacía."""
+        try:
+            from backend.eval.feedback_decisiones import track_por_tipo
+            return track_por_tipo(self.decision.ledger, precios or {})
+        except Exception:  # noqa: BLE001 — es contexto; si falla el PM decide igual
+            _log.warning("C3: no se pudo calcular el track de decisiones", exc_info=True)
+            return []
+
+    def _riesgo_conjunto(self, pesos: dict, cargas: dict, session) -> tuple[list, list]:
+        """D3 (doc 95 §3): exposición por SUPUESTO (reusa factores_carga) + correlación empírica 60/120d de las
+        tenencias (reusa la serie de precios ajustados). Puro best-effort: si no hay cargas/serie, listas vacías."""
+        from backend.agentes.auditoria_cartera import correlacion_pares, mapa_exposicion
+        exposicion = mapa_exposicion(pesos, cargas) if cargas else []
+        correlaciones: list = []
+        tenidas = [tk for tk, w in pesos.items() if w > 0]
+        if session is not None and len(tenidas) >= 2:
+            try:
+                from backend.agentes import precios_ajustados
+                series = {tk: precios_ajustados.serie(session, tk) for tk in tenidas}
+                series = {tk: s for tk, s in series.items() if s}
+                vistos: set = set()
+                # 120d (señal estable) primero; 60d solo para pares sin historia suficiente a 120d.
+                for vent, min_obs in ((120, 40), (60, 25)):
+                    for a, b, r, n in correlacion_pares(series, ventana=vent, min_obs=min_obs, umbral=0.6):
+                        if (a, b) in vistos:
+                            continue
+                        vistos.add((a, b))
+                        correlaciones.append((a, b, r, vent, n))
+            except Exception:  # noqa: BLE001 — la correlación es contexto; si falla, el PM decide igual
+                _log.warning("D3: no se pudo calcular la correlación empírica de las tenencias", exc_info=True)
+        return exposicion, correlaciones
 
     def _hit_rate_resumen(self) -> str:
         m = self.decision.ledger.metricas()
@@ -326,7 +366,8 @@ class RunnerSemanal:
 
         # 2bis. PM Decision Packet (r9 P2, doc 80 §G): la memoria viva (fichas/zonas/banca/alertas/decisiones
         # previas) que el PM recibe junto a los dossiers frescos. Best-effort: sin store de fichas, se saltea.
-        packet_txt = self._packet_txt(pesos_actual, caja_pct, _equity, memo_txt, hoy, scores=scores_oportunidad)
+        packet_txt = self._packet_txt(pesos_actual, caja_pct, _equity, memo_txt, hoy, scores=scores_oportunidad,
+                                       session=session, cargas=cargas_por_ticker, precios=precios)
 
         # 3. PM decide (con las ops ya usadas en la semana para su dry-run y las alertas previas).
         def _pm(feedback: str = ""):

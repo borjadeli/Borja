@@ -267,6 +267,12 @@ class LedgerDecisiones:
     def decisiones(self) -> list[RegistroDecision]:
         return [RegistroDecision.model_validate(e) for e in self._eventos() if e.get("tipo") == "decision"]
 
+    def resoluciones_falsador(self) -> dict[str, str]:
+        """{decision_id: estado} de los falsadores RESUELTOS (disparado=tesis falsada / no_disparado=se sostuvo).
+        Para Parte C §4.C (matriz hipótesis correcta/incorrecta × retorno). Puro, deriva del log."""
+        return {e["decision_id"]: e["estado"] for e in self._eventos()
+                if e.get("tipo") == "resolucion_falsador" and e.get("decision_id")}
+
     def memoria_por_ticker(self, hoy: date | None = None,
                            tenencias: set[str] | None = None) -> dict[str, dict]:
         """Memoria activa Capa 1 (Parte C §2, triangulación IA1+IA2). Por ticker:

@@ -18,12 +18,18 @@ _OUT = _REPO / "data" / "corridas"
 # (C) el código del PIPELINE DE DECISIÓN, en orden de lectura. NO incluye tests ni _archivo. nucleo/ (calculadoras)
 # queda en el repo (grande); se referencia.
 _CODIGO = [
+    # mandato + prompts (lo que leen los agentes)
+    "config/ips.yaml",
     "prompts/analista_v1.md", "prompts/pm_v1.md", "prompts/auditor_v1.md", "prompts/triage_v1.md",
     "backend/agentes/universo.py", "backend/ingreso/universo.py", "backend/ingreso/filtro0.py",
     "backend/ingreso/flujo.py", "backend/agentes/orquestador.py", "backend/agentes/analista.py",
     "backend/agentes/verificador.py", "backend/agentes/pm.py", "backend/agentes/runner_semanal.py",
     "backend/agentes/orquestador_decision.py", "backend/agentes/research_queue.py", "backend/agentes/drenaje.py",
-    "backend/agentes/ficha_store.py", "backend/agentes/event_monitor.py", "backend/agentes/schemas.py",
+    "backend/agentes/ficha.py", "backend/agentes/ficha_store.py", "backend/agentes/event_monitor.py",
+    "backend/agentes/schemas.py", "backend/agentes/ips.py", "backend/agentes/ledger_decisiones.py",
+    # CONTEXTO que recibe el PM (doc 93/95 — lo que construimos para que decida mejor)
+    "backend/agentes/packet_pm.py", "backend/agentes/auditoria_cartera.py", "backend/agentes/narrativa.py",
+    "backend/eval/feedback_decisiones.py", "backend/eval/cambios_opinion.py", "backend/eval/calibracion_analista.py",
     # capa de decisión fail-closed (P1, sombra)
     "backend/agentes/permiso_ejecucion.py", "backend/agentes/banda.py", "backend/agentes/arquetipo.py",
     "backend/agentes/caps_posicion.py", "backend/agentes/comparacion_rotacion.py", "backend/agentes/numeros.py",

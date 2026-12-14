@@ -209,6 +209,13 @@ def test_b4_browse_edgar_no_es_primaria():
     assert clase_por_url("https://www.sec.gov/Archives/edgar/data/1/000/mp-20260630.htm") == "primaria_regulatoria"
 
 
+def test_filings_extranjeros_son_primaria():
+    # mercados no-US: el repositorio regulatorio oficial es primaria (sin esto el extranjero no llegaba a PASS)
+    assert clase_por_url("https://www.hkexnews.hk/listedco/listconews/sehk/2026/0729/2026072900011.pdf") == "primaria_regulatoria"
+    assert clase_por_url("https://sedarplus.ca/csa-party/records/document.html?id=abc") == "primaria_regulatoria"
+    assert clase_por_url("https://www.asx.com.au/asxpdf/20260729/pdf/xyz.pdf") == "primaria_regulatoria"
+
+
 def test_r3_dato_financiero_viejo_sin_contraste_es_review():
     # dato financiero (con ref_metrica) de hace ~12m, sin contraste XBRL, y hay filing más nuevo → REVIEW (1d)
     c = sc.Claim(claim_id="c1", contenido="caja", tipo="hecho", source_url="https://sec.gov/a",

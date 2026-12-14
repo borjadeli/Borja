@@ -11,8 +11,15 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Estado runtime / datos (no es código; pesado)
-data/
+# Estado runtime / datos (no es código; pesado). `data/*` (no `data/`) para poder re-incluir con `!`.
+data/*
+# ...pero el conocimiento CURADO con procedencia (no es estado transitorio) SÍ se versiona.
+# (OJO: .gitignore NO admite comentarios inline — el comentario va en su propia línea.)
+# correcciones manuales de datos (deuda CRWV/MKSI…) — revisables en PR:
+!data/overrides_datos.json
+# análisis exportados para revisión independiente:
+!data/exports/
+!data/exports/**
 
 # SO / editor
 .DS_Store

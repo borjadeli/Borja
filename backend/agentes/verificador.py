@@ -23,7 +23,14 @@ from backend.agentes.schemas import AgentMeta, Check, Dossier, VerificationRepor
 
 # Clase epistémica DERIVADA DEL CÓDIGO (de la URL), no de lo que declare el Analista (auditoría P1, corr. 4).
 _DOM_REGULADOR = ("sec.gov", "nrc.gov", "fda.gov", "ferc.gov", "federalregister.gov", "uspto.gov",
-                  "energy.gov", "treasury.gov", "cftc.gov", "europa.eu")
+                  "energy.gov", "treasury.gov", "cftc.gov", "europa.eu",
+                  # Repositorios REGULATORIOS oficiales de mercados no-US (equivalentes a EDGAR): toda URL es
+                  # un filing primario. Sin esto, un nombre extranjero NUNCA llegaba a PASS (su filing caía como
+                  # 'media_o_busqueda') y quedaba atrapado en REVIEW — por diseño, no por mérito. doc universo-extranjeras.
+                  "hkexnews.hk",        # Hong Kong (HKEX)
+                  "sedarplus.ca", "sedar.com",   # Canadá
+                  "asx.com.au",         # Australia (ASX announcements)
+                  "londonstockexchange.com")     # Reino Unido (RNS)
 _MARCA_PR = ("globenewswire", "prnewswire", "businesswire", "newswire", "accesswire", "/press-release",
              "ir.", "investors.", "/investors")
 

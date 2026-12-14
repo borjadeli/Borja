@@ -1,0 +1,30 @@
+{
+  "CRWV": {
+    "long_term_debt": {
+      "value": 46900000000,
+      "known_at": "2026-11-12",
+      "period_end": "2026-09-30",
+      "fiscal_label": "Q3 2026",
+      "source_name": "SEC 10-Q CoreWeave Q3 2026 (deuda total)",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/0001769628/000176962826000465/crwv-20260930.htm",
+      "document_type": "10-Q",
+      "published_at": "2026-11-12",
+      "verification": "confirmed_by_filing",
+      "note": "companyfacts corta LongTermDebt/LongTermDebtNoncurrent en Q1 2026 ($17.3B); CoreWeave tagea su deuda post-Q1 fuera del estandar GAAP. Deuda total real al 30-sep-2026 = $46.9B (+ $19.3B leases = $66.2B). Ver init_docs memoria: techo estructural de companyfacts."
+    }
+  },
+  "MKSI": {
+    "long_term_debt": {
+      "value": 4050000000,
+      "known_at": "2026-11-05",
+      "period_end": "2026-09-30",
+      "fiscal_label": "Q3 2026",
+      "source_name": "SEC 8-K MKS Q3 2026 + refi feb-2026 (deuda total)",
+      "source_url": "https://www.sec.gov/Archives/edgar/data/0001049502/000119312526447410/mksi-ex99_1.htm",
+      "document_type": "8-K",
+      "published_at": "2026-11-05",
+      "verification": "confirmed_by_filing",
+      "note": "el pack long_term_debt ($2.38B) es solo la deuda NO corriente: $1.4B de convertibles se reclasificaron a CORTO plazo (gatillo de precio >$200.58 cumplido en Q2). Deuda TOTAL ~$4.05B (net ~$3.48B, ~3x EBITDA). Se usa como proxy de deuda total para que el EV refleje el apalancamiento completo."
+    }
+  }
+}

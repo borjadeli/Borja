@@ -132,6 +132,21 @@ def test_packet_rinde_riesgo_conjunto():
     assert "capex de IA" in txt            # pregunta de estrés presente
 
 
+def test_idiosincratico_exento_del_cap():
+    # doc 99 Fase 1: `idiosincratico` es una carga VÁLIDA (el nombre está clasificado → pasa el fail-closed del
+    # gate) pero NO acumula exposición → EXENTO del cap. Un nombre con driver real (regulatorio_salud) sí suma.
+    from backend.agentes.auditoria_cartera import exposicion_ponderada, factores_excedidos
+    pesos = {"OSCR": 0.03, "XX": 0.10, "YY": 0.12, "OKLO": 0.20, "NBIS": 0.15}
+    cargas = {"OSCR": {"regulatorio_salud": 1.0}, "XX": {"idiosincratico": 1.0}, "YY": {"idiosincratico": 1.0},
+              "OKLO": {"ai_datacenter_capex": 1.0}, "NBIS": {"ai_datacenter_capex": 1.0}}
+    exp = exposicion_ponderada(pesos, cargas)
+    assert "idiosincratico" not in exp                       # 22% en idiosincratico, pero NO figura (exento)
+    assert abs(exp["regulatorio_salud"] - 0.03) < 1e-9       # driver real sí suma
+    assert abs(exp["ai_datacenter_capex"] - 0.35) < 1e-9
+    over, _ = factores_excedidos(pesos, cargas, cap=0.30)
+    assert over == {"ai_datacenter_capex"}                   # solo el driver real excedido; idiosincratico nunca cappea
+
+
 def test_perdida_por_factor():
     from backend.agentes.auditoria_cartera import perdida_por_factor
     pesos = {"OKLO": 0.10, "NBIS": 0.10}

@@ -116,6 +116,8 @@ taxonomia_factores:                   # ~8 drivers; el Analista elige de acá (1
   - demanda_nuclear                  # despliegue de SMR / energía nuclear
   - cadena_semis                     # suministro/demanda de semiconductores
   - espacio_lanzamiento              # cadencia de lanzamientos / contratos espaciales
+  - regulatorio_salud                # política/regulación de salud (ACA, subsidios, risk-adjustment, morbilidad) — agrupa aseguradoras de salud
+  - idiosincratico                   # doc 99: "sin driver compartido con el resto del universo" — EXENTO del cap (no correlaciona). Para no-cuello genuinamente idiosincráticos; NO es un comodín para esquivar el cap
 
 # --- Reglas de riesgo que ANTES eran "juicio del auditor" y ahora son números (doc 55 §4.4) ---
 turnover_max_semana: 0.25      # rotación máxima semanal (suma de |Δpeso|) — CABLEADO: bloquea aumentos

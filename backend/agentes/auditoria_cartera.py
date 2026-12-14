@@ -12,6 +12,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# doc 99 Fase 1: factor "sin driver compartido" para no-cuello genuinamente idiosincráticos. Es una CARGA válida
+# (pasa el fail-closed del gate: el nombre está clasificado) pero NO acumula exposición → EXENTO del cap por
+# factor (no correlaciona con nada, no puede romper un cap). El operador lo controla vía la taxonomía del IPS.
+FACTOR_IDIOSINCRATICO = "idiosincratico"
+
 
 @dataclass
 class ExposicionFactor:
@@ -30,6 +35,8 @@ def exposicion_ponderada(pesos: dict[str, float], cargas: dict[str, dict[str, fl
         if w <= 0:
             continue
         for f, s in (cargas.get(tk.upper(), {}) or {}).items():
+            if f == FACTOR_IDIOSINCRATICO:   # doc 99: "sin driver compartido" → NO acumula (exento del cap y de D3)
+                continue
             acc[f] = round(acc.get(f, 0.0) + w * max(0.0, min(1.0, s)), 6)
     return acc
 

@@ -176,6 +176,10 @@ class Agente:
 
             tu = _buscar_tool_use(resp, emisor)
             if tu is not None:
+                if getattr(resp, "stop_reason", None) == "max_tokens":   # tool_use truncado → input parcial
+                    _log.warning("%s: tool '%s' truncado por max_tokens=%s → descarto (sin emisión)",
+                                 self.nombre, emisor, max_tokens)
+                    return None, list(dict.fromkeys(fuentes)), self._meta_acc(acc)
                 return tu.input, list(dict.fromkeys(fuentes)), self._meta_acc(acc)
             if getattr(resp, "stop_reason", None) == "pause_turn":
                 messages.append({"role": "assistant", "content": resp.content})
@@ -213,6 +217,10 @@ class Agente:
                     if getattr(b, "type", None) == "tool_use"]
             emit = next((b for b in usos if getattr(b, "name", None) == emisor), None)
             if emit is not None:
+                if getattr(resp, "stop_reason", None) == "max_tokens":   # tool_use truncado → input parcial
+                    _log.warning("%s: tool '%s' truncado por max_tokens=%s → descarto (sin emisión)",
+                                 self.nombre, emisor, max_tokens)
+                    return None, self._meta_acc(acc)
                 return emit.input, self._meta_acc(acc)
             if getattr(resp, "stop_reason", None) == "pause_turn":
                 messages.append({"role": "assistant", "content": resp.content})
@@ -299,13 +307,14 @@ def resp_texto(texto: str, usage: FakeUsage, model: str = "fake") -> _FakeResp:
 
 
 def resp_tool(nombre: str, entrada: dict, usage: FakeUsage, *, urls: list[str] | None = None,
-              model: str = "fake") -> _FakeResp:
-    """Respuesta que EMITE el tool `nombre` (stop_reason tool_use), opcionalmente con URLs de búsqueda."""
+              model: str = "fake", stop_reason: str = "tool_use") -> _FakeResp:
+    """Respuesta que EMITE el tool `nombre` (stop_reason tool_use), opcionalmente con URLs de búsqueda.
+    `stop_reason="max_tokens"` simula un tool_use truncado (input parcial)."""
     content: list = []
     if urls:
         content.append(_WSResultBlock(content=[_WSItem(url=u) for u in urls]))
     content.append(_ToolUseBlock(name=nombre, input=entrada))
-    return _FakeResp(content=content, model=model, usage=usage, stop_reason="tool_use")
+    return _FakeResp(content=content, model=model, usage=usage, stop_reason=stop_reason)
 
 
 def resp_sin_emitir(usage: FakeUsage, *, urls: list[str] | None = None, model: str = "fake",

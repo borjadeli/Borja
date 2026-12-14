@@ -519,7 +519,11 @@ def main() -> int:
         for a in res.decision.acciones:
             print(f"  {a.ticker:6} {a.accion:9} peso {a.peso_objetivo:.1%} conv {a.conviccion_0_1:.2f} "
                   f"— {(a.tesis or '')[:80]}")
-    fichaless = [fs for fs in (scores_op or []) if fs.score is not None][:8]
+    # FICHA-LESS de verdad: el radar de oportunidad puntúa nombres sin mirar si ya tienen ficha, así que
+    # hay que excluir los dossiers considerados (si no, listaba nombres YA analizados/comprados como si el
+    # PM tuviera que pedirles un deep — engañoso para el operador).
+    _con_ficha = set(res.dossiers_considerados or [])
+    fichaless = [fs for fs in (scores_op or []) if fs.score is not None and fs.ticker not in _con_ficha][:8]
     if fichaless:
         print("oportunidades FICHA-LESS que vio el PM (abajo del corte de auto-deep; puede SOLICITAR_DEEP):")
         for fs in fichaless:

@@ -19,7 +19,12 @@ from backend.agentes.schemas import AgentMeta, Dossier
 from backend.agentes.tasas_base import render_tabla as _tabla_tasas_base
 
 _log = logging.getLogger("agentes.analista")
-PROMPT_VERSION = "analista_v1"
+PROMPT_VERSION = "analista_v1_sector"   # doc 99 Fase 1: marco sectorial generalizado (de cuello a sector)
+# Versiones de prompt que YA llevan el marco sectorial nuevo (doc 99). Un dossier con OTRA versión (p.ej.
+# "analista_v1", "flat_claudecode_v1") es LEGACY: su análisis de posición está enmarcado en "cuello", no en
+# sector/cadena de valor → el PM lo marca y lo trata con cautela en su lectura de sector (migración gradual,
+# sin invalidar el cache; se completa en el próximo deep/delta).
+VERSIONES_MARCO_SECTORIAL = frozenset({"analista_v1_sector", "analista_v1_flat"})
 _PROMPT = (Path(__file__).resolve().parent.parent.parent / "prompts" / "analista_v1.md").read_text()
 
 WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 6}

@@ -281,7 +281,19 @@ def pm_view(request: Request):
             "pm_tesis": getattr(dec, "tesis", None),
         })
     decisiones.sort(key=lambda r: (r["conviccion"] is None, -(r["conviccion"] or 0.0)))
-    ctx.update({"decisiones": decisiones, "n": len(decisiones)})
+    # Digest semanal advisory (el resumen que se mailea los lunes): el más reciente de data/digests/.
+    digest_texto, digest_fecha = None, None
+    try:
+        from pathlib import Path as _P
+        archivos = sorted(_P("data/digests").glob("digest_*.txt"))
+        if archivos:
+            ultimo = archivos[-1]
+            digest_texto = ultimo.read_text(encoding="utf-8")
+            digest_fecha = ultimo.stem.replace("digest_", "")
+    except Exception:  # noqa: BLE001 — el digest es informativo, no debe tumbar la vista
+        digest_texto = None
+    ctx.update({"decisiones": decisiones, "n": len(decisiones),
+                "digest_texto": digest_texto, "digest_fecha": digest_fecha})
     return templates.TemplateResponse("pm.html", ctx)
 
 
@@ -297,9 +309,14 @@ def universo(
     # v2: el universo REAL es el roster `NxEmpresa` (192) del ledger, enriquecido con las fichas v2 que existan
     # (ficha_store, ~pocas con nivel/tesis/cuello). Reemplaza la tabla `Ficha` v1 (congelada en oct-2026).
     from backend.agentes.ficha_store import StoreFichas
+    from backend.agentes.orquestador import CacheDossiers, _CACHE_PATH
     from backend.ledger.models import NxEmpresa
 
     fichas_v2 = StoreFichas().todos()
+    # Dossiers del comité (análisis crudo): una empresa puede estar ANALIZADA (tiene dossier) sin ser ficha viva.
+    # Distinguimos los tres estados en la vista: ficha viva · solo dossier · sin análisis.
+    dossiers = CacheDossiers(path=_CACHE_PATH).todos()
+    dossier_por_tk = {tk.upper(): e for tk, e in dossiers.items()}
     fichas_data = []
     with session_scope() as s:                      # leer los atributos ORM DENTRO de la sesión (evita DetachedInstance)
         for e in s.query(NxEmpresa).all():
@@ -316,6 +333,12 @@ def universo(
             ev = getattr(pte, "e_v", None) if pte else None
             conflicted = bool(getattr(fv, "datos_conflicted", False)) if fv is not None else False
             comprable = (zona == "COMPRA" and getattr(fv, "estado", None) == "VIGENTE" and not conflicted)
+            # dossier del comité (analizada aunque no sea ficha viva): fecha + veredicto del Verificador
+            de = dossier_por_tk.get(e.ticker.upper())
+            fecha_dossier = getattr(de, "fecha", None) if de is not None else None
+            if fecha_dossier:
+                fecha_dossier = str(fecha_dossier)[:10]
+            veredicto_dossier = getattr(getattr(de, "verif", None), "veredicto", None) if de is not None else None
             fichas_data.append({
                 "ticker": e.ticker,
                 "nombre": e.nombre or "",
@@ -333,6 +356,10 @@ def universo(
                 "driver_macro": getattr(fv, "cuello", None) or "",
                 "fecha_deep": getattr(fv, "fecha_deep", None),
                 "tiene_ficha": fv is not None,
+                "sector_legacy": bool(getattr(fv, "contexto_sectorial_legacy", False)) if fv is not None else False,
+                "tiene_dossier": de is not None,
+                "fecha_dossier": fecha_dossier,
+                "veredicto_dossier": veredicto_dossier,
             })
 
     # filtros en Python (el roster es chico)
@@ -343,8 +370,8 @@ def universo(
     if q:
         qu = q.upper()
         fichas_data = [f for f in fichas_data if qu in f["ticker"].upper() or qu in (f["nombre"] or "").upper()]
-    # las que tienen ficha v2 arriba, después alfabético
-    fichas_data.sort(key=lambda f: (not f["tiene_ficha"], f["ticker"]))
+    # orden: ficha viva primero, después analizadas (solo dossier), después sin análisis; alfabético dentro
+    fichas_data.sort(key=lambda f: (not f["tiene_ficha"], not f["tiene_dossier"], f["ticker"]))
 
     estados_posibles = sorted({f["estado"] for f in fichas_data if f["estado"]})
     sectores_lista = sorted({f["sector"] for f in fichas_data if f["sector"] and f["sector"] != "—"})

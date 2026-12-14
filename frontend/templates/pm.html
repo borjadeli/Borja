@@ -11,6 +11,18 @@
       Verificador). Ordenados por convicción. El PM sizea bajo el IPS; el Auditor cuestiona.</div>
   </div>
 
+  {% if digest_texto %}
+  <details class="bb-card" open>
+    <summary class="bb-card-header cursor-pointer flex items-center gap-3">
+      <h3 class="flex-1">Digest semanal advisory{% if digest_fecha %} · {{ digest_fecha }}{% endif %}</h3>
+      <span class="text-[10px] uppercase tracking-wide text-slate-400">resumen del ciclo</span>
+    </summary>
+    <div class="px-5 py-4">
+      <pre class="font-mono text-[11px] leading-relaxed text-slate-700 whitespace-pre-wrap">{{ digest_texto }}</pre>
+    </div>
+  </details>
+  {% endif %}
+
   {% if decisiones %}
   {% for d in decisiones %}
   <div class="bb-card">

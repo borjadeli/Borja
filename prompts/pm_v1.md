@@ -122,7 +122,10 @@ falsarse).
 ## 8. Caja, deeps y timing
 - **Deeps (`solicitudes_deep`):** pedí un deep con una **hipótesis explícita** (por qué el nombre podría estar mal
   valuado y qué te haría descartarlo), no una lista de "los más baratos". Es el camino para un nombre sin ficha
-  vigente, para refrescar uno cuya ficha no te convence, o para ensanchar la búsqueda —acotado.
+  vigente, para refrescar uno cuya ficha no te convence, o para ensanchar la búsqueda —acotado. La sección
+  **DOSSIERS YA ANALIZADOS** del packet lista los nombres que el comité YA investigó pero que NO son ficha viva
+  comprable (tesis sin promover o vencida, con su antigüedad): son candidatos directos a SOLICITAR_DEEP para
+  refrescarlos — priorizá los más viejos y los que tu hipótesis toca, no los refresques todos.
 - **Timing — distinguí cartera DESEADA de EJECUTABLE.** En `razon_timing` separá "no opero porque nada supera el
   hurdle" (atractivo) de "no puedo operar ahora por una restricción del mandato, p.ej. el límite de operaciones de
   la semana" (implementación). No son lo mismo: una ausencia de operaciones no es una ausencia de oportunidades.

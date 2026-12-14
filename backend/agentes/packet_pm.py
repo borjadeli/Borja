@@ -31,6 +31,7 @@ class ResumenPosicion:
     tesis: str | None = None
     fecha_deep: str | None = None       # cuándo se investigó la tesis (edad de la ficha — la IA: el PM debe verla)
     variant: dict | None = None         # D5 (doc 95 §5): dónde el análisis difiere del consenso
+    contexto_sectorial_legacy: bool = False   # doc 99: tesis anterior al marco sectorial → contexto sector/competencia con cautela
 
 
 @dataclass
@@ -45,6 +46,7 @@ class PaquetePM:
     banca_en_zona: list[ResumenPosicion] = field(default_factory=list)   # candidatas a ENTRADA (ficha en COMPRA)
     radar: list[ResumenPosicion] = field(default_factory=list)           # VIGENTE no-tenencia FUERA de zona COMPRA
     oportunidades_top: list[dict] = field(default_factory=list)          # top score ficha-less (nuevas)
+    dossiers_sin_ficha: list[dict] = field(default_factory=list)         # YA analizados por el comité, SIN ficha viva → SOLICITAR_DEEP refresca
     alertas: list[dict] = field(default_factory=list)                    # recorte/rotación/deterioro/falsador
     decisiones_previas: list[dict] = field(default_factory=list)         # última acción del PM + por qué
     presupuesto: dict = field(default_factory=dict)
@@ -69,7 +71,8 @@ def _resumen_de_ficha(f, *, peso: float) -> ResumenPosicion:
         gatillo_compra=(g.compra if g else None), gatillo_recorte=(g.recorte if g else None),
         falsador=fals.get("afirmacion"), falsador_estado=fals.get("estado"),
         tesis=(f.tesis_resumen or "")[:240], fecha_deep=getattr(f, "fecha_deep", None),
-        variant=getattr(f, "variant", None))
+        variant=getattr(f, "variant", None),
+        contexto_sectorial_legacy=bool(getattr(f, "contexto_sectorial_legacy", False)))
 
 
 def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: float, equity: float,
@@ -77,9 +80,10 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      presupuesto: dict | None = None, concentraciones: dict | None = None,
                      tickers_etf: set[str] | None = None, as_of: date | None = None,
                      data_cutoff: str | None = None, exposicion_supuestos=None,
-                     correlaciones=None, track_decisiones=None) -> PaquetePM:
+                     correlaciones=None, track_decisiones=None, dossiers: dict | None = None) -> PaquetePM:
     """Arma el packet. `fichas`: {ticker: Ficha}. `posiciones`: {ticker: peso} del ledger. `scores`: FilaScore
-    de P1 (oportunidades ficha-less). TODO con un solo corte (`data_cutoff`)."""
+    de P1 (oportunidades ficha-less). `dossiers`: {ticker: {fecha, veredicto}} del cache del comité → los que YA
+    se analizaron pero NO son ficha viva comprable, para que el PM pida SOLICITAR_DEEP. TODO con un solo corte."""
     as_of = as_of or date.today()
     etf = {t.upper() for t in (tickers_etf or set())}
     pos_u = {t.upper(): w for t, w in posiciones.items()}
@@ -155,6 +159,25 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                                        "crecimiento_yoy": getattr(fs, "crecimiento_yoy", None)})
         if len(pack.oportunidades_top) >= 15:     # 10→15 (operador 2026-11-24): más candidatos para ampliar
             break
+
+    # DOSSIERS YA ANALIZADOS sin ficha viva (doc 85 F2): el comité investigó el nombre pero no es ficha viva
+    # comprable (nunca se promovió, o la ficha quedó EN_REVISION/VENCIDA). El PM NO puede comprarlos, pero los VE
+    # para pedir SOLICITAR_DEEP y refrescarlos a ficha viva. Ordenados por dossier MÁS VIEJO primero (los primeros
+    # candidatos a refrescar). Excluye los que ya son ficha viva (los ve por banca/radar) y las tenencias.
+    for tk, info in sorted((dossiers or {}).items(),
+                           key=lambda kv: (kv[1] or {}).get("fecha") or "9999"):
+        tku = tk.upper()
+        if tku in con_ficha or tku in pos_u:
+            continue
+        fecha = (info or {}).get("fecha")
+        edad = None
+        if fecha:
+            try:
+                edad = (as_of - date.fromisoformat(str(fecha)[:10])).days
+            except Exception:  # noqa: BLE001
+                edad = None
+        pack.dossiers_sin_ficha.append({"ticker": tku, "fecha": (str(fecha)[:10] if fecha else None),
+                                        "veredicto": (info or {}).get("veredicto"), "edad_dias": edad})
     return pack
 
 
@@ -223,13 +246,20 @@ def render_packet(pack: PaquetePM) -> str:
                  f"{f['ret_esp'] if f['ret_esp'] is not None else '—'} · downside "
                  f"{f['downside'] if f['downside'] is not None else '—'}{marca}")
     L.append("")
+    if any(getattr(r, "contexto_sectorial_legacy", False)
+           for r in (pack.posiciones + pack.banca_en_zona + pack.radar)):
+        L.append("⚠ Las fichas marcadas 'sector-LEGACY' (doc 99) se analizaron con la metodología ANTERIOR: la "
+                 "posición competitiva está enmarcada en 'cuello', NO en sector/cadena de valor. Su economía y "
+                 "falsador son válidos; tratá su contexto de sector/competencia con cautela y pedí un re-deep "
+                 "(SOLICITAR_DEEP) si ese contexto es decisivo para sizar. NO es lo mismo que las fichas nuevas.")
     L.append("TENENCIAS (1 línea c/u — tesis / zona / retorno esperado / pérdida bear / falsador / edad de la tesis):")
     for r in pack.posiciones:
         L.append(f"- {r.ticker} {r.peso:.1%} [{r.estado_tesis}/{r.zona}] ret_esp "
                  f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · bear "
                  f"{r.perdida_bear if r.perdida_bear is not None else '—'} · {r.exige_el_precio or ''}"
                  + (f" · falsador: {r.falsador}" if r.falsador else "")
-                 + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else ""))
+                 + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
+                 + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
         lv = _linea_variant(r)
         if lv:
             L.append(lv)
@@ -239,7 +269,8 @@ def render_packet(pack: PaquetePM) -> str:
             L.append(f"- {r.ticker} precio {r.precio} ≤ compra {r.gatillo_compra} · ret_esp "
                      f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
-                     + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else ""))
+                     + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
+                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
             if r.tesis:
                 L.append(f"    tesis: {r.tesis}")
             lv = _linea_variant(r)
@@ -254,7 +285,8 @@ def render_packet(pack: PaquetePM) -> str:
             L.append(f"- {r.ticker} [{r.zona}] precio {r.precio} vs compra {r.gatillo_compra} ({dist} del gatillo) · "
                      f"ret_esp {r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
-                     + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else ""))
+                     + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
+                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
     if pack.oportunidades_top:
         L.append("\nOPORTUNIDADES NUEVAS (sin ficha, abajo del corte de auto-deep) — si alguna te interesa, "
                  "SOLICITAR_DEEP (no se puede comprar sin ficha):")
@@ -269,6 +301,14 @@ def render_packet(pack: PaquetePM) -> str:
             L.append(f"    datos: mkt_cap {mc} · EV/ventas {_f(o.get('ev_ventas'),'x')} · "
                      f"crec_yoy {_f(o.get('crecimiento_yoy'), pct=True)} · brecha {_f(o.get('brecha_raw'), pct=True)} · "
                      f"runway {_f(o.get('runway_meses'),'m')}")
+    if pack.dossiers_sin_ficha:
+        L.append("\nDOSSIERS YA ANALIZADOS (el comité los investigó pero NO son ficha viva comprable — tesis "
+                 "sin promover o vencida). NO se pueden comprar sin refrescar; si alguno te interesa, SOLICITAR_DEEP "
+                 "para volverlo ficha viva. Ordenados del dossier MÁS VIEJO al más nuevo:")
+        for d in pack.dossiers_sin_ficha:
+            edad = f"{d['edad_dias']}d" if d.get("edad_dias") is not None else "edad N/D"
+            vere = (d.get("veredicto") or "?").upper()
+            L.append(f"- {d['ticker']} · dossier {d.get('fecha') or '—'} ({edad}) · verif {vere}")
     if pack.alertas:
         L.append("\nALERTAS:")
         for a in pack.alertas:

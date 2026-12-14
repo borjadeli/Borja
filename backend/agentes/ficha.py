@@ -114,6 +114,8 @@ class Ficha:
                                         # (triangulación 2ª IA): el poller compara eventos contra max(conocido_hasta,
                                         # fecha_deep) → un re-deep frena el loop de EN_REVISION; da TTL a extranjeros sin XBRL
     datos_conflicted: bool = False      # r9: banderas CONFLICTED (acciones feed≠XBRL, etc.) → NO comprable sin re-verificar
+    contexto_sectorial_legacy: bool = False   # doc 99: dossier anterior al marco sectorial (posición en 'cuello', NO en
+                                        # sector/cadena de valor) → el PM lo trata con cautela y puede pedir re-deep
     # reloj RÁPIDO (del código) — None hasta recalcular
     puente: Puente | None = None
     gatillos: Gatillos | None = None
@@ -453,6 +455,11 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                        "consecuencia": getattr(fals, "consecuencia", "REVISION") or "REVISION",
                        "estado": "OK"}]
     fdeep = _fecha_investigacion(dossier, hoy)
+    # doc 99: marcar si el dossier es anterior al marco sectorial (prompt_version fuera del set nuevo) → el PM lo
+    # ve y trata su contexto de sector/competencia con cautela. Import local para evitar el ciclo ficha↔analista.
+    from backend.agentes.analista import VERSIONES_MARCO_SECTORIAL
+    _pv = getattr(getattr(dossier, "meta", None), "prompt_version", "") or ""
+    legacy_sector = _pv not in VERSIONES_MARCO_SECTORIAL
     ficha = Ficha(
         ticker=ticker.upper(), nivel=nivel, clase_d4=clase, cuello=cuello, cobertura_datos=cobertura,
         tesis_resumen=(getattr(dossier, "negocio_y_posicion_cuello", "") or "")[:600],
@@ -464,7 +471,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         escenarios=escen, dilucion_total=dil, deuda_neta=deuda_neta, acciones=acciones, caja=caja,
         instrumentos=instrumentos,
         falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=fdeep,
-        datos_conflicted=datos_conflicted,
+        datos_conflicted=datos_conflicted, contexto_sectorial_legacy=legacy_sector,
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
         variant=(_variant_a_dict(getattr(dossier, "variant", None))),
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])

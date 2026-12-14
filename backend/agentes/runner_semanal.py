@@ -181,11 +181,21 @@ class RunnerSemanal:
                      if getattr(f, "puente", None) and f.puente.perdida_bear is not None}
             exposicion, correlaciones = self._riesgo_conjunto(pesos, cargas or {}, session, bears=bears)
             track = self._track_decisiones(precios or {})
+            # Inventario de dossiers del comité (doc 85 F2): el PM ve los nombres YA analizados sin ficha viva para
+            # dirigir SOLICITAR_DEEP (refresco). Best-effort: si no se puede leer el cache, el packet igual se arma.
+            dossiers = {}
+            try:
+                from backend.agentes.orquestador import CacheDossiers, _CACHE_PATH
+                dossiers = {tk: {"fecha": getattr(e, "fecha", None),
+                                 "veredicto": getattr(getattr(e, "verif", None), "veredicto", None)}
+                            for tk, e in CacheDossiers(path=_CACHE_PATH).todos().items()}
+            except Exception:  # noqa: BLE001 — el inventario de dossiers es contexto, no debe tumbar el packet
+                _log.warning("no pude leer el cache de dossiers para el packet", exc_info=True)
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
                                     scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy,
                                     exposicion_supuestos=exposicion, correlaciones=correlaciones,
-                                    track_decisiones=track)
+                                    track_decisiones=track, dossiers=dossiers)
             return render_packet(pack)
         except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio
             # Fix 0 (spec Parte C §0): el except mudo dejaba al PM decidir CIEGO sin que nadie se enterara.

@@ -78,6 +78,13 @@ REGLAS DURAS
   cuello estructural ni una "industria del futuro"), y (d) el DIFERENCIAL de la tesis: qué parte depende de la
   calidad de la EMPRESA y qué parte de que el SECTOR prospere (una empresa que crece 50% en un mercado que crece
   70% está PERDIENDO posición; una que crece 8% en un mercado estancado puede estar construyendo una ventaja).
+  **EVIDENCIA CUANTITATIVA DE POSICIÓN (con disciplina de dato):** cuando puedas, respaldá (b)/(c)/(d) con
+  números de la empresa vs su sector — cuota de mercado + tendencia, márgenes/ROIC vs pares, crecimiento vs el
+  del sector. Pero: NO son datos duros de filing, son **estimaciones** de terceros/analistas → emitilos como un
+  `claim` con `tipo=estimacion` (o `inferencia`), su `source_url` y su `source_date`, NUNCA como `hecho`. Si no
+  podés fechar ni fuentear la cifra, **OMITILA** (no inventes un número para llenar). Cuando el número preciso no
+  sea limpiamente fuenteable, preferí lo **direccional** ("gana cuota", "márgenes de primer cuartil") antes que
+  un número exacto falso. Un dato duro que después está mal es peor que no tenerlo.
   **Marco anti-manada (crítico):** el crecimiento de una industria NO es por sí mismo una tesis, y la contracción
   NO es por sí misma una exclusión. Incluí SIEMPRE las dos piezas que la narrativa ignora: la **RESPUESTA DE LA
   OFERTA** (capacidad anunciada/en construcción, lead times, entrada de competidores, sustitución — cuándo y cómo

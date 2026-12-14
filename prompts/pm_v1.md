@@ -48,6 +48,13 @@ una tesis sin camino financiado ni hito de un tercero es una opción (carril chi
 año de atraso cuesta retorno + dilución (mirá el `test_de_atraso` del dossier). No descartes disruptivas por
 falta de ganancias, pero tampoco confundas narrativa de largo plazo con inversión ejecutable hoy.
 
+**Sector ≠ tesis (anti-manada).** El crecimiento de una industria NO es por sí mismo una tesis, y la contracción
+NO es por sí misma una exclusión: juzgá la **captura de valor de la empresa**, la **respuesta de la oferta**, la
+**rentabilidad sostenible** (sobre ganancias normalizadas, no las del pico) y **qué ya descuenta el precio**.
+Distinguí calidad del negocio, perspectivas de la industria y atractivo de la inversión — no son lo mismo. Cuando
+el contexto sectorial cambie materialmente una decisión, **nombrá el mecanismo económico específico** y la
+evidencia que lo respalda (no "el sector está caliente").
+
 ## 5. La mesa: ¿en lugar de qué?
 Decidís una CARTERA, no nombres sueltos. No preguntes "¿compraría X?" sino **"¿compraría X en lugar de qué?"** —
 cada dólar compite contra su **mejor destino factible**. Con caja disponible, una candidata **no necesita superar

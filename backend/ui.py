@@ -266,7 +266,7 @@ def pm_view(request: Request):
             "ticker": tk, "fecha": e.fecha, "conviccion": d.conviccion_0_1,
             "clasificacion": inv.analyst_classification if inv else None,
             "veredicto": getattr(v, "veredicto", None),
-            "negocio": d.negocio_y_posicion_cuello,
+            "negocio": d.negocio_y_posicion,
             "valuacion": d.valuacion_que_exige_el_precio,
             "bull": d.bull.tesis if d.bull else None,
             "bear": d.bear.tesis if d.bear else None,

@@ -139,7 +139,7 @@ def _emitir_dossier_schema() -> dict:
     # checkpoint a 12m (D4-B doc 98): proyección EXPLÍCITA → habilita calibración verdadera del Analista.
     checkpoint_12m = _obj({"tipo_metrica": _S, "valor": {"type": ["number", "null"]}, "period_end": _S})
     return _obj({
-        "negocio_y_posicion_cuello": _S,
+        "negocio_y_posicion": _S,
         "claims": {"type": "array", "items": claim},
         "tesis_claims_soporte": {"type": "array", "items": _S},
         "valuacion_que_exige_el_precio": _S,
@@ -236,7 +236,7 @@ def _render_previo(d: Dossier) -> str:
                   f"precio_ref={uw.precio_referencia} · banda_inputs={uw.banda_inputs} · status={uw.status}")
     else:
         uw_str = "\nUnderwriting previo: (ninguno — derivalo de cero)"
-    return (f"Negocio/cuello: {d.negocio_y_posicion_cuello}\n"
+    return (f"Negocio/posición: {d.negocio_y_posicion}\n"
             f"Qué exige el precio: {d.valuacion_que_exige_el_precio}\n"
             f"Bull: {d.bull.tesis}\nBear: {d.bear.tesis}\n"
             f"Falsador: {d.falsador.afirmacion} (límite {d.falsador.fecha_limite})\n"

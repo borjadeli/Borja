@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 VerificationLit = Literal[
     "confirmed_by_filing", "company_statement", "media_report",
@@ -272,9 +272,16 @@ class Checkpoint12m(BaseModel):
 
 
 class Dossier(BaseModel):
+    # populate_by_name: acepta tanto el nombre del campo nuevo como el alias viejo del JSON cacheado (doc 99 Fase 1).
+    model_config = ConfigDict(populate_by_name=True)
+
     meta: AgentMeta
     ticker: str
-    negocio_y_posicion_cuello: str
+    # doc 99 Fase 1 (generalización B): el análisis de posición deja de estar atado al CUELLO — ahora es la
+    # posición de la empresa en su SECTOR/cadena de valor (el cuello es un caso opcional). Alias para leer los
+    # dossiers cacheados con la clave vieja (`negocio_y_posicion_cuello`) sin re-deep.
+    negocio_y_posicion: str = Field(
+        validation_alias=AliasChoices("negocio_y_posicion", "negocio_y_posicion_cuello"))
     claims: list[Claim] = Field(default_factory=list, description="afirmaciones individualizadas y citadas")
     tesis_claims_soporte: list[str] = Field(
         default_factory=list, description="claim_ids que sostienen la tesis central (gate del Verificador)")
@@ -296,6 +303,11 @@ class Dossier(BaseModel):
     variant: VariantPerception | None = None         # D5 (doc 95 §5): dónde difiere del consenso; None = legacy
     checkpoint_12m: Checkpoint12m | None = None      # D4-B (doc 98): proyección explícita a 12m; None = legacy
     conviccion_0_1: float = Field(ge=0, le=1)
+
+    @property
+    def negocio_y_posicion_cuello(self) -> str:
+        """Compat de lectura tras el rename (doc 99 Fase 1): código/ops viejos que leían `_cuello` siguen andando."""
+        return self.negocio_y_posicion
 
 
 # --------------------------------------------------------------------------- 5. Bear / Red team

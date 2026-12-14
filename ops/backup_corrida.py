@@ -88,7 +88,7 @@ def _fmt_dossier(tk: str, e: dict) -> list[str]:
     L = [f"### {tk}  —  dossier {e.get('fecha','?')}  ·  veredicto **{v.get('veredicto','?').upper()}**"]
     if v.get("flags_supervivencia"):
         L.append(f"- ⚑ flags supervivencia: {', '.join(v['flags_supervivencia'])}")
-    L.append(f"- **Negocio / posición en el cuello:** {d.get('negocio_y_posicion_cuello','')}")
+    L.append(f"- **Negocio / posición:** {d.get('negocio_y_posicion', d.get('negocio_y_posicion_cuello', ''))}")
     L.append(f"- **Valuación que exige el precio:** {d.get('valuacion_que_exige_el_precio','')}")
     L.append(f"- **Bull:** {_fmt_tesis(d.get('bull',''))}")
     L.append(f"- **Bear:** {_fmt_tesis(d.get('bear',''))}")

@@ -112,7 +112,7 @@ def _render_dossiers(dossiers: list[tuple[Dossier, VerificationReport]],
                 f"  · test de atraso: {inv.test_de_atraso}")
         out.append(
             f"### {d.ticker}  [{v.veredicto.upper()}]  (convicción analista {d.conviccion_0_1:.2f})\n"
-            f"- Negocio/cuello: {d.negocio_y_posicion_cuello}\n"
+            f"- Negocio/posición: {d.negocio_y_posicion}\n"
             f"- Valuación que exige el precio: {d.valuacion_que_exige_el_precio}\n"
             f"- Bull: {d.bull.tesis}\n- Bear: {d.bear.tesis}\n"
             f"- Falsador del analista: {d.falsador.afirmacion} (límite {d.falsador.fecha_limite})\n"

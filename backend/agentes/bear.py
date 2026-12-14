@@ -50,7 +50,7 @@ def _render_dossier_sin_conviccion(d: Dossier) -> str:
     """El Bear ve el dossier SIN la convicción (anti-anclaje, doc 54 §4.4)."""
     claims = "\n".join(f"  [{c.claim_id}|{c.tipo}|{c.materiality}] {c.contenido} ({c.source_url or 's/fuente'})"
                        for c in d.claims)
-    return (f"Negocio/cuello: {d.negocio_y_posicion_cuello}\n"
+    return (f"Negocio/posición: {d.negocio_y_posicion}\n"
             f"Valuación (qué exige el precio): {d.valuacion_que_exige_el_precio}\n"
             f"Bull: {d.bull.tesis} | supuestos: {', '.join(d.bull.supuestos)}\n"
             f"Bear (del analista): {d.bear.tesis}\n"

@@ -71,14 +71,31 @@ REGLAS DURAS
   pronóstico de CORTO plazo, NO el terminal: del terminal no se puede deducir el año 1. Si de verdad no podés
   proyectar 12m (pre-revenue sin tracción), dejá `valor` en null. Para EBITDA, usá uno GAAP-reconciliable (op.
   income + D&A), NO "EBITDA ajustado" (no se puede contrastar contra el XBRL).
+- `negocio_y_posicion` (negocio y posición en el SECTOR — para CUALQUIER empresa, sea o no de un "cuello"):
+  describí (a) el MODELO ECONÓMICO (cómo gana dinero de verdad), (b) DÓNDE SE CAPTURA EL VALOR en la cadena y
+  por qué ESTA empresa lo retiene y no sus clientes/proveedores/competidores, (c) la VENTAJA competitiva y su
+  durabilidad (costo, escala, switching costs, red, regulación, asignación de capital — un moat NO requiere un
+  cuello estructural ni una "industria del futuro"), y (d) el DIFERENCIAL de la tesis: qué parte depende de la
+  calidad de la EMPRESA y qué parte de que el SECTOR prospere (una empresa que crece 50% en un mercado que crece
+  70% está PERDIENDO posición; una que crece 8% en un mercado estancado puede estar construyendo una ventaja).
+  **Marco anti-manada (crítico):** el crecimiento de una industria NO es por sí mismo una tesis, y la contracción
+  NO es por sí misma una exclusión. Incluí SIEMPRE las dos piezas que la narrativa ignora: la **RESPUESTA DE LA
+  OFERTA** (capacidad anunciada/en construcción, lead times, entrada de competidores, sustitución — cuándo y cómo
+  responde la oferta) y **QUÉ PAGA YA EL MERCADO** por el sector sobre ganancias **NORMALIZADAS** (no las del pico
+  del ciclo: en un cíclico el múltiplo trailing engaña, parece barato justo en el pico). Y el **CONTRAFÁCTICO** de
+  la narrativa dominante: ¿cómo podría decepcionar este sector que todos aman? ¿cómo podría ganar plata el
+  accionista de uno deprimido? Un cuello (si existe) entra como un caso DENTRO de "dónde se captura el valor":
+  ¿hay un cuello en esta cadena y quién lo controla? **DESCRIBÍ, no dictamines:** nada de "atractivo/evitá/caro/
+  barato" — el PM concluye, vos le das el terreno.
 - Sé parco y concreto. No incluyas un campo de "razonamiento": poné una explicación corta donde corresponda.
 
 ANÁLISIS DEL FUTURO — completá la ficha `invertibilidad` siguiendo ESTE ORDEN (el orden evita que la
 narrativa se coma el análisis; doc 70):
-1. **Cuello y captura de valor.** No alcanza "está en un cuello": explicá por qué ESTA empresa captura el
-   valor y no sus clientes, proveedores o un competidor que resuelva el cuello por otro camino. Un cuello que
-   se libera o lo capturan otros es un falsador ESTRUCTURAL. **No confundas crecimiento del sector con
-   crecimiento capturable por esta empresa.**
+1. **Captura de valor en el sector.** No alcanza "está en un sector que crece" (ni "está en un cuello"):
+   explicá por qué ESTA empresa captura el valor y no sus clientes, proveedores o un competidor. Si HAY un
+   cuello estructural, quién lo controla y qué pasa si se libera es un falsador ESTRUCTURAL; si NO hay cuello,
+   la ventaja viene de otro lado (costo/escala/red/switching/asignación de capital) y vale igual. **No
+   confundas crecimiento del sector con crecimiento capturable por esta empresa.**
 2. **`riesgo_remanente`** = qué pregunta sigue abierta: `cientifico` (¿es posible? → especulativa) ·
    `ingenieria` (¿funciona a escala a costo razonable? → satélite) · `comercial` (¿alguien paga? → core si
    está financiado) · `escala` (¿crecen sin romperse? → core). Lo que valida la tesis es el TIPO de riesgo,

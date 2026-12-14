@@ -182,7 +182,7 @@ class PM:
                 contexto: dict[str, ContextoTicker], memo_macro: str = "",
                 hit_rate_resumen: str = "", ops_semana_previas: int = 0,
                 alertas_previas: list[str] | None = None, feedback: str = "",
-                packet_txt: str = "", max_tokens: int = 4096) -> PMDecision:
+                packet_txt: str = "", max_tokens: int = 16384) -> PMDecision:
         flags_txt, _flags = _render_flags(dossiers)
         cartera_txt = ("\n".join(f"- {t}: {w:.1%}" for t, w in sorted(cartera_actual.items()))
                        or "(cartera vacía)")
@@ -218,6 +218,16 @@ class PM:
         for a in payload.get("acciones", []):       # acotar numéricos (el schema no fija rango)
             a["peso_objetivo"] = _clamp(a.get("peso_objetivo", 0.0))
             a["conviccion_0_1"] = _clamp(a.get("conviccion_0_1", 0.0))
+        # ROBUSTEZ (2026-12-14): `operar_ahora` es el ÚLTIMO campo del schema; si la salida se trunca
+        # (p.ej. max_tokens con muchas fichas) la API devuelve el tool_use parcial y este bool se pierde →
+        # crasheaba toda la corrida (igual que pasó con razon_timing, ver schemas.py). Sin este campo la
+        # decisión está incompleta: default SEGURO = NO operar (no ejecutar un set de acciones posiblemente
+        # parcial); el orquestador no despliega capital y queda registrado el porqué.
+        if "operar_ahora" not in payload:
+            payload["operar_ahora"] = False
+            if not payload.get("razon_timing"):
+                payload["razon_timing"] = ("decisión incompleta: el PM no emitió 'operar_ahora' (probable "
+                                           "truncación de la salida) → no se opera esta corrida")
         return PMDecision.model_validate({"meta": meta.model_dump(), **payload})
 
 

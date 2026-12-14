@@ -77,3 +77,11 @@ cuentas:
     prioridad: baja                # ⚠️ un solo año fuerte; estadísticas inconsistentes → a EVALUAR (pese al fit alto)
     rss: "https://scarcitytrade.substack.com/feed"
     nota: "⚠️ track record inconsistente — en evaluación; tema (cuellos IA) encaja perfecto"
+  - nombre: Alexander Eliasson
+    handle: null                   # ⚠️ COMPLETAR el operador: handle de X / URL de Substack
+    plataforma: substack           # ⚠️ confirmar (x | substack | blog | fondo)
+    categoria: stock_picker        # ⚠️ confirmar (stock_picker | especialista | difusor)
+    sectores: []                   # ⚠️ completar sectores que cubre
+    prioridad: media
+    rss: null                      # si tiene Substack → poner .../feed para ingesta automática; si no, manual (ops.inbox add)
+    nota: "sumado por el operador 2026-12-14; FALTA handle/plataforma/RSS/sectores. Manual-first hasta tener RSS."

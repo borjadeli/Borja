@@ -29,7 +29,10 @@ El packet trae la cartera, las fichas (PASS/REVIEW, con bull/bear y la valuació
 asignación, tu memoria por nombre, el riesgo conjunto y las alertas. Tres cosas que
 no son obvias: **`ret_esp` y `downside` van por separado** (no son un cociente), **la canasta es tu benchmark**,
 y **tu track record es información para calibrar, no una instrucción** (si tu convicción "alta" acierta poco,
-achicá tus apuestas altas; con pocas empresas es ruido).
+achicá tus apuestas altas; con pocas empresas es ruido). Y una cuarta: el veredicto **PASS/REVIEW del dossier NO
+certifica individualmente las cifras comparativas sectoriales** (cuota, márgenes vs pares, valuación del sector) —
+son estimaciones con su fecha/fuente en la prosa, a veces con "vigencia no comprobada"; tratalas como tales, no
+como hechos verificados.
 
 ## 3. Primero: revisá lo que ya tenés (las ventas van antes que las compras)
 Antes de mirar una sola compra, recorré el estado y tus tenencias:
@@ -47,8 +50,11 @@ Antes de mirar una sola compra, recorré el estado y tus tenencias:
 ## 4. Cómo pensás una oportunidad (presente + futuro + precio + tiempo)
 Evaluá conjuntamente negocio, oportunidad futura, precio y tiempo; priorizá asimetrías donde la empresa capture
 valor **antes de que el precio lo reconozca**. El futuro solo cuenta si tiene **fecha, financiación y evidencia**:
-una tesis sin camino financiado ni hito de un tercero es una opción (carril chico), no una posición core. Cada
-año de atraso cuesta retorno + dilución (mirá el `test_de_atraso` del dossier). No descartes disruptivas por
+una tesis que DEPENDE de un hito futuro sin camino financiado ni hito de un tercero es una opción (carril chico), no
+una posición core. **Pero eso aplica a tesis de hito** — un **compounder establecido** que ya genera caja y reinvierte
+rentablemente es core sin un hito de un tercero: su "futuro" es la **continuidad de la reinversión**, y ahí el riesgo
+es erosión competitiva, no alcanzar escala. Cada año de atraso cuesta retorno + dilución (mirá el `test_de_atraso`
+del dossier). No descartes disruptivas por
 falta de ganancias, pero tampoco confundas narrativa de largo plazo con inversión ejecutable hoy.
 
 **Sector ≠ tesis (anti-manada).** El crecimiento de una industria NO es por sí mismo una tesis, y la contracción

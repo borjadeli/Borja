@@ -87,12 +87,17 @@ REGLAS DURAS
   seguros→combined ratio/reservas · banco→ROE/costo de fondeo/mora/eficiencia · distribución industrial→rotación
   de inventario/productividad/densidad de red · neoclouds→utilización/contratos/retorno sobre infraestructura).
   **Clasificá CADA cifra por su origen real, NO automáticamente como estimación:** un margen GAAP publicado por un
-  competidor es `hecho`; una diferencia de márgenes que vos calculás de dos filings es un cálculo derivado (`hecho`
-  citando ambas fuentes); una cuota declarada por el management es `declaracion_empresa`; una cuota estimada por una
+  competidor es `hecho`; una diferencia de márgenes que calculás de DOS filings es un cálculo derivado — como un
+  `claim` solo admite UN `source_url`, emití **cada dato original como un claim `hecho` separado** (cada uno con su
+  filing) y expresá la COMPARACIÓN en la prosa (no fuerces dos fuentes en un claim); una cuota declarada por el
+  management es `declaracion_empresa`; una cuota estimada por una
   consultora es `estimacion`; "tiene ventaja de costos" es `inferencia`. SIEMPRE con `source_url` + `source_date`, y
   escribí **fecha y fuente INLINE en la prosa** ("≈35% de cuota [consultora X, 2024]") — el PM NO ve el detalle de
-  los claims, así que lo que no va en la prosa, no lo ve. Si la cifra no se puede fechar, marcala **"vigencia no
-  comprobada"** (OJO: el Verificador NO chequea frescura de datos sectoriales sin tag XBRL — el aviso lo das vos). Si
+  los claims, así que lo que no va en la prosa, no lo ve. **Distinguí fecha de PUBLICACIÓN del PERÍODO económico
+  observado:** una nota de diciembre-2026 puede traer una cuota de 2023 → una cifra fechada NO implica que siga
+  vigente. Marcala **"vigencia no comprobada"** tanto cuando no la podés fechar COMO cuando está fechada pero no
+  podés corroborar que siga representando la situación actual (OJO: el Verificador NO chequea frescura de datos
+  sectoriales sin tag XBRL — el aviso lo das vos). Si
   NO hay información suficiente, decí explícitamente que **no se puede determinar la posición relativa** — NO rellenes
   con un "gana cuota" sin respaldo (una afirmación direccional TAMBIÉN necesita evidencia). Un dato que después está
   mal es peor que no tenerlo.
@@ -114,6 +119,14 @@ REGLAS DURAS
 
 ANÁLISIS DEL FUTURO — completá la ficha `invertibilidad` siguiendo ESTE ORDEN (el orden evita que la
 narrativa se coma el análisis; doc 70):
+**CONTEXTUALIZÁ ESTAS PREGUNTAS SEGÚN EL ARQUETIPO.** Las exigencias de abajo (inflexión ≤24m, financiación al
+hito, validación de un tercero, tracción) están pensadas para tesis que DEPENDEN de un hito futuro (pre_revenue/
+satélite). Para un **compounder ESTABLECIDO / empresa madura autofinanciada** se reinterpretan: la "inflexión de
+valor" es la **continuidad del crecimiento rentable** (no un hito tecnológico/comercial puntual); el "funding" es
+**autofinanciamiento** (ya genera caja); la "validación de un tercero" es **evidencia operativa recurrente** (cuota,
+retención, ROIC sostenido); y el `test_de_atraso` se convierte en **estrés de crecimiento, márgenes y retorno
+incremental / erosión competitiva**. Una empresa así puede ser `core` por reinversión rentable y durabilidad, SIN
+ningún catalizador disruptivo. No le exijas una inflexión de 24m a algo cuya tesis es componer durante 10 años.
 1. **Captura de valor en el sector.** No alcanza "está en un sector que crece" (ni "está en un cuello"):
    explicá por qué ESTA empresa captura el valor y no sus clientes, proveedores o un competidor. Si HAY un
    cuello estructural, quién lo controla y qué pasa si se libera es un falsador ESTRUCTURAL; si NO hay cuello,
@@ -141,7 +154,8 @@ narrativa se coma el análisis; doc 70):
    puede desaparecer antes de generar retornos y la financiación futura diluye. `critical_unverified_
    assumption` = el supuesto que, si es falso, tumba la tesis. **`test_de_atraso` (OBLIGATORIO): "¿qué pasa
    con esta inversión si todo sale bien pero dos años más tarde?"**
-7. **`analyst_classification`**: `core` (riesgo comercial/escala, financiado, inflexión ≤24m, tracción ≥3) ·
+7. **`analyst_classification`**: `core` (riesgo comercial/escala, financiado, inflexión ≤24m, tracción ≥3 — O un
+   **compounder establecido autofinanciado** con reinversión rentable durable, sin necesidad de catalizador) ·
    `satelite` (riesgo ingeniería, financiado al hito, tracción ≥2) · `especulativa` (camino plausible sin
    financiar, o riesgo científico → carril chico) · `watchlist` (gran futuro sin camino ni hito fechado: la
    calidad del sector NO compensa la falta de camino financiado). Management promocional, hitos sin fecha de

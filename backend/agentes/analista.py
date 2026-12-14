@@ -255,7 +255,7 @@ class Analista:
             f"Fecha de hoy: {date.today().isoformat()}\n"
             f"Empresa a analizar: {ticker}\n\n"
             f"=== DATA PACK (números deterministas, con procedencia) ===\n{_render_pack(data_pack)}\n\n"
-            f"=== CONTEXTO DEL CUELLO DE BOTELLA ===\n{contexto_cuello or '(sin contexto de mapa)'}\n\n"
+            f"=== CONTEXTO DE SECTOR / CUELLO (si aplica) ===\n{contexto_cuello or '(sin contexto de mapa)'}\n\n"
             f"=== MEMO MACRO ===\n{memo_macro or '(sin memo macro)'}\n\n"
             f"=== TASAS BASE DISPONIBLES (ancla de la P(bull); elegí UNA id o 'sin_muestra') ===\n"
             f"{_tabla_tasas_base()}\n\n"

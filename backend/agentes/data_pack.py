@@ -11,13 +11,17 @@ reverse-DCF/T*, burden) se enchufan como fuentes adicionales a medida que se con
 """
 from __future__ import annotations
 
+import json
 import logging
 from collections.abc import Callable
 from datetime import date
+from pathlib import Path
 
 from backend.agentes.provenance import DataKind, DataPack, DataPoint, Source, Verification
 
 log = logging.getLogger("agentes.data_pack")
+
+_OVERRIDES_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "overrides_datos.json"
 
 Fuente = Callable[[str, date], list[DataPoint]]
 
@@ -606,6 +610,49 @@ FUENTES_DERIVADAS_DEFAULT: list[FuenteDerivada] = [fuente_financials_yahoo, fuen
                                                    fuente_valuacion, fuente_consistencia]
 
 
+def _cargar_overrides() -> dict:
+    try:
+        return json.loads(_OVERRIDES_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except Exception as e:  # noqa: BLE001 — un archivo de overrides roto no debe tumbar el pack
+        log.warning("overrides_datos.json ilegible: %s", e)
+        return {}
+
+
+def aplicar_overrides(ticker: str, as_of: date, puntos: list[DataPoint]) -> list[DataPoint]:
+    """Correcciones manuales de datos CON PROCEDENCIA (manual-first, v2). Cuando una fuente automática NO
+    puede traer un dato correcto (p.ej. companyfacts no expone la deuda de CRWV post-Q1, tagueada fuera del
+    estándar GAAP), el operador/analista lo corrige en `data/overrides_datos.json` citando el filing primario.
+    El punto reemplaza al automático ANTES de las calculadoras derivadas (EV, ev_revenue…) para que recalculen
+    sobre el dato correcto. Salvaguardas: (1) anti look-ahead (known_at <= as_of); (2) AUTO-RETIRO — si la
+    fuente automática ya tiene un punto MÁS FRESCO que el override, el override se ignora (así, cuando el
+    extractor alcance el dato real, la corrección manual deja de pisar sola, sin tener que acordarse de borrarla)."""
+    ovr = _cargar_overrides().get(ticker.upper())
+    if not ovr:
+        return puntos
+    for metric, o in ovr.items():
+        ka = _d(o.get("known_at"))
+        if ka and ka > as_of:                                   # anti look-ahead: aún no visible
+            continue
+        existentes = [p for p in puntos if p.metric == metric]
+        mas_fresco = max((p.known_at for p in existentes if p.known_at), default=None)
+        if mas_fresco and ka and mas_fresco > ka:               # el automático ya superó al override → retiro
+            log.info("override %s/%s ignorado: automático %s > override %s", ticker, metric, mas_fresco, ka)
+            continue
+        src = Source(name=o.get("source_name", "override manual"), url=o.get("source_url"),
+                     document_type=o.get("document_type", "filing"), published_at=_d(o.get("published_at")))
+        dp = DataPoint(entity=ticker.upper(), metric=metric, value=o.get("value"),
+                       unit=o.get("unit", "USD"), currency=o.get("currency", "USD"),
+                       period_end=_d(o.get("period_end")), period_type=o.get("period_type"),
+                       fiscal_label=o.get("fiscal_label"), kind=DataKind.ORIGINAL,
+                       verification=Verification(o["verification"]) if o.get("verification") else None,
+                       source=src, known_at=ka,
+                       note=("OVERRIDE MANUAL — " + (o.get("note") or "")).strip())
+        puntos = [p for p in puntos if p.metric != metric] + [dp]
+    return puntos
+
+
 def ensamblar(ticker: str, *, as_of: date | None = None, fuentes: list[Fuente] | None = None,
               fuentes_derivadas: list[FuenteDerivada] | None = None) -> DataPack:
     """Reúne el DataPack en dos fases: ORIGINAL (mercado, XBRL) y luego DERIVADAS (calculadoras sobre los
@@ -619,6 +666,7 @@ def ensamblar(ticker: str, *, as_of: date | None = None, fuentes: list[Fuente] |
             puntos.extend(f(ticker, as_of))
         except Exception as e:  # noqa: BLE001 — una fuente rota no debe tumbar el pack
             log.warning("fuente %s falló para %s: %s", getattr(f, "__name__", f), ticker, e)
+    puntos = aplicar_overrides(ticker, as_of, puntos)   # correcciones manuales con procedencia, ANTES de derivar
     for fd in fuentes_derivadas:
         try:
             puntos.extend(fd(ticker, as_of, puntos))

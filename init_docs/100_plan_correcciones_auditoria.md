@@ -76,6 +76,15 @@ Falsador en **negativo** (métrica/umbral/fecha) + checkpoints trimestrales + di
 haría vender" obligatorio** · precio gatillo + retorno esperado del descartado · coherencia clasificación↔tamaño
 · fijar UN múltiplo · precio de compra/fecha/P&L visibles · regla de tamaño visible.
 
+**2026-12-15 — HECHO (prompt, `prompts/pm_v1.md`; el `PROMPT_VERSION` se auto-bumpea por hash):** falsador en
+NEGATIVO con métrica/umbral/fecha + ejemplo del falsador invertido del audit ("GM supera 16%" = confirmación,
+no falsador) + checkpoints trimestrales + dimensión de caja · `que_me_haria_vender` OBLIGATORIO y concreto ·
+precio gatillo + retorno esperado del nombre descartado (§6) · coherencia clasificación↔tamaño (§7.4) · fijar
+UN múltiplo con base TTM/NTM, el mismo en bull/base/bear (§9). Regla de tamaño visible ya estaba en
+`por_que_ese_tamano`. **DIFERIDO (cambio de packet, no de prompt):** precio de compra/fecha/P&L visibles —
+`packet_pm` hoy muestra retorno esperado/zona/bear/falsador/edad de tesis por tenencia, pero NO el precio de
+entrada ni el P&L; sumarlos es un cambio de `packet_pm`/ledger aparte (no pedírselo al PM si no lo tiene).
+
 ### ⑥ IPS — a DISCUTIR (sensible, roza "el PM juzga")
 Hurdle ajustado por riesgo (más retorno a flujo-negativo / alta concentración / balance débil). **Dejar como
 contexto/input del PM, NO gate duro.** Charla aparte antes de tocar.

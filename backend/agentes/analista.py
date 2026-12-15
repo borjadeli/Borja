@@ -21,6 +21,10 @@ from backend.agentes.tasas_base import render_tabla as _tabla_tasas_base
 
 _log = logging.getLogger("agentes.analista")
 _PROMPT = (Path(__file__).resolve().parent.parent.parent / "prompts" / "analista_v1.md").read_text()
+# doc 101 PENSAR→EXTRAER — Turno 1 (método, prosa, sin schema). El Turno 2 (extracción) reusa _PROMPT (ya trae el
+# manual de campos + emitir_dossier); el memo va en el mensaje de usuario. Separar los turnos evita que una
+# truncación de la emisión tire el deep (bug MKSI) y saca el "manual de 40 campos" del system de la investigación.
+_PROMPT_METODO = (Path(__file__).resolve().parent.parent.parent / "prompts" / "analista_metodo.md").read_text()
 # Versionado por HASH del prompt (doc 100 P0.4, igual que el PM): cada cambio del prompt bumpea la versión
 # solo → queda marcado antes/después en el ledger y la migración puede detectar dossiers con metodología vieja
 # (el cambio de reglas de rigor financiero NO se reflejaba porque la versión era una cadena fija). Prefijo
@@ -209,6 +213,15 @@ def _render_pack(pack: DataPack) -> str:
     return "\n".join(lineas)
 
 
+def _combinar_meta(m1: AgentMeta, m2: AgentMeta) -> AgentMeta:
+    """Suma el costo/tokens de los dos turnos (investigar + extraer) para el ledger de presupuesto."""
+    return AgentMeta(agent="analista", prompt_version=PROMPT_VERSION, model=m2.model or m1.model,
+                     cost_usd=round(m1.cost_usd + m2.cost_usd, 6),
+                     input_tokens=m1.input_tokens + m2.input_tokens,
+                     output_tokens=m1.output_tokens + m2.output_tokens,
+                     web_searches=m1.web_searches + m2.web_searches)
+
+
 def _finalizar(payload, fuentes, meta, ticker: str) -> ResultadoAnalista:
     """Post-procesa el payload del Analista (clamps + normalización de escala + validación) → ResultadoAnalista.
     Compartido por `analizar` (full) y `actualizar` (delta) para que el delta herede las mismas garantías."""
@@ -295,6 +308,50 @@ class Analista:
             emisor="emitir_dossier", max_tokens=max_tokens,
         )
         return _finalizar(payload, fuentes, meta, ticker)
+
+    def analizar_profundo(self, ticker: str, *, data_pack: DataPack, contexto_cuello: str = "",
+                          memo_macro: str = "", max_tokens_memo: int = 16384,
+                          max_tokens_extraccion: int = 16384) -> ResultadoAnalista:
+        """doc 101 PENSAR→EXTRAER (camino v2, paralelo a `analizar`): Turno 1 investiga y escribe el MEMO en prosa
+        (sin schema) → Turno 2 EXTRAE el dossier del memo (sin web). El memo queda en `dossier.memo`. Una
+        truncación de la extracción NO pierde la investigación (el memo ya está) — arregla el bug de MKSI."""
+        user_t1 = (
+            f"Fecha de hoy: {date.today().isoformat()}\n"
+            f"Empresa a analizar: {ticker}\n\n"
+            f"=== DATA PACK (números deterministas, con procedencia) ===\n{_render_pack(data_pack)}\n\n"
+            f"=== CONTEXTO DE SECTOR / CUELLO (si aplica) ===\n{contexto_cuello or '(sin contexto de mapa)'}\n\n"
+            f"=== MEMO MACRO ===\n{memo_macro or '(sin memo macro)'}\n\n"
+            f"=== TASAS BASE DISPONIBLES (ancla de la P(bull); elegí UNA id o 'sin_muestra') ===\n"
+            f"{_tabla_tasas_base()}\n\n"
+            f"Investigá con web_search y escribí el MEMO (secciones fijas + COMPROMISOS). NO hay tool de salida."
+        )
+        memo, fuentes, meta1 = self.ag.investigar(
+            system=_PROMPT_METODO, user=user_t1, tools=[WEB_SEARCH_TOOL], max_tokens=max_tokens_memo)
+        if not memo:
+            _log.warning("analista: Turno 1 sin memo para %s → sin_dossier", ticker)
+            return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta1)
+
+        # Turno 2: extraer el dossier estructurado del MEMO (sin web; si trunca, el memo ya está salvado).
+        user_t2 = (
+            f"Empresa: {ticker}. Fecha de hoy: {date.today().isoformat()}\n\n"
+            f"=== MEMO DE INVESTIGACIÓN (FUENTE DE VERDAD — no investigues ni agregues nada que no esté acá) ===\n"
+            f"{memo}\n\n"
+            f"=== DATA PACK (para `ref_metrica`/contraste de los claims numéricos) ===\n{_render_pack(data_pack)}\n\n"
+            f"Extraé el dossier del MEMO llamando a `emitir_dossier`. Cada campo tiene que reflejar lo que dice el "
+            f"memo (no lo cambies). Si el memo dijo 'desconocido' para un juicio, no inventes un número."
+        )
+        payload, _f2, meta2 = self.ag.agentico(
+            system=_PROMPT, user=user_t2, tools=[EMITIR_DOSSIER_TOOL], emisor="emitir_dossier",
+            max_tokens=max_tokens_extraccion)
+        meta = _combinar_meta(meta1, meta2)
+        if payload is None:
+            _log.warning("analista: Turno 2 (extracción) sin emisión para %s → sin_dossier (el memo NO se perdió, "
+                         "cuesta re-extraer, no re-investigar)", ticker)
+            return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta)
+        res = _finalizar(payload, fuentes, meta, ticker)
+        if res.dossier is not None:
+            res.dossier.memo = memo
+        return res
 
     def actualizar(self, ticker: str, dossier_previo: Dossier, *, data_pack: DataPack,
                    evento_resumen: str = "", contexto_cuello: str = "", memo_macro: str = "",

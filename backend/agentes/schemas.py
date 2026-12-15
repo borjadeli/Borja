@@ -302,6 +302,9 @@ class Dossier(BaseModel):
     underwriting: Underwriting | None = None        # P1 (doc 91 §8): bloque económico estructurado; None = legacy
     variant: VariantPerception | None = None         # D5 (doc 95 §5): dónde difiere del consenso; None = legacy
     checkpoint_12m: Checkpoint12m | None = None      # D4-B (doc 98): proyección explícita a 12m; None = legacy
+    memo: str | None = None                           # doc 101 PENSAR→EXTRAER: el análisis en PROSA del Turno 1
+    #   (fuente de verdad del razonamiento; los campos estructurados se EXTRAEN de acá en el Turno 2). None = legacy
+    #   (dossier de un solo turno). El PM lo lee vía `leer_memo`; el Verificador lo usa para checkear anclas.
     conviccion_0_1: float = Field(ge=0, le=1)
 
     @property

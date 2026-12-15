@@ -192,6 +192,39 @@ class Agente:
                 continue
             return None, list(dict.fromkeys(fuentes)), self._meta_acc(acc)
 
+    def investigar(self, *, system: str, user: str, tools: list, max_tokens: int = 16384,
+                   max_pausas: int = 8) -> tuple[str, list[str], AgentMeta]:
+        """Turno 1 del Analista (doc 101 PENSAR→EXTRAER): investiga con web_search y devuelve el MEMO en PROSA,
+        SIN tool emisor. Maneja `pause_turn` (reenvía el turno). Devuelve (memo, fuentes_urls, meta acumulada).
+        La estructura se saca en un 2º turno (`agentico` con `emitir_dossier`): así una truncación de la
+        EXTRACCIÓN no pierde la investigación ya pagada — el bug que tiró el deep de MKSI (doc 101 §1)."""
+        cli = self._cli()
+        messages: list[dict] = [{"role": "user", "content": user}]
+        acc = {"in": 0, "out": 0, "searches": 0, "cost": 0.0, "model": self.model}
+        fuentes: list[str] = []
+        textos: list[str] = []
+        pausas = 0
+        while True:
+            if self._cliente is None:        # backstop en cada vuelta del loop (varias llamadas)
+                _gate_presupuesto(self.nombre)
+            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=system,
+                                       messages=messages, tools=tools)
+            u = resp.usage
+            stu = getattr(u, "server_tool_use", None)
+            acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
+            acc["searches"] += int(getattr(stu, "web_search_requests", 0) or 0) if stu else 0
+            acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)
+            acc["model"] = getattr(resp, "model", self.model)
+            fuentes.extend(_urls_de(resp))
+            textos.extend(b.text for b in resp.content
+                          if getattr(b, "type", None) == "text" and getattr(b, "text", ""))
+            if getattr(resp, "stop_reason", None) == "pause_turn" and pausas < max_pausas:
+                messages.append({"role": "assistant", "content": resp.content})
+                pausas += 1
+                continue
+            break
+        return "\n\n".join(textos).strip(), list(dict.fromkeys(fuentes)), self._meta_acc(acc)
+
     def conversacion_tools(self, *, system: str, user: str, tools: list, emisor: str,
                            manejadores: dict, max_tokens: int = 4096,
                            max_nudges: int = 1) -> tuple[dict | None, AgentMeta]:

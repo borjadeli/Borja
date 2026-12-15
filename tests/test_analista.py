@@ -2,7 +2,7 @@
 from datetime import date
 
 from backend.agentes.analista import Analista, PROMPT_VERSION, es_marco_sectorial
-from backend.agentes.base import Agente, FakeUsage, ScriptedLLM, resp_sin_emitir, resp_tool
+from backend.agentes.base import Agente, FakeUsage, ScriptedLLM, resp_sin_emitir, resp_texto, resp_tool
 from backend.agentes.provenance import DataPack
 
 PACK = DataPack(ticker="OKLO", as_of=date(2026, 10, 26), puntos=[])
@@ -126,3 +126,37 @@ def test_prob_valida_no_rechaza():
     scripted = ScriptedLLM([resp_tool("emitir_dossier", payload, FakeUsage(input_tokens=2000, output_tokens=400))])
     r = _analista(scripted).analizar("OKLO", data_pack=PACK)
     assert r.dossier is not None and r.dossier.escenarios[0].prob == 0.3
+
+
+# ---- doc 101: PENSAR→EXTRAER (camino v2, dos turnos) ----
+
+def test_analizar_profundo_dos_turnos_persiste_memo():
+    # Turno 1 devuelve el MEMO en prosa; Turno 2 extrae el dossier; el memo queda en dossier.memo.
+    memo = "## Negocio\nIchor fabrica subsistemas WFE...\n## COMPROMISOS\nbull: EBITDA 216M x10 @3a p=0.25"
+    scripted = ScriptedLLM([
+        resp_texto(memo, FakeUsage(input_tokens=18000, output_tokens=1200)),                 # Turno 1: memo
+        resp_tool("emitir_dossier", PAYLOAD, FakeUsage(input_tokens=6000, output_tokens=800)),  # Turno 2: extrae
+    ])
+    r = _analista(scripted).analizar_profundo("ICHR", data_pack=PACK)
+    assert r.dossier is not None
+    assert r.dossier.memo == memo                      # el análisis en prosa queda persistido
+    assert r.meta.cost_usd > 0 and len(scripted.llamadas) == 2   # costo = Turno 1 + Turno 2
+
+
+def test_analizar_profundo_turno1_vacio_no_corre_turno2():
+    scripted = ScriptedLLM([resp_texto("", FakeUsage(input_tokens=100, output_tokens=0))])
+    r = _analista(scripted).analizar_profundo("ICHR", data_pack=PACK)
+    assert r.dossier is None and len(scripted.llamadas) == 1       # sin memo → no se gasta en extracción
+
+
+def test_analizar_profundo_turno2_truncado_no_pierde_el_turno1():
+    # el bug de MKSI: la extracción trunca → sin dossier, PERO el costo del deep (Turno 1) queda registrado y el
+    # memo no se pierde mid-deep (se pagó una sola investigación, no se tira).
+    scripted = ScriptedLLM([
+        resp_texto("memo con todo el análisis", FakeUsage(input_tokens=18000, output_tokens=1500)),   # Turno 1 ok
+        resp_tool("emitir_dossier", PAYLOAD, FakeUsage(input_tokens=6000, output_tokens=16000),
+                  stop_reason="max_tokens"),                                                           # Turno 2 trunca
+    ])
+    r = _analista(scripted).analizar_profundo("ICHR", data_pack=PACK)
+    assert r.dossier is None and len(scripted.llamadas) == 2
+    assert r.meta.cost_usd > 0                          # el Turno 1 (deep) NO se tiró

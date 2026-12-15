@@ -1,6 +1,6 @@
 """Tests del agente Auditor (v2 Fase 4 + D5 doc 74). Sin API — ScriptedLLM agéntico (web + emisor tool)."""
 from backend.agentes.auditor import Auditor
-from backend.agentes.base import Agente, FakeUsage, ScriptedLLM, resp_tool
+from backend.agentes.base import Agente, FakeUsage, ScriptedLLM, resp_sin_emitir, resp_tool
 from backend.agentes.ips import Violacion
 from backend.agentes.schemas import AgentMeta, Falsador, PMAccion, PMDecision
 
@@ -99,3 +99,14 @@ def test_auditor_user_trae_el_checklist_web():
     aud.auditar(_decision([_accion()]), cartera_actual={}, caja_actual=1.0)
     user_msg = aud.ag._cliente.llamadas[0]["messages"][0]["content"]
     assert "REFUTAR" in user_msg and "checklist" in user_msg.lower()
+
+
+def test_auditor_truncado_no_aprueba_en_silencio():
+    # IA2 (doc 101): si la respuesta trunca (thinking + salida > max_tokens) y no emite el tool, agentico
+    # devuelve None. El Auditor NO debe leerlo como "sin objeciones" (vía libre) → objeción ALTA fail-safe.
+    cli = ScriptedLLM([resp_sin_emitir(_U), resp_sin_emitir(_U)])   # no emite ni tras el empujón
+    aud = Auditor(Agente("auditor", "auditor_v1", "claude-sonnet-5-5", cliente=cli))
+    rep = aud.auditar(_decision([_accion()]), cartera_actual={}, caja_actual=1.0)
+    assert rep.devuelve_al_pm is True
+    assert len(rep.objeciones) == 1 and rep.objeciones[0].severidad == "alta"
+    assert "truncación" in rep.objeciones[0].detalle

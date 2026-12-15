@@ -13,7 +13,7 @@ from pathlib import Path
 
 from backend.agentes.base import Agente
 from backend.agentes.ips import Violacion
-from backend.agentes.schemas import AuditReport, PMDecision
+from backend.agentes.schemas import AuditObjecion, AuditReport, PMDecision
 
 PROMPT_VERSION = "auditor_v1"
 _PROMPT = (Path(__file__).resolve().parent.parent.parent / "prompts" / "auditor_v1.md").read_text()
@@ -64,7 +64,7 @@ class Auditor:
     def auditar(self, decision: PMDecision, *, cartera_actual: dict[str, float], caja_actual: float,
                 memo_macro: str = "", verif_por_ticker: dict[str, str] | None = None,
                 ips_violaciones: list[Violacion] | None = None, cartera_analisis: str = "",
-                controles_deterministas: list[str] | None = None, max_tokens: int = 2048) -> AuditReport:
+                controles_deterministas: list[str] | None = None, max_tokens: int = 8192) -> AuditReport:
         cartera_txt = ("\n".join(f"- {t}: {w:.1%}" for t, w in sorted(cartera_actual.items()))
                        or "(cartera vacía)")
         _v = {t: (v or "").lower() for t, v in (verif_por_ticker or {}).items()}
@@ -103,7 +103,18 @@ class Auditor:
         payload, _fuentes, meta = self.ag.agentico(
             system=_PROMPT, user=user, tools=[WEB_SEARCH_TOOL, EMITIR_AUDITORIA_TOOL],
             emisor="emitir_auditoria", max_tokens=max_tokens)
-        payload = payload or {}
+        # IA2 (doc 101): el Auditor NO debe aprobar en SILENCIO por truncación/no-emisión. En Opus 5.5 el thinking
+        # comparte el tope de tokens; si la respuesta se corta, `agentico` devuelve None. Antes `payload or {}` lo
+        # volvía "sin objeciones" (que se lee como 'todo OK') → el Auditor se auto-silenciaba. Fail-safe: una
+        # objeción ALTA explícita (el orquestador demora los aumentos) en vez de vía libre. (max_tokens 2048→8192
+        # para que la truncación sea rara, no la norma.)
+        if payload is None:
+            return AuditReport(
+                meta=meta, devuelve_al_pm=True,
+                objeciones=[AuditObjecion(
+                    tipo="coherencia", severidad="alta",
+                    detalle="auditoría NO completó (posible truncación: thinking + salida excedieron max_tokens) — "
+                            "la decisión NO se puede dar por auditada; reintentar con más tokens antes de ejecutar aumentos")])
         payload["objeciones"] = (payload.get("objeciones") or [])[:_MAX_OBJECIONES]   # materialidad: cap duro
-        payload.setdefault("devuelve_al_pm", bool(payload["objeciones"]))  # robustez: vacío/truncado → sin objeciones
+        payload.setdefault("devuelve_al_pm", bool(payload["objeciones"]))
         return AuditReport.model_validate({"meta": meta.model_dump(), **payload})

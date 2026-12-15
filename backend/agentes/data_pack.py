@@ -178,9 +178,10 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
     tk = ticker.upper()
     out: list[DataPoint] = []
 
-    def emit(metric: str, entry: dict | None, unit: str, period_type: str) -> None:
+    def emit(metric: str, entry: dict | None, unit: str, period_type: str, *, tag: str | None = None) -> None:
         if entry is None or entry.get("val") is None:
             return
+        nota = f"accn={entry.get('accn')}" + (f" tag={tag}" if tag else "")   # tag: qué concepto XBRL ganó (EV)
         out.append(DataPoint(
             entity=tk, metric=metric, value=float(entry["val"]), unit=unit, currency="USD",
             period_end=_d(entry.get("end")), period_type=period_type,
@@ -189,7 +190,7 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
             kind=DataKind.ORIGINAL, verification=Verification.CONFIRMED_FILING,
             source=Source(name="SEC XBRL (companyfacts)", document_type=entry.get("form"),
                           published_at=_d(entry.get("end"))),
-            known_at=_d(entry.get("filed")), note=f"accn={entry.get('accn')}"))
+            known_at=_d(entry.get("filed")), note=nota))
 
     from backend.services.edgar import _extract_concept
     _Q = (80, 100)   # duración trimestral ~90d
@@ -227,17 +228,18 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
         from datetime import timedelta as _td
         limite = as_of - _td(days=400)
         stale = None
+        stale_tag = None
         for t in tags:
             e = _pit(_extract_concept(facts, t, unit="USD"), as_of, anual=False)
             if e and e.get("val") is not None:
                 f = _d(e.get("filed"))
                 if f and f >= limite:
-                    emit(metric, e, "USD", "instant")
+                    emit(metric, e, "USD", "instant", tag=t)
                     return
                 if stale is None:
-                    stale = e
+                    stale, stale_tag = e, t
         if stale is not None:
-            emit(metric, stale, "USD", "instant")
+            emit(metric, stale, "USD", "instant", tag=stale_tag)
     emit_primero("cash_and_sti", _LIQ_COMBINADO)
     emit_primero("short_term_investments", _MKT_SEC_CURRENT)
     emit_primero("long_term_investments", _MKT_SEC_NONCURRENT)
@@ -363,20 +365,25 @@ def fuente_valuacion(ticker: str, as_of: date, puntos: list[DataPoint]) -> list[
     debt_cur = idx.get("debt_current")
     mc_v, liq_v = val("market_cap"), val("liquidez")
     debt_lp_v, debt_cur_v = (val("long_term_debt") or 0.0), (val("debt_current") or 0.0)
-    debt_v = debt_lp_v + debt_cur_v   # deuda TOTAL = no-corriente + corriente (doc 100 P0.2/IA2)
 
-    # EV = market cap + deuda TOTAL (LP + corriente) − liquidez. Antes usaba SOLO deuda LP → subestimaba el EV de
-    # cualquier nombre con convertibles/cuotas en corto (MKSI: $1.4B corriente fuera del EV). Si la caja supera la
-    # deuda, el EV puede ser < market cap (correcto: valen la caja neta).
+    # EV = market cap + deuda TOTAL − liquidez. OJO con el DOBLE CONTEO (IA2, doc 101): el tag `LongTermDebt` YA
+    # incluye la porción corriente, así que sumarle `debt_current` la cuenta dos veces (regresión de mi fix B del
+    # doc 100 §8: MKSI daba 3,85B total + 1,4B corriente = doble). La corriente se suma SOLO si la deuda LP vino
+    # del tag NONCURRENT (que inequívocamente la excluye); si vino de un tag total, ya está adentro.
+    lp_noncurrent = debt is None or "tag=LongTermDebtNoncurrent" in (getattr(debt, "note", "") or "")
+    debt_v = debt_lp_v + (debt_cur_v if lp_noncurrent else 0.0)   # deuda TOTAL
     ev = None
     if mc_v is not None and liq_v is not None:
         ev = mc_v + debt_v - liq_v
-        faltan = ([] if (debt and debt.value is not None) else ["deuda LP"]) + \
-                 ([] if (debt_cur and debt_cur.value is not None) else ["deuda corriente"])
-        nota_debt = f"  ⚠ sin {'/'.join(faltan)} en XBRL (EV usa 0)" if faltan else ""
+        if debt is None:
+            det = f"deuda {debt_v:,.0f} (solo corriente; ⚠ sin deuda LP en XBRL)"
+        elif lp_noncurrent:
+            falta = "" if (debt_cur and debt_cur.value is not None) else " ⚠ sin deuda corriente"
+            det = f"deuda {debt_v:,.0f} (LP no-corriente {debt_lp_v:,.0f} + corriente {debt_cur_v:,.0f}{falta})"
+        else:
+            det = f"deuda {debt_v:,.0f} (tag total, ya incluye la corriente)"
         emit("enterprise_value", round(ev, 0), "USD", "ev:v2", [mc, debt, debt_cur, liq],
-             note=f"market_cap {mc_v:,.0f} + deuda {debt_v:,.0f} (LP {debt_lp_v:,.0f} + corriente "
-                  f"{debt_cur_v:,.0f}) − liquidez {liq_v:,.0f}{nota_debt}")
+             note=f"market_cap {mc_v:,.0f} + {det} − liquidez {liq_v:,.0f}")
     else:
         emit("enterprise_value", None, "USD", "ev:v2", [mc, debt, debt_cur, liq], estado="MISSING",
              note=f"falta insumo: {'market_cap' if mc_v is None else 'liquidez'}")

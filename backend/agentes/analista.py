@@ -346,7 +346,12 @@ class Analista:
             f"memo (no lo cambies). Para `source_url` usá SOLO una de las URLs de arriba; **NUNCA fabriques una URL** "
             f"de búsqueda/índice (nada de `cgi-bin`/`browse-edgar`/`/search`): no son documentos y el Verificador las "
             f"rechaza. Si un claim no tiene una URL real que lo respalde, dejá `source_url` vacío. Si el memo dijo "
-            f"'desconocido' para un juicio, no inventes un número."
+            f"'desconocido' para un juicio, no inventes un número.\n"
+            f"**CONCISIÓN (importante — el dossier es un ÍNDICE, el memo es la profundidad):** los campos de PROSA "
+            f"(`negocio_y_posicion`, `valuacion_que_exige_el_precio`, `bull.tesis`, `bear.tesis`, los textos de "
+            f"`invertibilidad`) van en **2-4 frases** cada uno — NO copies párrafos enteros del memo (el PM lo lee "
+            f"aparte). Emití solo los claims MÁS materiales (máx ~8, los que sostienen la tesis central), no todos. "
+            f"Un dossier compacto evita que la emisión se trunque."
         )
         payload, _f2, meta2 = self.ag.agentico(
             system=_PROMPT, user=user_t2, tools=[EMITIR_DOSSIER_TOOL], emisor="emitir_dossier",

@@ -16,6 +16,8 @@ class FakeSnap:
     market_cap: float | None
     shares_outstanding: float | None = None
     currency: str = "USD"
+    max_52s: float | None = None
+    min_52s: float | None = None
 
 
 def _fuente_fake(snap):
@@ -32,6 +34,18 @@ def test_fuente_mercado_tagea_procedencia():
     assert metrics["market_cap"].kind == DataKind.ORIGINAL        # vino del feed
     assert all(p.known_at == AS_OF for p in pack.puntos)          # point-in-time
     assert metrics["precio"].source.document_type == "api"
+
+
+def test_fuente_mercado_emite_52s_y_caida_desde_maximo():
+    # doc 101/IA2: el máximo-52s y la caída desde el pico van al pack como DATO FIJO (el Analista los buscaba,
+    # a veces mal — tomó el precio del ATM como pico en ICHR). caída = precio/máximo − 1 (ratio).
+    snap = FakeSnap("ICHR", precio_actual=25.0, volumen_diario_promedio_30d=3e7, market_cap=9.4e8,
+                    shares_outstanding=3.7e7, max_52s=113.58, min_52s=20.0)
+    pack = dp.ensamblar("ICHR", as_of=AS_OF, fuentes=[_fuente_fake(snap)], fuentes_derivadas=[])
+    m = {p.metric: p for p in pack.puntos}
+    assert m["max_52s"].value == 113.58 and m["min_52s"].value == 20.0
+    assert m["caida_desde_maximo"].value == round(25.0 / 113.58 - 1, 4)   # ≈ -0.78 (no el −65% mal medido)
+    assert m["caida_desde_maximo"].kind == DataKind.DERIVED
 
 
 def test_market_cap_derivado_si_falta_en_el_feed():

@@ -58,6 +58,15 @@ def fuente_mercado(ticker: str, as_of: date, *, snapshot_fn: Callable | None = N
                              kind=kind, source=src, known_at=as_of, inputs=inputs or [], note=note))
 
     add("precio", snap.precio_actual, cur, currency=cur)        # per-share: queda en moneda nativa
+    # máximo/mínimo de 52 semanas (moneda nativa, como el precio) + caída desde el máximo: dato FIJO que el
+    # Analista necesitaba y buscaba (a veces mal — tomó el precio del ATM como pico en ICHR). doc 101/IA2.
+    add("max_52s", getattr(snap, "max_52s", None), cur, currency=cur)
+    add("min_52s", getattr(snap, "min_52s", None), cur, currency=cur)
+    _max = getattr(snap, "max_52s", None)
+    if snap.precio_actual and _max and _max > 0:
+        add("caida_desde_maximo", round(snap.precio_actual / _max - 1.0, 4), "fraccion",
+            kind=DataKind.DERIVED, inputs=["precio", "max_52s"],
+            note="precio/máximo_52s − 1 (ratio, negativo = por debajo del máximo)")
     # agregados → USD (si no hay FX, se deja en moneda local CLARAMENTE etiquetada para no leerlo como USD)
     adv = snap.volumen_diario_promedio_30d
     add("adv_30d_usd", adv * fx if (adv is not None and fx) else adv, "USD",

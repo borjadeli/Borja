@@ -42,6 +42,8 @@ class PriceSnapshot:
     market_cap: float | None
     shares_outstanding: float | None = None    # del feed de mercado (no de XBRL) — market cap es una
     currency: str = "USD"                       #   cantidad de mercado; evita el bug de weighted-avg Class A
+    max_52s: float | None = None                # máximo de 52 semanas (moneda nativa, como precio) — dato FIJO
+    min_52s: float | None = None                #   que el Analista no debería tener que buscar (doc 101/IA2)
     timestamp: datetime = field(default_factory=utcnow)
 
 
@@ -164,6 +166,8 @@ def get_price_snapshot(ticker: str) -> PriceSnapshot | None:
             market_cap=q.get("marketCap"),
             shares_outstanding=q.get("sharesOutstanding"),
             currency=meta.get("currency", "USD"),
+            max_52s=q.get("fiftyTwoWeekHigh"),
+            min_52s=q.get("fiftyTwoWeekLow"),
         )
     except Exception as e:
         log.warning("get_price_snapshot(%s) fallo: %s", ticker, e)

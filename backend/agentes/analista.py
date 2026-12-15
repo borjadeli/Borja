@@ -332,13 +332,21 @@ class Analista:
             return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta1)
 
         # Turno 2: extraer el dossier estructurado del MEMO (sin web; si trunca, el memo ya está salvado).
+        # doc 101 #1 (nivel A): pasarle las URLs REALES que trajo la investigación + prohibir fabricar una URL de
+        # búsqueda. Sin esto, el extractor inventa un `browse-edgar?...` genérico (clase=media_o_busqueda) para los
+        # claims centrales → el Verificador los rechaza (FAIL en ICHR en la validación del 2026-12-15).
+        urls_txt = "\n".join(f"- {u}" for u in fuentes) if fuentes else "(la investigación no dejó URLs)"
         user_t2 = (
             f"Empresa: {ticker}. Fecha de hoy: {date.today().isoformat()}\n\n"
             f"=== MEMO DE INVESTIGACIÓN (FUENTE DE VERDAD — no investigues ni agregues nada que no esté acá) ===\n"
             f"{memo}\n\n"
+            f"=== URLS QUE TRAJO LA INVESTIGACIÓN (usá SOLO estas en `source_url`) ===\n{urls_txt}\n\n"
             f"=== DATA PACK (para `ref_metrica`/contraste de los claims numéricos) ===\n{_render_pack(data_pack)}\n\n"
             f"Extraé el dossier del MEMO llamando a `emitir_dossier`. Cada campo tiene que reflejar lo que dice el "
-            f"memo (no lo cambies). Si el memo dijo 'desconocido' para un juicio, no inventes un número."
+            f"memo (no lo cambies). Para `source_url` usá SOLO una de las URLs de arriba; **NUNCA fabriques una URL** "
+            f"de búsqueda/índice (nada de `cgi-bin`/`browse-edgar`/`/search`): no son documentos y el Verificador las "
+            f"rechaza. Si un claim no tiene una URL real que lo respalde, dejá `source_url` vacío. Si el memo dijo "
+            f"'desconocido' para un juicio, no inventes un número."
         )
         payload, _f2, meta2 = self.ag.agentico(
             system=_PROMPT, user=user_t2, tools=[EMITIR_DOSSIER_TOOL], emisor="emitir_dossier",

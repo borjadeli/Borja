@@ -160,3 +160,17 @@ def test_analizar_profundo_turno2_truncado_no_pierde_el_turno1():
     r = _analista(scripted).analizar_profundo("ICHR", data_pack=PACK)
     assert r.dossier is None and len(scripted.llamadas) == 2
     assert r.meta.cost_usd > 0                          # el Turno 1 (deep) NO se tiró
+
+
+def test_analizar_profundo_pasa_urls_reales_al_extractor():
+    # doc 101 #1 (nivel A): el Turno 2 recibe las URLs reales de la investigación + la prohibición de fabricar
+    # una URL de búsqueda (browse-edgar) — el fix del FAIL de procedencia de ICHR.
+    scripted = ScriptedLLM([
+        resp_sin_emitir(FakeUsage(input_tokens=18000, output_tokens=1200),
+                        urls=["https://www.sec.gov/Archives/edgar/data/1/x/filing.htm"]),       # Turno 1: memo + url real
+        resp_tool("emitir_dossier", PAYLOAD, FakeUsage(input_tokens=6000, output_tokens=800)),   # Turno 2
+    ])
+    _analista(scripted).analizar_profundo("ICHR", data_pack=PACK)
+    t2 = str(scripted.llamadas[1]["messages"])
+    assert "sec.gov/Archives/edgar/data/1/x/filing.htm" in t2        # URL real presente en el Turno 2
+    assert "NUNCA fabriques" in t2 and "browse-edgar" in t2          # la prohibición explícita

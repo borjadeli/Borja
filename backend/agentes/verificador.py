@@ -15,11 +15,16 @@ narrativa↔números; nunca lo mejora. El chequeo numérico fino (cited_text vs 
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlparse
 
 from backend.agentes.contraste import contrastar_numero
 from backend.agentes.schemas import AgentMeta, Check, Dossier, VerificationReport
+
+# Gracia de vigencia: un claim/ref cuya fecha está dentro de N días del último filing es el MISMO evento de
+# reporte (el press release suele salir 1-2 días antes del 8-K/10-Q) → no es "dato viejo". Sin esta tolerancia
+# se marcaba stale con 1 día de diferencia (MKSI: PR del 11-04 vs filing del 11-05). Validación 2026-12-15.
+_GRACIA_VIGENCIA_DIAS = 7
 
 # Clase epistémica DERIVADA DEL CÓDIGO (de la URL), no de lo que declare el Analista (auditoría P1, corr. 4).
 _DOM_REGULADOR = ("sec.gov", "nrc.gov", "fda.gov", "ferc.gov", "federalregister.gov", "uspto.gov",
@@ -203,7 +208,7 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
                 es_ovr = ((getattr(dp_ref, "note", "") or "").startswith("OVERRIDE MANUAL")
                           or "override" in (getattr(getattr(dp_ref, "source", None), "name", "") or "").lower())
                 stale = (getattr(dp_ref, "known_at", None) is not None and ultimo_filing_periodico is not None
-                         and dp_ref.known_at < ultimo_filing_periodico)
+                         and dp_ref.known_at < ultimo_filing_periodico - timedelta(days=_GRACIA_VIGENCIA_DIAS))
                 if es_ovr or stale:
                     notas.append(f"{c.claim_id}: match NO confirma — "
                                  + ("la referencia es OVERRIDE MANUAL (no es fuente independiente)" if es_ovr
@@ -254,7 +259,7 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         if (es_central and c.ref_metrica and ultimo_filing_periodico is not None
                 and not (contraste is not None and contraste.ok)):
             sd = _fecha_iso(c.source_date)
-            if sd is not None and sd < ultimo_filing_periodico:
+            if sd is not None and sd < ultimo_filing_periodico - timedelta(days=_GRACIA_VIGENCIA_DIAS):
                 hay_review = True
                 checks[-1].dato_vigente = False
                 motivos.append(f"central {c.claim_id}: fuente del {c.source_date} anterior al último filing "

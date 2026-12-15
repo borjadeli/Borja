@@ -44,6 +44,34 @@ RIGOR FINANCIERO (obligatorio — acá fallan la mayoría de los análisis)
 - **COMPARABLES.** Nombrá el comparable directo. Si dos nombres comparten el mismo motor de demanda, justificá
   cualquier diferencia de ciclo entre ellos.
 
+EXIGENCIAS DE DEMOSTRACIÓN (triangulación de memos — los 4-5 supuestos que DEFINEN la inversión; DEMOSTRALOS,
+no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
+- **Normalización con serie HOMOGÉNEA.** Compará contra la historia con la MISMA definición; ajustá por M&A
+  (p.ej. una adquisición a mitad de año) y por cambios de definición de la métrica. Si tu mid-cycle es SUPERIOR
+  al promedio histórico, **descomponé el uplift**: ¿cuánto es crecimiento secular, cuánto mayor contenido por
+  unidad, cuánto cuota, cuánto mix, cuánto apalancamiento operativo? Sin ese puente, el pico se disfraza de
+  normalidad.
+- **Trayectoria ANUAL mínima hasta el terminal** (aunque sea gruesa): año a año, ventas → margen → EBITDA →
+  intereses/impuestos/capex/working-capital → FCF → deuda neta/acciones. El FCF acumulado NO es un supuesto
+  suelto: SALE de esa trayectoria. Reconciliá el conteo de acciones (básicas + SBC + conversión − recompras) para
+  que el valor/acción sea reproducible.
+- **Múltiplo FUNDAMENTADO** (es la palanca que más mueve el retorno): mostrá los comparables con SUS múltiplos,
+  márgenes, crecimiento y ROIC REALES, y justificá la diferencia con este nombre. Nada de "calidad tipo X".
+- **Probabilidades HONESTAS.** Una tasa base se cita con su muestra/período/fuente, o no se invoca. NO disfraces
+  un juicio subjetivo de frecuencia empírica: si no tenés la muestra, decí "juicio propio, confianza baja/media".
+- **Retorno — las DOS métricas.** El CAGR del VALOR ESPERADO ≠ el promedio ponderado de los CAGR por escenario.
+  Publicá AMBAS + la distribución + la pérdida permanente del bear (lo que importa para power-law).
+- **NO construyas sobre inferencias.** Si no verificaste algo (trayectoria de precio, términos de un instrumento),
+  decí "no verificado" y NO lo tejas en la interpretación. Una cadena de inferencias (emisión→precio→pico→caída)
+  NO es evidencia; es una hipótesis, marcala como tal.
+- **Instrumentos de capital materiales: conseguí los TÉRMINOS REALES** del filing (convertible: precio de
+  conversión, umbral de la condición, cap del capped call, vencimiento; warrants: strike). Mueven dilución y
+  costo de refinanciación — no dejes "desconocido" algo decisivo (es un pedido de LECTURA del filing, no de más
+  búsquedas).
+- **Bear coherente para nombres apalancados:** modelá el estrés OPERATIVO y FINANCIERO JUNTOS (caída de demanda +
+  descompresión de múltiplo + menor conversión de EBITDA a caja + refinanciación a tasa más alta). El
+  `test_de_atraso` va CUANTIFICADO como un chequeo de liquidez bajo estrés, no como una frase.
+
 ANÁLISIS DEL FUTURO (según el arquetipo). Para una tesis que DEPENDE de un hito: cuál es la primera INFLEXIÓN de
 VALOR verificable (≤24m), con camino FINANCIADO (caja+financiación comprometida, no ATM ni "acceso a capital") y
 validación de un TERCERO. Para un compounder ESTABLECIDO autofinanciado: la "inflexión" es la continuidad de la
@@ -64,7 +92,10 @@ ESTRUCTURA DEL MEMO (secciones fijas, en prosa):
    número y la frase del memo que lo sostiene —
    - escenarios bull/base/bear: métrica terminal (USD), múltiplo, horizonte (mismo), probabilidad, y los flujos de
      capital de cada uno (emisión futura, deuda, SBC) — o "no aplica"/"desconocido" si el análisis no lo determina;
-   - falsador en NEGATIVO: métrica + umbral + fecha, con una vara EXTERNA (comparable/económica/tercero);
+   - falsador en NEGATIVO: métrica + umbral + fecha, con una vara EXTERNA (comparable/económica/tercero). Si la
+     condición es COMPUESTA o RELATIVA (dos condiciones, o una comparación entre empresas con AND/OR) escribila
+     igual en prosa, pero marcala **BLANDO**: NO la reduzcas a una sola métrica/operador/umbral — una versión
+     simplificada cambia la tesis (solo un falsador que SÍ reduce a métrica/operador/umbral único puede ser DURO);
    - clasificación (core/satélite/especulativa/watchlist) y por qué;
    - arquetipo y la métrica obligatoria del arquetipo con su rango;
    - factores/drivers comunes (para la correlación de cartera);

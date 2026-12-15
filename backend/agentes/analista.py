@@ -215,15 +215,28 @@ def _finalizar(payload, fuentes, meta, ticker: str) -> ResultadoAnalista:
     if payload is None:
         return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta)
     payload["conviccion_0_1"] = max(0.0, min(1.0, float(payload.get("conviccion_0_1", 0.0))))
+    # IA2 (doc 100/101): un valor FUERA de dominio en un campo que alimenta la valuación/caps (prob ∈[0,1],
+    # traccion ∈[0,4]) es un ERROR DE ESCALA de la extracción que CAMBIA el significado — `prob=30` clampeado a 1.0
+    # distorsiona la matemática de expectativas (futuro.py). Se RECHAZA el dossier, NO se clampea en silencio.
+    # (conviccion es un insumo SOFT del Brier, no multiplica una decisión → se clampea; `anios` es un piso, no error.)
+    escala: list[str] = []
     inv = payload.get("invertibilidad")
-    if isinstance(inv, dict) and "traccion_0_4" in inv:
-        inv["traccion_0_4"] = max(0, min(4, int(inv.get("traccion_0_4") or 0)))
+    if isinstance(inv, dict) and inv.get("traccion_0_4") is not None:
+        try:
+            if not (0 <= int(inv["traccion_0_4"]) <= 4):
+                escala.append(f"traccion_0_4={inv['traccion_0_4']} fuera de [0,4]")
+        except (TypeError, ValueError):
+            escala.append(f"traccion_0_4={inv['traccion_0_4']!r} no es entero")
     for e in (payload.get("escenarios") or []):
         if isinstance(e, dict):
-            if e.get("prob") is not None:
-                e["prob"] = max(0.0, min(1.0, float(e["prob"])))
+            if e.get("prob") is not None and not (-1e-6 <= float(e["prob"]) <= 1.0 + 1e-6):
+                escala.append(f"prob={e['prob']} del escenario '{e.get('nombre')}' fuera de [0,1]")
             if e.get("anios") is not None:
                 e["anios"] = max(1, int(e["anios"]))
+    if escala:
+        _log.warning("analista: ERROR DE ESCALA en %s (%s) → sin_dossier (no se clampea en silencio, doc 101)",
+                     ticker, "; ".join(escala))
+        return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta)
     dsp = payload.get("dilucion_esperada_pct")                  # % → fracción (smoke 2026-11-03)
     if dsp is not None:
         payload["dilucion_esperada_pct"] = (float(dsp) / 100.0) if float(dsp) > 1.0 else float(dsp)

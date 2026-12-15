@@ -91,3 +91,38 @@ def test_prompt_version_por_hash_y_marco_sectorial():
     assert not es_marco_sectorial("analista_v1")                    # legacy (pre marco sectorial)
     assert not es_marco_sectorial("")
     assert not es_marco_sectorial(None)
+
+
+def _inv(traccion):
+    return {"riesgo_remanente": "comercial", "next_value_inflection": "x",
+            "fundamental_impact_if_successful": "x", "independent_evidence": "x", "traccion_0_4": traccion,
+            "milestone_funding_coverage": "x", "stress_funding_gap": "x", "subsequent_capital_need": "x",
+            "dilution_exposure": "x", "price_implied_requirements": "x", "critical_unverified_assumption": "x",
+            "test_de_atraso": "x", "analyst_classification": "satelite"}
+
+
+def test_prob_fuera_de_dominio_rechaza_el_dossier():
+    # IA2 (doc 101): prob=30 (error de escala) NO se clampea a 1.0 en silencio → se rechaza (sin_dossier).
+    payload = {**PAYLOAD, "escenarios": [
+        {"nombre": "bull", "metrica_terminal": 1e9, "tipo_metrica": "ebitda", "multiplo_salida": 12,
+         "anios": 3, "prob": 30}]}
+    scripted = ScriptedLLM([resp_tool("emitir_dossier", payload, FakeUsage(input_tokens=2000, output_tokens=400))])
+    r = _analista(scripted).analizar("OKLO", data_pack=PACK)
+    assert r.dossier is None                                        # error de escala → no se construye
+    assert r.meta.cost_usd > 0                                      # pero el costo queda registrado
+
+
+def test_traccion_fuera_de_dominio_rechaza_el_dossier():
+    payload = {**PAYLOAD, "invertibilidad": _inv(7)}                # traccion 7 ∉ [0,4] → error de escala
+    scripted = ScriptedLLM([resp_tool("emitir_dossier", payload, FakeUsage(input_tokens=2000, output_tokens=400))])
+    r = _analista(scripted).analizar("OKLO", data_pack=PACK)
+    assert r.dossier is None
+
+
+def test_prob_valida_no_rechaza():
+    payload = {**PAYLOAD, "invertibilidad": _inv(3), "escenarios": [
+        {"nombre": "bull", "metrica_terminal": 1e9, "tipo_metrica": "ebitda", "multiplo_salida": 12,
+         "anios": 3, "prob": 0.3}]}
+    scripted = ScriptedLLM([resp_tool("emitir_dossier", payload, FakeUsage(input_tokens=2000, output_tokens=400))])
+    r = _analista(scripted).analizar("OKLO", data_pack=PACK)
+    assert r.dossier is not None and r.dossier.escenarios[0].prob == 0.3

@@ -240,6 +240,17 @@ class OrquestadorDecision:
         alertas: list[str] = []
         clip_local = False
 
+        # doc 100 (IA2) — SUFICIENCIA (no restricción de sizing): una compra/aumento sin `que_me_haria_vender`
+        # concreto es una decisión sin plan de salida. El prompt lo pide OBLIGATORIO, pero el campo es un str y
+        # "—"/vacío pasaban; acá se MARCA para el Auditor (no bloquea — el PM decide el tamaño, el determinismo no).
+        _placeholder = {"", "-", "—", "n/a", "na", "nada", "tbd", "?", "."}
+        for a in decision.acciones:
+            if a.accion in _AUMENTOS:
+                v = (getattr(a, "que_me_haria_vender", "") or "").strip()
+                if len(v) < 5 or v.lower() in _placeholder:
+                    alertas.append(f"{a.ticker.upper()}: compra/aumento SIN 'que_me_haria_vender' concreto — "
+                                   f"falta el plan de salida (suficiencia, lo revisa el Auditor)")
+
         # 1. Reducciones (siempre) y aumentos aparte.
         pesos = dict(cartera)
         aumentos: dict[str, float] = {}

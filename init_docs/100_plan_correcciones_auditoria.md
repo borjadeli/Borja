@@ -167,3 +167,36 @@ PENDIENTE. Hallazgos y acción tomada:
 - **La PRUEBA que falta**: rehacer ICHR + MKSI con full deep (metodología corregida) → auditar los dossiers nuevos →
   re-correr el PM, SIN usar las conclusiones del §2 de este doc como instrucción (no contaminar el experimento).
   Necesita presupuesto LLM + host (la consola está sandboxeada).
+
+## 8. Re-auditoría IA2 (2026-12-15) — sobre `9cfb903` (antes de los fixes de IA1)
+
+IA2 corrió la suite + probó los casos REALES de MKSI/ICHR contra el Verificador nuevo. Tesis central (correcta):
+**R1 y R3 no habrían cazado ninguno de los dos casos reales** — R1 es trazabilidad (la caja la arregla el
+override, no la regla); R3 no marca el bear benigno de ICHR (banda monótona, nombres fijos bull/base/bear). Varios
+de sus puntos ya estaban resueltos en `ac2a5ed` (P0.1 unidades, override de caja), que IA2 no vio. Entregó un test
+de regresión con datos reales (`tests/test_regresion_auditoria_100.py`).
+
+**CORREGIDO (commits `2c9b8e2` + el de Tanda 1):**
+- **B — EV sin deuda corriente** (sistémico): EV usaba solo deuda LP → subestimaba el EV de cualquier nombre con
+  convertibles/cuotas en corto. Nuevo tag `debt_current` en `fuente_xbrl` + EV = mcap + deuda TOTAL − liquidez.
+- **C — overrides/stale se auto-confirmaban**: el Verificador usaba un OVERRIDE MANUAL (circular) o un dato
+  ANTERIOR al último filing (la caja $511M del Q1 "confirmaba" el claim $511M) como referencia de contraste. Ahora
+  un match contra una referencia override o stale NO confirma (la contradicción sí se conserva).
+- **G — "un múltiplo" mal ubicado**: era instrucción del PM, siendo que los múltiplos de escenario los pone el
+  Analista (y el 4,3x vino del denominador TTM, no de cambiar entre escenarios; el packet no trae ventas TTM).
+  SACADA del prompt del PM; el rigor de múltiplos/base vive en el prompt del Analista.
+- **F — "precio gatillo" hueco**: la ficha ya tiene `gatillo_compra` y el packet lo muestra; `emitir_decision` no
+  tiene dónde guardarlo. El prompt del PM ahora APUNTA al gatillo determinista del packet en vez de pedir inventarlo.
+- **D — suficiencia de `que_me_haria_vender`**: el campo es str y "—"/vacío pasaban. El gate ahora MARCA (alerta al
+  Auditor, NO bloquea) una compra/aumento sin plan de salida concreto.
+- Menor: ejemplo de falsador genérico (no las cifras literales de ICHR).
+
+**PENDIENTE (confirma el orden ya planeado):**
+- **② verificación económica (LLM)** — el filo que R1/R3 no tienen: bear-benigno (vs peores años reales), funding
+  por flujo, coherencia prosa↔claim↔tabla, y que el filing DIGA el número (contenido, no solo procedencia). Core.
+- **E — falsador estructurado del PM** (`emitir_decision` solo tiene afirmación/fecha/qué-lo-mataría): sin
+  métrica/umbral/dirección no se puede chequear por máquina que esté en negativo. Va con ②.
+- **Split deuda corriente/no-corriente/total** como arreglo de fondo (B es la mitigación en el EV).
+- **Relabelar `verification` de un override** (no `confirmed_by_filing` si es suma/conversión) — C ya evita que
+  auto-confirme, el label es secundario.
+- **La prueba real** (deep ICHR/MKSI + re-PM) — necesita presupuesto + host.

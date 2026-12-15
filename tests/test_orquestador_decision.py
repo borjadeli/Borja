@@ -678,3 +678,21 @@ def test_aumento_clipeado_por_cap_no_se_vuelve_venta(tmp_path):
                        caja_actual=0.94, contexto=_ctx(), ciclo="c", flags_por_ticker={"OKLO": ["going_concern"]})
     assert res.pesos_finales.get("OKLO") == 0.06                      # queda como estaba, NO vendió a 4%
     assert any("NO se abre como venta" in a for a in res.alertas)
+
+
+def test_suficiencia_que_me_haria_vender_marca_pero_no_bloquea(tmp_path):
+    # doc 100 (IA2): una compra SIN que_me_haria_vender concreto se MARCA para el Auditor, pero NO se bloquea
+    # (es suficiencia, no restricción de sizing — el PM decide el tamaño).
+    orq = _orq(tmp_path)
+    vacia = _accion("OKLO", 0.1).model_copy(update={"que_me_haria_vender": "—"})
+    res = orq.procesar(_decision([vacia]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(), ciclo="c")
+    assert any("que_me_haria_vender" in a for a in res.alertas)
+    assert res.pesos_finales.get("OKLO") == 0.1                       # NO bloquea
+
+
+def test_suficiencia_que_me_haria_vender_concreto_no_marca(tmp_path):
+    orq = _orq(tmp_path)
+    buena = _accion("OKLO", 0.1).model_copy(
+        update={"que_me_haria_vender": "cae el margen bruto bajo 10% dos trimestres seguidos"})
+    res = orq.procesar(_decision([buena]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(), ciclo="c")
+    assert not any("que_me_haria_vender" in a for a in res.alertas)

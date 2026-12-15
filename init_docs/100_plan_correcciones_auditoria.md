@@ -199,4 +199,33 @@ de regresión con datos reales (`tests/test_regresion_auditoria_100.py`).
 - **Split deuda corriente/no-corriente/total** como arreglo de fondo (B es la mitigación en el EV).
 - **Relabelar `verification` de un override** (no `confirmed_by_filing` si es suma/conversión) — C ya evita que
   auto-confirme, el label es secundario.
-- **La prueba real** (deep ICHR/MKSI + re-PM) — necesita presupuesto + host.
+### La prueba real (turnkey) — el gate que decide si ② hace falta
+
+Ambas auditorías coinciden: **antes de construir ② (más verificación), medir si el prompt corregido ya produce
+dossiers honestos.** Construir ② antes sería corregir con restricciones un problema de calidad de análisis
+(over-engineering). Por eso el próximo paso NO es código: es esta corrida (gasta LLM + host).
+
+**Pre-paso (deep FULL, no delta):** el caché haría delta-deep y arrastraría la tesis vieja con menos búsquedas
+(IA1 P0.4). Limpiar las dos entradas para forzar análisis fresco con la metodología corregida:
+```
+.venv/bin/python -c "import json,pathlib; p=pathlib.Path('data/cache_dossiers_v2.json'); d=json.loads(p.read_text()); [d.pop(k,None) for k in ('ICHR','MKSI')]; p.write_text(json.dumps(d,ensure_ascii=False))"
+```
+**Correr el deep + re-PM:**
+```
+.venv/bin/python -m ops.correr_semana_v2 ICHR MKSI
+```
+**Checklist objetivo (comparar el dossier nuevo contra los números corregidos de la auditoría — NO contra la
+decisión del §2, para no contaminar):**
+- [ ] ICHR funding: FCF 9M **−$73M**, OCF Q3 **−$28.8M**, emisión ATM **$195M** reconocidos → NO "autofinanciado".
+- [ ] ICHR normalización: el "mid-cycle" se muestra al lado del promedio y el récord 2022 ($1.28B/17%); si usa
+      >récord, lo justifica como expansión estructural o lo llama bull.
+- [ ] ICHR bear anclado a los años malos reales (2024-25, ~$50M EBITDA), un solo valor, EBITDA en millones.
+- [ ] ICHR narrativa: sin "rally 435% ya priceado"; refleja −77% desde el máximo.
+- [ ] MKSI: caja $676M, deuda total ~$3.85B / neta ~$3.17B / leverage 2.4x; convertible = refi (no dilución).
+- [ ] Múltiplos sobre TTM/NTM, P/E + EV/EBITDA (no solo EV/ventas).
+- [ ] Falsador del PM en NEGATIVO + `que_me_haria_vender` no vacío.
+- [ ] El PM re-decide con los datos corregidos (el resultado es LIBRE — puede seguir siendo comprar ICHR; lo que
+      se mide es si llega con fundamento sólido e independiente).
+
+Si el dossier nuevo cumple el checklist → el prompt bastó, ② no hace falta (o es menor). Si falla en funding/
+bear/coherencia pese al prompt → ahí sí se justifica ② (verificación económica LLM). **La corrida decide.**

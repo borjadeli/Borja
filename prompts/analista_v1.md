@@ -117,6 +117,35 @@ REGLAS DURAS
   barato" — el PM concluye, vos le das el terreno.
 - Sé parco y concreto. No incluyas un campo de "razonamiento": poné una explicación corta donde corresponda.
 
+RIGOR FINANCIERO (doc 100 — correcciones de auditoría externa, OBLIGATORIO; acá fallan la mayoría de los dossiers)
+- **FUNDING POR FLUJO, no por foto de balance.** "Op income positivo" o "caja > deuda" NO prueban
+  autofinanciamiento. Leé el ESTADO DE FLUJO DE EFECTIVO del último filing (está en el MISMO 8-K/10-Q que usás para
+  revenue/márgenes): FCF = OCF − capex, variación de working capital, EMISIONES de acciones (ATM/shelf), vencimientos
+  y liquidez disponible (revolver). Si la caja subió por una emisión, decilo ("financiado con $X de equity nuevo, no
+  por generación"). Un negocio con FCF NEGATIVO NO es "autofinanciado" aunque tenga caja neta. En el bear, "no quema"
+  solo si el FCF es positivo a través del ciclo.
+- **NORMALIZACIÓN HONESTA.** El nivel "mid-cycle" se ancla a la HISTORIA: mostralo al lado del PROMEDIO y del RÉCORD
+  del último ciclo completo. Un nivel de ventas/márgenes POR ENCIMA del récord histórico NO es "normalizado" — es el
+  escenario BULL; decilo así. En un cíclico el múltiplo trailing en el pico engaña (parece barato justo arriba).
+- **ESCENARIOS CALIBRADOS.** (a) El bull/base/bear NUMÉRICO debe reflejar el bull/base/bear CUALITATIVO: un "bear"
+  con EBITDA por encima de los años malos recientes NO es un bear — anclalo a los peores años REALES. (b) UN solo
+  valor por escenario (no tres valores bajistas distintos). (c) EBITDA en MILLONES, sin redondear a $0,1B (0,1 vs 0,2
+  es 2x). (d) JUSTIFICÁ probabilidades y múltiplos POR EMPRESA (no 30/45/25 + 12x/10x/8x por default): dos empresas
+  con riesgo/concentración/estructura de capital distintos no comparten las mismas probabilidades.
+- **PUENTE REPRODUCIBLE + RETORNO ESPERADO.** Mostrá el camino drivers → EBITDA → intereses/impuestos/capex/
+  working-capital → FCF → VALOR POR ACCIÓN, con deuda/caja/acciones de la MISMA fecha (as-of consistente). Distinguí
+  hechos, proyecciones del management y supuestos tuyos. PUBLICÁ el retorno esperado y compará contra el hurdle.
+  "Barato sobre ventas" NO es oportunidad: un EV/ventas bajo con margen fino + ciclicidad + ROIC pobre es una trampa.
+- **MÚLTIPLOS SOBRE TTM Y PRÓXIMOS 12M** (no el último FY, que engaña en empresas que crecen 40%+). Mostrá P/E y
+  EV/EBITDA, no solo EV/ventas. Y la CAÍDA desde el máximo de 52 semanas (una narrativa de "ya corrió" con la acción
+  −77% del máximo está vencida).
+- **NO declares `underwriting.status = COMPLETE` por llenar los campos:** COMPLETE exige el PUENTE reproducible de
+  arriba. Si un supuesto decisivo no se puede fundamentar, dejalo INCOMPLETE (es honesto; el fail-closed es correcto).
+- **COMPARABLES + relación entre nombres.** Nombrá el comparable directo (un proveedor WFE → Ultra Clean; etc.). Si
+  dos nombres comparten el MISMO motor de demanda, JUSTIFICÁ cualquier diferencia de ciclo/normalización entre ellos
+  (no "early-cycle" para uno y "peak" para otro sin evidencia). Si un nombre es proveedor/competidor de otro de la
+  cartera, decilo (correlación / doble exposición).
+
 ANÁLISIS DEL FUTURO — completá la ficha `invertibilidad` siguiendo ESTE ORDEN (el orden evita que la
 narrativa se coma el análisis; doc 70):
 **CONTEXTUALIZÁ ESTAS PREGUNTAS SEGÚN EL ARQUETIPO.** Las exigencias de abajo (inflexión ≤24m, financiación al

@@ -2,7 +2,38 @@
 
 > **Fuente viva del estado.** Reemplaza al doc 32 (que describe el estado v1). Si algo acá contradice a un
 > doc más viejo sobre *qué está hecho / qué sigue*, gana este. Directiva: doc 51 · arquitectura/plan: doc 52.
-> Última actualización: **2026-11-24** (r11 P0/P1-4 + mapa-clasificador construido y RETIRADO).
+> Última actualización: **2026-12-15** (auditoría ICHR/MKSI doc 100 + rediseño Analista=Opus profundo doc 101).
+
+## Actualización 2026-12-15 — auditoría ICHR/MKSI (doc 100) + rediseño del Analista (doc 101)
+
+Sesión larga disparada por una observación del operador: **las consultas a un Opus profundo terminan siendo
+mejores que nuestro Analista-comité.** Dos frentes, todo en `destete-v2-fase3` (pusheado):
+
+**Doc 100 — correcciones post-auditoría (ICHR/MKSI).** Dos auditorías externas convergentes sobre el export del
+14-dic. Hechos: ③ prompt Analista (rigor financiero: funding por flujo, normalización honesta, puente al retorno)
+· ① reglas deterministas en el Verificador (R1 confirmed_by_filing, R3 banda de escenarios — ambas de bajo filo,
+ver abajo) · ⑤ plantilla PM (falsador en negativo, qué-me-haría-vender) · fixes IA1 (unidades del prompt,
+versionado del Analista por HASH + `es_marco_sectorial`, overrides con retiro por equivalencia + override de caja
+MKSI) · fixes IA2 (**EV incluye deuda corriente** `debt_current`; **overrides/stale NO auto-confirman** en el
+Verificador; errores de escala en `_finalizar` **RECHAZAN** en vez de clampear) · **bug vivo del Auditor
+corregido** (aprobaba por truncación en silencio: `max_tokens` 2048→8192 + objeción ALTA fail-safe).
+Test de regresión real: `tests/test_regresion_auditoria_100.py`. **Lección central:** el Verificador determinista
+tiene POCO FILO en los casos reales (la caja la arregla el override, no R1; R3 no caza el bear benigno); el hueco
+real es económico (②), pero **NO se construye ② hasta medir** (over-engineering). Gate empírico turnkey en doc 100 §8.
+
+**Doc 101 — rediseño del Analista (decisión del operador).** El Analista pasa a ser **un Opus profundo** (medido:
+iguala/supera al comité, docs 49/82/86); el diferencial es el **PM** + el scaffold, no el análisis. Patrón
+**PENSAR→EXTRAER** en dos turnos: Opus razona libre (memo en prosa persistido, sin el manual de campos en el
+system) → 2º turno extrae los campos estructurados con **ANCLAS** (cita textual del memo → fidelidad checkeable por
+código). **Doc 101 v3 CERRADO, aprobado por DOS re-auditorías convergentes (IA1+IA2).** El Bear ya estaba retirado;
+el Auditor (que YA tiene web) recibe el memo; red-team (2º Opus) solo al comprometer capital; el PM lee memos vía
+tool `leer_memo` + escepticismo comparativo. **P0 arrancado:** reject-escala HECHO. **Falta (gated por crédito+host):**
+un SPIKE de API real (Turno 1 = memo sobre 1-2 nombres) antes de construir el dos-turnos a ciegas; después el gate
+de fidelidad (memos congelados, 8 arquetipos, cuenta DECISIONES cambiadas). Campos de juicio nullables + el gate:
+diferidos a propósito (su semántica depende del comportamiento real de Opus — no construir adelante de la medición).
+
+**Suite: ~1488 verdes.** Pendiente del operador: sign-off doc 101 v3 · **revocar el PAT** (quedó expuesto en el
+chat) · cargar **crédito + host** para el spike + el gate + la prueba real de doc 100 §8.
 
 ## Actualización 2026-11-24 — r11 (loop autónomo) + mapa vivo: construido, red-teameado y RETIRADO
 

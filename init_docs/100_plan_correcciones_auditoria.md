@@ -33,10 +33,14 @@ los números corregidos (probable: justificar/recortar ICHR, publicar gatillo MK
 
 ### ① Reglas DETERMINISTAS (Verificador factual, pre-PM) — P0, código
 Integridad de datos (NO límites al juicio del PM). Habrían cazado medio audit:
-- [x] Número `confirmed_by_filing` debe coincidir con el filing citado (±2%). *(caza caja MKSI $511 vs $676)* —
-      el contraste ±2% vs XBRL ya existía (`contrastar_numero`: contradice central → FAIL). **2026-12-15:** +
-      integridad del *label* en `verificador.py` — un número declarado `confirmed_by_filing` que no matchea el
-      XBRL ni cita fuente primaria → confirmación no verificable (central→REVIEW, no-central→nota).
+- [~] Número `confirmed_by_filing` debe coincidir con el filing citado (±2%). *(caza caja MKSI $511 vs $676)* —
+      **PARCIAL (re-auditoría IA1):** el contraste ±2% vs XBRL ya existía (`contrastar_numero`: contradice central
+      → FAIL) y **2026-12-15** se agregó integridad del *label* (un `confirmed_by_filing` que no matchea el XBRL ni
+      cita primaria → confirmación no verificable, central→REVIEW). PERO esto verifica PROCEDENCIA, no el CONTENIDO:
+      si NO hay dato XBRL contrastable, un número falso con cita primaria real todavía pasa. La verificación de que
+      el filing DICE el número va en ② (económica/LLM). ⚠️ `contrastar_numero` acepta match de magnitud con signo
+      opuesto (convención de pérdida) → un FCF +$73M y −$73M coinciden; la capa semántica que distingue
+      pérdida/ganancia aún no está conectada (delicado para ICHR). Ver ②.
 - [x] Vigencia: rechazar fuente si existe un filing más nuevo del mismo tipo. *(10-Q viejo de MKSI)* — **ya
       cubierto**: regla 1d del Verificador (claim financiero central con `source_date` < último filing → REVIEW)
       + `fuente_consistencia` #3 (XBRL > 400d) y #5 (8-K material posterior al XBRL → CONFLICTED).
@@ -119,3 +123,47 @@ Pero son excelentes casos de prueba. **Priorizar estas correcciones antes de sum
 MÍOS (goteo MKSI): override deuda/caja impreciso, convertible mal (dilución ~10%), omisión de Ophir, bull
 conservador, probabilidades de plantilla. Del **comité/prompt Analista** (ICHR): funding, mid-cycle, narrativa,
 bear benigno. Del **Auditor/PM**: falsador invertido.
+
+## 7. Re-auditoría IA1 (2026-12-15) — sobre el código de ①/⑤
+
+IA1 re-auditó el código (estática, vía GitHub; no corrió la suite ni los modelos). Dictamen: dirección correcta,
+calidad de implementación requiere ajustes, hallazgos críticos resueltos PARCIALMENTE, validación de resultados
+PENDIENTE. Hallazgos y acción tomada:
+
+**CORREGIDO (commit de re-auditoría):**
+- **P0.1 — contradicción de unidades en el prompt del Analista** (peligroso): "(c) EBITDA en MILLONES" chocaba con
+  "ESCALA: en DÓLARES ABSOLUTOS" del mismo prompt → el Analista podía emitir `200` por $200M en un campo estructurado
+  y valuar sobre $200. Reescrito: la precisión (no redondear a $0,1B) es para la NARRATIVA; los campos estructurados
+  SIEMPRE en dólares absolutos.
+- **Hallazgo 5 — contradicción de `COMPLETE`**: una línea exigía el PUENTE reproducible, otra decía "COMPLETE si
+  llenaste los campos". Unificado: COMPLETE exige derivación AUDITABLE de la métrica obligatoria.
+- **3.1 — mid-cycle categórico** (sesgo anti-crecimiento estructural): "por encima del récord = BULL, punto" se
+  ablandó a "no está prohibido, pero hay que GANARLO con evidencia de cambio estructural; si no, es expansión no
+  demostrada". Alinea con la tesis power-law (no castigar transformaciones estructurales).
+- **3.2 — un solo múltiplo (sobre-restricción mía en ⑤)**: se cambió a "la DEFINICIÓN del múltiplo es constante
+  (misma métrica/base TTM-NTM, no mezclar EV/EBITDA con P/E); el VALOR puede diferir por escenario con razón
+  económica". Lo que mató al audit fue cambiar el denominador, no aplicar primas de calidad.
+- **P0.4 — versionado del prompt del Analista**: era una cadena fija (`analista_v1_sector`) → los cambios de rigor
+  financiero NO bumpeaban la versión. Ahora es por HASH (`analista_v1_sector-<hash8>`, como el PM) + helper
+  `es_marco_sectorial` (chequeo por PREFIJO) para no romper la detección de dossiers legacy.
+- **P0.2 — overrides**: (a) el auto-retiro era SOLO por frescura → un `long_term_debt` automático más fresco pero
+  de otra definición (no-corriente $2.38B) retiraría el override de deuda TOTAL ($3.85B) y subestimaría el EV. Ahora
+  el retiro exige EQUIVALENCIA económica (±10%); si difiere, se MANTIENE + flag CONFLICTED. (b) Se agregó el override
+  de CAJA de MKSI ($676M sobre `cash`, que fluye a `liquidez`→EV) — la nota lo mencionaba pero no lo corregía.
+- **P0.3 — doc**: el claim de `confirmed_by_filing` se bajó a PARCIAL (ver ① arriba).
+
+**PENDIENTE (trabajo mayor, no en este commit):**
+- **② verificación económica (LLM)** — el hueco central: el Verificador no ataca el razonamiento. Acá va: funding
+  por flujo, coherencia escenario numérico↔cualitativo, el filing DICE el número (contenido, no solo procedencia),
+  la convención de signo del contraste (FCF +/−), y la derivación auditable del `underwriting`.
+- **Hallazgo 4 — coherencia por acción (no solo EV)**: `consistencia_escenarios` ordena por EV implícito; debería
+  usar el EQUITY BRIDGE existente (deuda/acciones/dilución por escenario) para ordenar por VALOR POR ACCIÓN (un bull
+  con más dilución puede valer menos por acción que el base). Marcar para revisión, no auto-descartar.
+- **Sección 6 — suficiencia + persistencia del PM**: `que_me_haria_vender` admite string vacío (agregar chequeo de
+  suficiencia, NO restricción de sizing); las alternativas descartadas (precio gatillo + retorno) no se persisten
+  estructuradas (hoy solo en `razon_timing`). Schema.
+- **Deuda corriente/no-corriente/total separadas** (arreglo de fondo de P0.2a): el EV debería usar deuda TOTAL
+  conciliada, no `long_term_debt` como proxy.
+- **La PRUEBA que falta**: rehacer ICHR + MKSI con full deep (metodología corregida) → auditar los dossiers nuevos →
+  re-correr el PM, SIN usar las conclusiones del §2 de este doc como instrucción (no contaminar el experimento).
+  Necesita presupuesto LLM + host (la consola está sandboxeada).

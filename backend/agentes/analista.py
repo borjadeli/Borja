@@ -7,6 +7,7 @@ Las URLs que trajo web_search se devuelven como `fuentes` (procedencia para el V
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass
 from datetime import date
@@ -19,13 +20,23 @@ from backend.agentes.schemas import AgentMeta, Dossier
 from backend.agentes.tasas_base import render_tabla as _tabla_tasas_base
 
 _log = logging.getLogger("agentes.analista")
-PROMPT_VERSION = "analista_v1_sector"   # doc 99 Fase 1: marco sectorial generalizado (de cuello a sector)
-# Versiones de prompt que YA llevan el marco sectorial nuevo (doc 99). Un dossier con OTRA versión (p.ej.
-# "analista_v1", "flat_claudecode_v1") es LEGACY: su análisis de posición está enmarcado en "cuello", no en
-# sector/cadena de valor → el PM lo marca y lo trata con cautela en su lectura de sector (migración gradual,
-# sin invalidar el cache; se completa en el próximo deep/delta).
-VERSIONES_MARCO_SECTORIAL = frozenset({"analista_v1_sector", "analista_v1_flat"})
 _PROMPT = (Path(__file__).resolve().parent.parent.parent / "prompts" / "analista_v1.md").read_text()
+# Versionado por HASH del prompt (doc 100 P0.4, igual que el PM): cada cambio del prompt bumpea la versión
+# solo → queda marcado antes/después en el ledger y la migración puede detectar dossiers con metodología vieja
+# (el cambio de reglas de rigor financiero NO se reflejaba porque la versión era una cadena fija). Prefijo
+# estable "analista_v1_sector" = era del marco sectorial (doc 99); el hash distingue revisiones dentro de ella.
+PROMPT_VERSION = "analista_v1_sector-" + hashlib.sha256(_PROMPT.encode("utf-8")).hexdigest()[:8]
+# Prefijos de prompt que YA llevan el marco sectorial (doc 99). Un dossier cuya prompt_version NO empieza con
+# ninguno es LEGACY: su análisis de posición está enmarcado en "cuello", no en sector/cadena de valor → el
+# PM/ficha lo marcan y lo tratan con cautela (migración gradual, sin invalidar el cache; se completa en el
+# próximo deep/delta).
+PREFIJOS_MARCO_SECTORIAL = ("analista_v1_sector", "analista_v1_flat")
+
+
+def es_marco_sectorial(prompt_version: str | None) -> bool:
+    """True si el dossier se generó con un prompt de la era del marco sectorial (doc 99). Reemplaza al chequeo
+    de pertenencia EXACTA, que se rompía al versionar por hash (doc 100 P0.4): ahora es por PREFIJO."""
+    return bool(prompt_version) and prompt_version.startswith(PREFIJOS_MARCO_SECTORIAL)
 
 WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 6}
 # delta-deep (doc 76): re-análisis barato → menos búsquedas (solo valida lo nuevo, no re-investiga de cero).

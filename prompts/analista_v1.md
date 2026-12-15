@@ -125,13 +125,21 @@ RIGOR FINANCIERO (doc 100 — correcciones de auditoría externa, OBLIGATORIO; a
   por generación"). Un negocio con FCF NEGATIVO NO es "autofinanciado" aunque tenga caja neta. En el bear, "no quema"
   solo si el FCF es positivo a través del ciclo.
 - **NORMALIZACIÓN HONESTA.** El nivel "mid-cycle" se ancla a la HISTORIA: mostralo al lado del PROMEDIO y del RÉCORD
-  del último ciclo completo. Un nivel de ventas/márgenes POR ENCIMA del récord histórico NO es "normalizado" — es el
-  escenario BULL; decilo así. En un cíclico el múltiplo trailing en el pico engaña (parece barato justo arriba).
+  del último ciclo completo. Un nivel normalizado POR ENCIMA del récord histórico **no está prohibido, pero hay que
+  GANARLO**: demostrá qué cambio ESTRUCTURAL (capacidad nueva, demanda, cuota de mercado, mix, rentabilidad) justifica
+  ese nivel más alto. Sin esa evidencia, tratalo como un escenario de EXPANSIÓN (bull), no como normalización demostrada
+  — no lo metas como "mid-cycle" sin fundamentarlo. En un cíclico el múltiplo trailing en el pico engaña (parece barato
+  justo arriba).
 - **ESCENARIOS CALIBRADOS.** (a) El bull/base/bear NUMÉRICO debe reflejar el bull/base/bear CUALITATIVO: un "bear"
   con EBITDA por encima de los años malos recientes NO es un bear — anclalo a los peores años REALES. (b) UN solo
-  valor por escenario (no tres valores bajistas distintos). (c) EBITDA en MILLONES, sin redondear a $0,1B (0,1 vs 0,2
-  es 2x). (d) JUSTIFICÁ probabilidades y múltiplos POR EMPRESA (no 30/45/25 + 12x/10x/8x por default): dos empresas
-  con riesgo/concentración/estructura de capital distintos no comparten las mismas probabilidades.
+  valor por escenario (no tres valores bajistas distintos). (c) PRECISIÓN: no redondees el EBITDA a $0,1B (0,1 vs 0,2
+  es 2x). OJO con la ESCALA: en los campos ESTRUCTURADOS (`metrica_terminal`, etc.) el número va en DÓLARES ABSOLUTOS
+  (ver "ESCALA" en la sección del puente); nunca escribas `200` para decir $200M en un campo estructurado — ahí va
+  `200000000`. En millones solo en la narrativa. (d) JUSTIFICÁ probabilidades y múltiplos POR EMPRESA (no 30/45/25 +
+  12x/10x/8x por default): dos empresas con riesgo/concentración/estructura de capital distintos no comparten las
+  mismas probabilidades. El múltiplo PUEDE diferir entre escenarios si hay razón económica (un bull de mayor calidad/
+  menor deuda merece más múltiplo) — lo que NO cambia es la DEFINICIÓN de la métrica (misma base, EV/EBITDA, no la
+  mezcles con P/E ni cambies de período para inflar).
 - **PUENTE REPRODUCIBLE + RETORNO ESPERADO.** Mostrá el camino drivers → EBITDA → intereses/impuestos/capex/
   working-capital → FCF → VALOR POR ACCIÓN, con deuda/caja/acciones de la MISMA fecha (as-of consistente). Distinguí
   hechos, proyecciones del management y supuestos tuyos. PUBLICÁ el retorno esperado y compará contra el hurdle.
@@ -285,6 +293,8 @@ CONFIRMÁS o hacés override con fuente. Completá `underwriting` así:
   respecto de éste, el código DESCARTA los insumos dependientes del precio (g_exigido/cobertura/p_implícita) y la
   banda queda sin calcular — por eso es importante que `precio_referencia` sea el precio con el que trabajaste.
 - `permanent_loss_mechanism`: en UNA frase, qué haría que el capital se pierda de forma permanente (no "baja el precio").
-- `status`: `COMPLETE` si emitiste arquetipo + métrica + insumos de banda del arquetipo; `INCOMPLETE` si te falta
-  algún campo portante (es HONESTO dejarlo INCOMPLETE — el sistema fail-closed no autoriza sobre datos incompletos,
-  que es lo correcto, en vez de inventar un rango).
+- `status`: `COMPLETE` SOLO si, además de emitir arquetipo + métrica + insumos de banda, la métrica obligatoria está
+  **derivada de forma auditable** — el PUENTE reproducible de RIGOR FINANCIERO (drivers → EBITDA → FCF → valor/acción),
+  de modo que se pueda reconstruir CÓMO llegaste al número (no basta con escribir `normalized_owner_fcf_per_share = 3.5`
+  y declararlo COMPLETE). `INCOMPLETE` si falta un campo portante O no podés fundamentar la derivación (es HONESTO —
+  el fail-closed no autoriza sobre datos incompletos, es lo correcto, en vez de inventar un rango).

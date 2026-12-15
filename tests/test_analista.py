@@ -1,7 +1,7 @@
 """Tests del Analista (v2 Fase 3). Sin API — ScriptedLLM con respuestas tool_use guionadas."""
 from datetime import date
 
-from backend.agentes.analista import Analista
+from backend.agentes.analista import Analista, PROMPT_VERSION, es_marco_sectorial
 from backend.agentes.base import Agente, FakeUsage, ScriptedLLM, resp_sin_emitir, resp_tool
 from backend.agentes.provenance import DataPack
 
@@ -78,3 +78,16 @@ def test_falla_si_no_emite_tras_el_nudge():
     assert r.dossier is None            # no emitió ni tras el empujón
     assert r.meta.cost_usd > 0          # pero el costo gastado queda registrado
     assert len(scripted.llamadas) == 2
+
+
+def test_prompt_version_por_hash_y_marco_sectorial():
+    # doc 100 P0.4: la versión del prompt del Analista se deriva por HASH (como el PM) → cada cambio la bumpea.
+    assert PROMPT_VERSION.startswith("analista_v1_sector-")
+    assert len(PROMPT_VERSION) == len("analista_v1_sector-") + 8     # prefijo + 8 hex
+    # el helper detecta la era del marco sectorial por PREFIJO (robusto al hash) — reemplaza al chequeo exacto.
+    assert es_marco_sectorial(PROMPT_VERSION)
+    assert es_marco_sectorial("analista_v1_sector")                 # versión vieja sin hash (compat)
+    assert es_marco_sectorial("analista_v1_flat")
+    assert not es_marco_sectorial("analista_v1")                    # legacy (pre marco sectorial)
+    assert not es_marco_sectorial("")
+    assert not es_marco_sectorial(None)

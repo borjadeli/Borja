@@ -457,9 +457,9 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     fdeep = _fecha_investigacion(dossier, hoy)
     # doc 99: marcar si el dossier es anterior al marco sectorial (prompt_version fuera del set nuevo) → el PM lo
     # ve y trata su contexto de sector/competencia con cautela. Import local para evitar el ciclo ficha↔analista.
-    from backend.agentes.analista import VERSIONES_MARCO_SECTORIAL
+    from backend.agentes.analista import es_marco_sectorial
     _pv = getattr(getattr(dossier, "meta", None), "prompt_version", "") or ""
-    legacy_sector = _pv not in VERSIONES_MARCO_SECTORIAL
+    legacy_sector = not es_marco_sectorial(_pv)
     ficha = Ficha(
         ticker=ticker.upper(), nivel=nivel, clase_d4=clase, cuello=cuello, cobertura_datos=cobertura,
         tesis_resumen=(getattr(dossier, "negocio_y_posicion_cuello", "") or "")[:600],

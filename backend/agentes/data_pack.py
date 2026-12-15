@@ -625,9 +625,11 @@ def aplicar_overrides(ticker: str, as_of: date, puntos: list[DataPoint]) -> list
     puede traer un dato correcto (p.ej. companyfacts no expone la deuda de CRWV post-Q1, tagueada fuera del
     estándar GAAP), el operador/analista lo corrige en `data/overrides_datos.json` citando el filing primario.
     El punto reemplaza al automático ANTES de las calculadoras derivadas (EV, ev_revenue…) para que recalculen
-    sobre el dato correcto. Salvaguardas: (1) anti look-ahead (known_at <= as_of); (2) AUTO-RETIRO — si la
-    fuente automática ya tiene un punto MÁS FRESCO que el override, el override se ignora (así, cuando el
-    extractor alcance el dato real, la corrección manual deja de pisar sola, sin tener que acordarse de borrarla)."""
+    sobre el dato correcto. Salvaguardas: (1) anti look-ahead (known_at <= as_of); (2) AUTO-RETIRO por
+    EQUIVALENCIA — si la fuente automática trae un punto más fresco Y económicamente equivalente (±10%), el
+    override se retira solo (cuando el extractor alcanza el dato real, la corrección deja de pisar sin tener que
+    borrarla). Si el automático fresco difiere MATERIALMENTE, el override se MANTIENE y se marca CONFLICTED: puede
+    ser otra definición de la métrica (deuda total vs no-corriente) y retirarlo subestimaría el EV (doc 100 P0.2)."""
     ovr = _cargar_overrides().get(ticker.upper())
     if not ovr:
         return puntos
@@ -636,10 +638,28 @@ def aplicar_overrides(ticker: str, as_of: date, puntos: list[DataPoint]) -> list
         if ka and ka > as_of:                                   # anti look-ahead: aún no visible
             continue
         existentes = [p for p in puntos if p.metric == metric]
-        mas_fresco = max((p.known_at for p in existentes if p.known_at), default=None)
-        if mas_fresco and ka and mas_fresco > ka:               # el automático ya superó al override → retiro
-            log.info("override %s/%s ignorado: automático %s > override %s", ticker, metric, mas_fresco, ka)
-            continue
+        fresco = max((p for p in existentes if p.known_at), key=lambda p: p.known_at, default=None)
+        if fresco and ka and fresco.known_at > ka:
+            # RETIRO por EQUIVALENCIA ECONÓMICA, no solo por fecha (doc 100 P0.2): el override se retira cuando el
+            # automático más fresco trae un valor EQUIVALENTE (±10%). Si el automático difiere MATERIALMENTE, el
+            # override puede estar capturando OTRA definición de la métrica (caso MKSI: el override es deuda TOTAL
+            # $3.85B y el XBRL fresco sería deuda NO-CORRIENTE $2.38B) → NO se retira en silencio (subestimaría el
+            # EV): se MANTIENE y se marca CONFLICTED para que alguien revise si el override quedó obsoleto o si es
+            # otra magnitud.
+            ov_val, fv = o.get("value"), fresco.value
+            equivalente = (ov_val not in (None, 0) and fv is not None
+                           and abs(fv - ov_val) <= 0.10 * abs(ov_val))
+            if equivalente:
+                log.info("override %s/%s retirado: automático %s (%s) ≈ override %s (equivalente)",
+                         ticker, metric, fresco.known_at, fv, ov_val)
+                continue
+            puntos.append(DataPoint(
+                entity=ticker.upper(), metric=f"flag_override_vs_auto_{metric}", value=1.0, unit="flag",
+                kind=DataKind.DERIVED, estado="CONFLICTED",
+                source=Source(name="consistencia:override", document_type="calculadora"), known_at=as_of,
+                note=(f"override manual de {metric}={ov_val:,.0f} MANTENIDO pese a un automático más fresco "
+                      f"({fresco.known_at}) de {fv:,.0f} — difieren {abs(fv - ov_val) / abs(ov_val):.0%}; "
+                      f"¿otra definición (p.ej. deuda total vs no-corriente) o override obsoleto? revisar.")))
         src = Source(name=o.get("source_name", "override manual"), url=o.get("source_url"),
                      document_type=o.get("document_type", "filing"), published_at=_d(o.get("published_at")))
         dp = DataPoint(entity=ticker.upper(), metric=metric, value=o.get("value"),

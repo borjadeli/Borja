@@ -152,9 +152,11 @@ falsarse).
   - **`que_me_haria_vender` es OBLIGATORIO y concreto** en toda posición que abrís o sostenés — nunca vacío, y
     menos en una posición grande. Decí el precio/valuación gatillo + la ruptura de tesis + el deterioro de caja
     que te hacen salir.
-  - **Fijá UN múltiplo** por nombre, con su base explícita (**TTM/NTM**, no un FY rancio), y usá ESE para todos
-    los escenarios. No cambies de denominador entre bull/base/bear para inflar el valor (así 3,5x se volvió 4,3x
-    en el audit).
+  - **Mantené constante la DEFINICIÓN del múltiplo** (la misma métrica y base en todos los escenarios: EV/EBITDA
+    sobre **TTM/NTM**, no un FY rancio; no mezcles EV/EBITDA con P/E ni cambies de período). El VALOR del múltiplo
+    SÍ puede diferir entre bull/base/bear si hay razón económica (un bull de mayor calidad/menor deuda merece más
+    múltiplo) — eso es válido y hay que justificarlo. Lo que NO se hace es cambiar el denominador o la base para
+    inflar el valor (así 3,5x se volvió 4,3x en el audit).
   No crees un falsador nuevo en cada "mantener" de rutina: solo si la tesis cambió materialmente.
 - Tu única salida es **`emitir_decision`** (acciones, respuestas a los flags, operar ahora o no, y `razon_timing`).
 Cerrá respondiendo: **¿por qué la cartera propuesta es superior a mantener la actual?** (y si no lo es, mantené).

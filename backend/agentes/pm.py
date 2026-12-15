@@ -97,14 +97,14 @@ def _render_dossiers(dossiers: list[tuple[Dossier, VerificationReport]],
                      contexto: dict[str, ContextoTicker] | None = None) -> str:
     if not dossiers:
         return "(sin dossiers vigentes)"
-    from backend.agentes.analista import VERSIONES_MARCO_SECTORIAL
+    from backend.agentes.analista import es_marco_sectorial
     ctxs = contexto or {}
     out = []
     for d, v in dossiers:
         # marca de migración (doc 99): un dossier anterior al marco sectorial trae su análisis de posición
         # enmarcado en "cuello", no en sector → el PM lo sabe y lo trata con cautela (no confunde un dossier
         # legacy con uno enriquecido). Se completa en el próximo deep/delta.
-        legacy_sector = getattr(d.meta, "prompt_version", "") not in VERSIONES_MARCO_SECTORIAL
+        legacy_sector = not es_marco_sectorial(getattr(d.meta, "prompt_version", ""))
         marca_legacy = ("\n- ⚠️ CONTEXTO SECTORIAL LEGACY: dossier anterior al marco sectorial (doc 99); el "
                         "análisis de posición está enmarcado en 'cuello', NO en sector/cadena de valor — tratá su "
                         "contexto de sector/competencia con cautela y pedí un deep si lo necesitás para decidir."

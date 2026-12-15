@@ -117,6 +117,11 @@ _MKT_SEC_NONCURRENT = ["DebtSecuritiesAvailableForSaleExcludingAccruedInterestNo
                        "MarketableSecuritiesNoncurrent", "LongTermInvestments"]
 # deuda de largo plazo (r5 item 3: parte del set dorado; también insumo futuro del equity bridge).
 _DEUDA_LP = ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations"]
+# deuda CORRIENTE (vence <1 año: convertibles en corto, cuotas de préstamo, revolver). doc 100 P0.2/IA2: el EV
+# la OMITÍA (usaba solo _DEUDA_LP) → subestimaba la deuda de cualquier nombre con vencimientos en el año (MKSI:
+# $1.4B de convertibles en corto quedaban fuera del EV). `emit_primero` toma el tag más abarcativo disponible.
+_DEUDA_CORRIENTE = ["DebtCurrent", "LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent",
+                    "ShortTermBorrowings"]
 # Margen bruto SUPUESTO para ajustar el RPO de un pre-revenue sin ventas (versionado; conservador). El valor queda
 # declarado en la nota del punto → el PM/Verificador ve que es un supuesto, no un dato.
 _MARGEN_PRE_REVENUE = 0.40
@@ -237,6 +242,7 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
     emit_primero("short_term_investments", _MKT_SEC_CURRENT)
     emit_primero("long_term_investments", _MKT_SEC_NONCURRENT)
     emit_primero("long_term_debt", _DEUDA_LP)
+    emit_primero("debt_current", _DEUDA_CORRIENTE)
     emit("warrants_outstanding",                        # conteo de warrants vigentes (cuando está tageado)
          _pit(_extract_concept(facts, "ClassOfWarrantOrRightOutstanding", unit="shares"), as_of, anual=False),
          "shares", "instant")
@@ -354,18 +360,25 @@ def fuente_valuacion(ticker: str, as_of: date, puntos: list[DataPoint]) -> list[
                                       insumos=[p for p in insumos if p], estado=estado, note=note))
 
     mc, liq, debt = idx.get("market_cap"), idx.get("liquidez"), idx.get("long_term_debt")
-    mc_v, liq_v, debt_v = val("market_cap"), val("liquidez"), (val("long_term_debt") or 0.0)
+    debt_cur = idx.get("debt_current")
+    mc_v, liq_v = val("market_cap"), val("liquidez")
+    debt_lp_v, debt_cur_v = (val("long_term_debt") or 0.0), (val("debt_current") or 0.0)
+    debt_v = debt_lp_v + debt_cur_v   # deuda TOTAL = no-corriente + corriente (doc 100 P0.2/IA2)
 
-    # EV = market cap + deuda LP − liquidez (caja + valores negociables). Falta deuda CORRIENTE en el pack →
-    # se nota. Si la caja supera deuda, el EV puede ser < market cap (correcto: valen la caja neta).
+    # EV = market cap + deuda TOTAL (LP + corriente) − liquidez. Antes usaba SOLO deuda LP → subestimaba el EV de
+    # cualquier nombre con convertibles/cuotas en corto (MKSI: $1.4B corriente fuera del EV). Si la caja supera la
+    # deuda, el EV puede ser < market cap (correcto: valen la caja neta).
     ev = None
     if mc_v is not None and liq_v is not None:
         ev = mc_v + debt_v - liq_v
-        nota_debt = "" if (debt and debt.value is not None) else "  ⚠ sin deuda LP en XBRL: EV usa deuda=0"
-        emit("enterprise_value", round(ev, 0), "USD", "ev:v1", [mc, debt, liq],
-             note=f"market_cap {mc_v:,.0f} + deuda {debt_v:,.0f} − liquidez {liq_v:,.0f}{nota_debt}")
+        faltan = ([] if (debt and debt.value is not None) else ["deuda LP"]) + \
+                 ([] if (debt_cur and debt_cur.value is not None) else ["deuda corriente"])
+        nota_debt = f"  ⚠ sin {'/'.join(faltan)} en XBRL (EV usa 0)" if faltan else ""
+        emit("enterprise_value", round(ev, 0), "USD", "ev:v2", [mc, debt, debt_cur, liq],
+             note=f"market_cap {mc_v:,.0f} + deuda {debt_v:,.0f} (LP {debt_lp_v:,.0f} + corriente "
+                  f"{debt_cur_v:,.0f}) − liquidez {liq_v:,.0f}{nota_debt}")
     else:
-        emit("enterprise_value", None, "USD", "ev:v1", [mc, debt, liq], estado="MISSING",
+        emit("enterprise_value", None, "USD", "ev:v2", [mc, debt, debt_cur, liq], estado="MISSING",
              note=f"falta insumo: {'market_cap' if mc_v is None else 'liquidez'}")
 
     rev, rev_v = idx.get("revenue"), val("revenue")

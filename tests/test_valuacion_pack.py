@@ -69,7 +69,7 @@ def test_ev_sin_insumo_es_missing():
 def test_ev_usa_deuda_cero_y_lo_nota():
     out = _lente([_op("market_cap", 1e9), _op("liquidez", 2e8)])  # sin long_term_debt
     assert out["enterprise_value"].value == 8e8
-    assert "deuda=0" in out["enterprise_value"].note
+    assert "EV usa 0" in out["enterprise_value"].note      # sin deuda LP ni corriente → EV usa 0 y lo nota
 
 
 def test_lente_fuera_del_hash():

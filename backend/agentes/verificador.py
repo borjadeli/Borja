@@ -194,6 +194,22 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
             dp_ref = dp_ref or pack.get(c.ref_metrica)
             contraste = contrastar_numero(c.valor_num, dp_ref,
                                           escala=(c.escala or 1.0), periodo=c.periodo)
+            # doc 100 (IA2): un "match" solo CONFIRMA si la referencia del pack es INDEPENDIENTE y FRESCA. NO cuenta:
+            # (a) un OVERRIDE MANUAL (no es fuente independiente → el claim que originó el override se auto-confirma);
+            # (b) una referencia ANTERIOR al último filing periódico (stale: el valor corriente pudo cambiar — caso
+            # caja MKSI $511M del Q1 vs $676M del Q3). La CONTRADICCIÓN sí se conserva (si el claim difiere incluso de
+            # una referencia imperfecta, es señal); solo se neutraliza el match engañoso.
+            if contraste is not None and contraste.ok and dp_ref is not None:
+                es_ovr = ((getattr(dp_ref, "note", "") or "").startswith("OVERRIDE MANUAL")
+                          or "override" in (getattr(getattr(dp_ref, "source", None), "name", "") or "").lower())
+                stale = (getattr(dp_ref, "known_at", None) is not None and ultimo_filing_periodico is not None
+                         and dp_ref.known_at < ultimo_filing_periodico)
+                if es_ovr or stale:
+                    notas.append(f"{c.claim_id}: match NO confirma — "
+                                 + ("la referencia es OVERRIDE MANUAL (no es fuente independiente)" if es_ovr
+                                    else f"la referencia del pack ({dp_ref.known_at}) es anterior al último filing "
+                                         f"({ultimo_filing_periodico})"))
+                    contraste = None
 
         numeros_ok = not (contraste is not None and contraste.contradice)
         proc = (contraste.ok if contraste is not None else False) or proc_url

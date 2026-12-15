@@ -33,11 +33,22 @@ los números corregidos (probable: justificar/recortar ICHR, publicar gatillo MK
 
 ### ① Reglas DETERMINISTAS (Verificador factual, pre-PM) — P0, código
 Integridad de datos (NO límites al juicio del PM). Habrían cazado medio audit:
-- [ ] Número `confirmed_by_filing` debe coincidir con el filing citado (±2%). *(caza caja MKSI $511 vs $676)*
-- [ ] Vigencia: rechazar fuente si existe un filing más nuevo del mismo tipo. *(10-Q viejo de MKSI)*
-- [ ] Consistencia interna: EV = mcap+deuda−caja · un solo valor bear · un solo leverage · banda vs ponderado.
-- [ ] Múltiplos sobre **TTM/NTM**, no FY rancio. *(infla MKSI 3.5x→4.3x)*
+- [x] Número `confirmed_by_filing` debe coincidir con el filing citado (±2%). *(caza caja MKSI $511 vs $676)* —
+      el contraste ±2% vs XBRL ya existía (`contrastar_numero`: contradice central → FAIL). **2026-12-15:** +
+      integridad del *label* en `verificador.py` — un número declarado `confirmed_by_filing` que no matchea el
+      XBRL ni cita fuente primaria → confirmación no verificable (central→REVIEW, no-central→nota).
+- [x] Vigencia: rechazar fuente si existe un filing más nuevo del mismo tipo. *(10-Q viejo de MKSI)* — **ya
+      cubierto**: regla 1d del Verificador (claim financiero central con `source_date` < último filing → REVIEW)
+      + `fuente_consistencia` #3 (XBRL > 400d) y #5 (8-K material posterior al XBRL → CONFLICTED).
+- [~] Consistencia interna: EV = mcap+deuda−caja · un solo valor bear · un solo leverage · banda vs ponderado.
+      **2026-12-15 (parcial):** `consistencia_escenarios` en `verificador.py` — un solo valor por escenario
+      (sin duplicados) + banda monótona por EV implícito (bull ≥ base ≥ bear) → REVIEW. **Falta:** la identidad
+      EV = mcap+deuda−caja y el "un solo leverage" no tienen campos estructurados en el Dossier (van en ② LLM).
+- [ ] Múltiplos sobre **TTM/NTM**, no FY rancio. *(infla MKSI 3.5x→4.3x)* — **diferido**: capa de datos
+      (`fuente_valuacion` usa revenue FY); necesita revenue TTM en el pack. Commit de data-sourcing aparte.
 - [ ] Campo obligatorio de frescura: máx 52-sem + caída desde máximo; invalidar narrativa si precio movió >30%.
+      **diferido**: `PriceSnapshot` no expone el máximo-52-sem; necesita una fuente de mercado nueva (frágil en
+      extranjeras). Commit de data-sourcing aparte; la parte "invalidar narrativa" (texto) va en ② LLM.
 
 ### ② Dimensión ECONÓMICA de verificación (LLM) — P0/P1
 Lo que el determinista no puede. Acá va el chequeo LLM / Bear-que-ataca-números (hoy `consistencia_fn` NO

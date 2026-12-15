@@ -180,6 +180,71 @@ def test_numerico_contradice_xbrl_es_fail():
     assert r.veredicto == "fail" and any("CONTRADICE" in m for m in r.motivos)
 
 
+# ---- ① (doc 100) — reglas deterministas nuevas: confirmed_by_filing + banda de escenarios ----
+
+def _escv(nombre, metrica_terminal, multiplo, *, tipo="ebitda", anios=3, prob=0.33):
+    return sc.EscenarioValuacion(nombre=nombre, metrica_terminal=metrica_terminal, tipo_metrica=tipo,
+                                 multiplo_salida=multiplo, anios=anios, prob=prob)
+
+
+def test_r1_confirmed_by_filing_sin_respaldo_marca_el_motivo():
+    # ① un número declarado 'confirmed_by_filing' que NO matchea el XBRL (pack sin la métrica) ni cita primaria
+    # → confirmación no verificable. El motivo lo registra el Verificador (caso MKSI: caja declarada ≠ filing).
+    c = sc.Claim(claim_id="c1", contenido="caja 511M", tipo="hecho", source_url="https://www.alpha-sense.com/x",
+                 cited_text="x", source_date="2026-03-17", known_at="2026-03-17", materiality="central",
+                 verification="confirmed_by_filing", ref_metrica="cash", valor_num=511.0, escala="M",
+                 periodo="instant")
+    r = verificar(_dossier([c], soporte=["c1"]), ["https://www.alpha-sense.com/x"])   # pack None → no contrastable
+    assert r.veredicto == "review"
+    assert any("confirmed_by_filing" in m for m in r.motivos)
+
+
+def test_r1_confirmed_by_filing_no_central_genera_nota_sin_cambiar_veredicto():
+    # no-central: la confirmación no comprobable NO baja el veredicto (queda PASS) pero sí deja NOTA de integridad
+    # (antes era silenciosa: una url trazable no-primaria no-central no generaba nada).
+    c1 = _claim("c1", "https://sec.gov/a")                                             # central primaria OK
+    c2 = sc.Claim(claim_id="c2", contenido="guía 300M", tipo="hecho", materiality="soporte",
+                  source_url="https://www.alpha-sense.com/x", cited_text="x", source_date="2026-03-17",
+                  known_at="2026-03-17", verification="confirmed_by_filing", ref_metrica="revenue",
+                  valor_num=300.0, escala="M", periodo="FY")
+    r = verificar(_dossier([c1, c2], soporte=["c1"]), FUENTES + ["https://www.alpha-sense.com/x"])
+    assert r.veredicto == "pass"
+    assert any("confirmed_by_filing" in n for n in r.notas)
+
+
+def test_r1_confirmed_by_filing_que_matchea_xbrl_no_marca():
+    # si el número SÍ matchea nuestro XBRL, la confirmación está respaldada → ningún motivo/nota de ①.
+    c = sc.Claim(claim_id="c1", contenido="caja ~1.4B", tipo="hecho", source_url="https://www.alpha-sense.com/x",
+                 cited_text="x", source_date="2026-03-17", known_at="2026-03-17", materiality="central",
+                 verification="confirmed_by_filing", ref_metrica="cash", valor_num=1.4, escala="B",
+                 periodo="instant")
+    r = verificar(_dossier([c], soporte=["c1"]), ["https://www.alpha-sense.com/x"],
+                  pack={"cash": _dp_ref("cash", 1_430_000_000)})
+    assert r.veredicto == "pass"
+    assert not any("confirmed_by_filing" in m for m in r.motivos + r.notas)
+
+
+def test_r3_banda_incoherente_bear_sobre_base_es_review():
+    # ① bear con EV implícito (métrica×múltiplo) MAYOR que base → banda incoherente (no es una vista) → REVIEW.
+    escs = [_escv("bull", 100, 10), _escv("base", 50, 10), _escv("bear", 80, 10)]      # EV bear 800 > base 500
+    d = _dossier([_claim("c1", "https://sec.gov/a")], soporte=["c1"]).model_copy(update={"escenarios": escs})
+    r = verificar(d, FUENTES)
+    assert r.veredicto == "review" and any("banda incoherente" in m for m in r.motivos)
+
+
+def test_r3_banda_monotona_pasa():
+    escs = [_escv("bull", 100, 12), _escv("base", 70, 10), _escv("bear", 30, 8)]       # 1200 > 700 > 240 ✓
+    d = _dossier([_claim("c1", "https://sec.gov/a")], soporte=["c1"]).model_copy(update={"escenarios": escs})
+    assert verificar(d, FUENTES).veredicto == "pass"
+
+
+def test_r3_escenario_duplicado_es_review():
+    escs = [_escv("bull", 100, 10), _escv("base", 70, 10), _escv("bear", 30, 8), _escv("bear", 25, 8)]
+    d = _dossier([_claim("c1", "https://sec.gov/a")], soporte=["c1"]).model_copy(update={"escenarios": escs})
+    r = verificar(d, FUENTES)
+    assert r.veredicto == "review" and any("uno solo" in m for m in r.motivos)
+
+
 def test_gap_no_central_queda_explicito_en_notas():
     # un gap no-central aislado deja NOTA explícita (no silencioso) — y el veredicto es PASS (doc 64 B1)
     d = _dossier([_claim("c1", "https://sec.gov/a"),

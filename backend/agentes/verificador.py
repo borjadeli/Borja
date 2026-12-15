@@ -85,6 +85,42 @@ def evalua_vara_falsador(falsador) -> str | None:
     return None
 
 
+def consistencia_escenarios(escenarios) -> list[str]:
+    """① (doc 100) — integridad INTERNA de la banda de escenarios numéricos. NO juzga la tesis: chequea que la
+    aritmética sea coherente consigo misma. (a) un solo valor por escenario (bull/base/bear sin duplicados —
+    'un solo valor bear' del audit); (b) banda monótona: el EV terminal implícito (métrica terminal × múltiplo
+    de salida, ambos en USD → comparable aunque difiera el tipo de métrica) debe cumplir bull ≥ base ≥ bear.
+    Un bear por ENCIMA del base no es una vista, es una banda incoherente. Devuelve motivos de REVIEW (vacío ok)."""
+    if not escenarios:
+        return []
+    motivos: list[str] = []
+    por_nombre: dict[str, list] = {}
+    for e in escenarios:
+        por_nombre.setdefault(e.nombre, []).append(e)
+    for nombre, lst in sorted(por_nombre.items()):
+        if len(lst) > 1:
+            motivos.append(f"escenario '{nombre}' con {len(lst)} valores — debe haber uno solo (banda ambigua)")
+
+    def _ev(nombre: str) -> float | None:
+        lst = por_nombre.get(nombre)
+        if not lst:
+            return None
+        e = lst[0]
+        mt, ms = getattr(e, "metrica_terminal", None), getattr(e, "multiplo_salida", None)
+        return mt * ms if (mt is not None and ms is not None) else None
+
+    def _lt(a: float, b: float) -> bool:   # a < b con banda del 0,5% para no marcar empates por redondeo
+        return a < b - 0.005 * max(abs(a), abs(b), 1.0)
+
+    ev = {"bull": _ev("bull"), "base": _ev("base"), "bear": _ev("bear")}
+    for na, nb in (("bull", "base"), ("base", "bear"), ("bull", "bear")):
+        va, vb = ev[na], ev[nb]
+        if va is not None and vb is not None and _lt(va, vb):
+            motivos.append(f"banda incoherente: EV {na} ({va:,.0f}) < EV {nb} ({vb:,.0f}) — "
+                           f"el escenario optimista vale menos que el pesimista")
+    return motivos
+
+
 PROMPT_VERSION = "verificador_v1"
 
 _PALABRAS_SUPERVIVENCIA = {
@@ -120,6 +156,8 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
     hay_review = False
     n_no_central = 0
     gaps_no_central = 0           # no-centrales sin procedencia (doc 64 B1: tasa, no cada uno)
+    confirmed_sin_respaldo: list[tuple[str, bool]] = []   # ① (doc 100): (claim_id, es_central) de números que
+                                                          # se declaran 'confirmed_by_filing' pero no se pueden comprobar
 
     # Un dossier sin claims centrales, o con centrales COLGANTES (ids que no existen en `claims`), no tiene
     # respaldo verificable para su tesis → FAIL (antes daba PASS; auditoría P1 §2-B / bug IA 1).
@@ -163,6 +201,15 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
                   else (f"procedencia trazable ({clase})" if proc_url else "source_url no trazable"))
         checks.append(Check(claim_id=c.claim_id, procedencia_ok=proc, numeros_ok=numeros_ok,
                             es_declaracion_corporativa=no_primaria, dato_vigente=True, motivo=motivo))
+
+        # ① (doc 100) — INTEGRIDAD del label `confirmed_by_filing`: un NÚMERO que el Analista declara "confirmado
+        # por filing" tiene que ser comprobable — matchear nuestro XBRL (±2%) o citar fuente primaria regulatoria.
+        # Si lleva número pero no matchea ni es primaria (y no contradice, que ya es FAIL aparte), la confirmación
+        # no es verificable → no es un hecho (caso MKSI: caja declarada ≠ caja del 8-K). No juzga la tesis.
+        if (c.verification == "confirmed_by_filing" and c.valor_num is not None
+                and not (contraste is not None and (contraste.ok or contraste.contradice))
+                and clase != "primaria_regulatoria"):
+            confirmed_sin_respaldo.append((c.claim_id, es_central))
 
         if contraste is not None and contraste.contradice:          # el número CONTRADICE el XBRL
             if es_central:
@@ -246,6 +293,23 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
     if delta_sin_web:
         hay_review = True
         motivos.append("delta sin búsqueda web: no se pudo re-verificar frescura (8-K/noticias) → REVIEW")
+
+    # ① (doc 100) — confirmaciones de filing no comprobables. Central → REVIEW (no FAIL: no probamos que esté mal,
+    # solo que no se puede dar por confirmado); no-central → nota.
+    if confirmed_sin_respaldo:
+        centrales = [cid for cid, ce in confirmed_sin_respaldo if ce]
+        no_centrales = [cid for cid, ce in confirmed_sin_respaldo if not ce]
+        if centrales:
+            hay_review = True
+            motivos.append(f"números centrales marcados 'confirmed_by_filing' sin respaldo comprobable (ni "
+                           f"XBRL ni fuente primaria): {centrales} — confirmación no verificable")
+        if no_centrales:
+            notas.append(f"'confirmed_by_filing' sin respaldo comprobable (no-central): {no_centrales}")
+
+    # ① (doc 100) — consistencia interna de la banda de escenarios (un solo valor / banda monótona).
+    for m in consistencia_escenarios(dossier.escenarios):
+        hay_review = True
+        motivos.append(f"escenarios (①): {m}")
 
     flags = flags_supervivencia(dossier.red_flags)
     if falla_central:

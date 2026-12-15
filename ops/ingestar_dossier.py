@@ -1,5 +1,5 @@
 """Ingesta un Dossier producido FUERA de la API medida (operador o Claude Code en plan flat) → lo pasa por
-EL MISMO pipeline que el deep pago: pack ($0) → Verificador (Sonnet, barato, contrasta claims vs XBRL) →
+EL MISMO pipeline que el deep pago: pack ($0) → Verificador (DETERMINISTA: contrasta claims vs XBRL + clase_por_url, $0, SIN LLM) →
 caché → backfill de datos → ficha. AHORRA la llamada cara al Analista (Opus+web); todo lo demás es idéntico,
 así que la calidad se mide con el MISMO gate (no me auto-certifico). Base empírica del modelo: doc 49 (el valor
 es Opus+web agéntico; da igual si corre por la API o por un plan flat, mientras sea agéntico con web real).

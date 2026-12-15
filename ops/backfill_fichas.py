@@ -18,7 +18,8 @@ from backend.agentes.ficha_store import StoreFichas, backfill_fichas
 
 def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     """Insumos del puente desde el data pack: acciones (XBRL si está), deuda neta (deuda LP − liquidez), precio
-    (USD), cuello y `conocido_hasta` (known_at más nuevo del XBRL). Best-effort."""
+    por acción EN USD (para extranjeras se deriva de market_cap/acciones, no el precio local), cuello y
+    `conocido_hasta` (known_at más nuevo del XBRL). Best-effort."""
     try:
         pack = dp.ensamblar(ticker, as_of=as_of)
     except Exception:  # noqa: BLE001
@@ -55,7 +56,15 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     liquidez = _val("liquidez")
     deuda_lp = _val("long_term_debt") or 0.0
     deuda_neta = deuda_lp - (liquidez or 0.0)
-    precio = _val("precio")
+    # PRECIO EN USD para el puente: el feed deja el precio por acción en MONEDA LOCAL (extranjeras), pero el
+    # puente/zona razona en USD (deuda/caja/market_cap ya son USD). Si se comparaba el precio local (p.ej. HKD 83
+    # de ASMPT) contra un target por acción en USD (~$14), la zona daba SALIDA ESPURIA. Para no-USD se usa el
+    # precio por acción en USD = market_cap(USD)/acciones. Domésticas (USD) quedan idénticas.
+    p_precio = next((p for p in puntos if p.metric == "precio" and p.value is not None), None)
+    precio = p_precio.value if p_precio else None
+    mc_usd = _val("market_cap")
+    if p_precio is not None and getattr(p_precio, "currency", "USD") not in (None, "USD") and mc_usd and acciones:
+        precio = mc_usd / acciones
     knowns = [p.known_at for p in puntos if p.known_at and "xbrl" in (p.source.name or "").lower()]
     conocido = max(knowns).isoformat() if knowns else None
     return {"acciones": acciones, "deuda_neta": deuda_neta, "caja": liquidez, "precio": precio,

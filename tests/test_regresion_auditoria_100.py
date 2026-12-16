@@ -32,11 +32,11 @@ def _dossier(claims):
                       falsador=_FALS, conviccion_0_1=0.45)
 
 
-def _claim(cid, url, metrica, valor, escala, source_date):
+def _claim(cid, url, metrica, valor, escala, source_date, periodo="instant"):
     return sc.Claim(claim_id=cid, contenido=f"{metrica} {valor}{escala}", tipo="hecho", source_url=url,
                     cited_text="x", source_date=source_date, known_at=source_date, materiality="central",
                     verification="confirmed_by_filing", ref_metrica=metrica, valor_num=valor, escala=escala,
-                    periodo="instant")
+                    periodo=periodo)
 
 
 def _dp(metric, value, *, period_end, known_at, source="SEC XBRL", note=None, xbrl_tag=None):
@@ -60,6 +60,26 @@ def test_mksi_caja_pack_correcto_contradice():
     pack = {"cash": _dp("cash", 676_000_000, period_end=date(2026, 9, 30), known_at=ULTIMO_FILING)}
     r = verificar(_dossier([claim]), [EX99_Q3], pack=pack, ultimo_filing_periodico=ULTIMO_FILING, hoy=HOY)
     assert r.veredicto == "fail"
+
+
+def test_fy_flujo_cerrado_no_es_dato_viejo():
+    # re-audit doc 101 (operador: "son todas empresas públicas, la info está"): un flujo de AÑO FISCAL CERRADO
+    # (periodo="FY") que matchea el XBRL NO debe anularse como "dato viejo" solo porque su dato del pack (del 10-K)
+    # es anterior al último 10-Q. Caso real: C6 de ICHR (FCF FY2025) caía a REVIEW pese a coincidir con el XBRL.
+    claim = _claim("c6", TENQ_Q2, "revenue", 947.6, "M", "2026-02-20", periodo="FY")
+    pack = {"revenue": _dp("revenue", 947_652_000, period_end=date(2025, 12, 31), known_at=date(2026, 2, 20))}
+    r = verificar(_dossier([claim]), [TENQ_Q2], pack=pack, ultimo_filing_periodico=ULTIMO_FILING, hoy=HOY)
+    assert r.veredicto == "pass"                       # confirmado por XBRL (el FY cerrado no se vence)
+    assert not any("dato viejo" in m for m in r.motivos)
+
+
+def test_instant_sigue_venciendo_aunque_matchee():
+    # contraparte (protección MKSI intacta): un SALDO point-in-time (periodo="instant") cuyo dato del pack es
+    # anterior al último filing SÍ se anula como stale aunque matchee (el 10-Q nuevo lo supersede).
+    claim = _claim("c1", EX99_Q3, "cash", 511.0, "M", "2026-05-07", periodo="instant")
+    pack = {"cash": _dp("cash", 511_000_000, period_end=date(2026, 3, 31), known_at=date(2026, 5, 7))}
+    r = verificar(_dossier([claim]), [EX99_Q3], pack=pack, ultimo_filing_periodico=ULTIMO_FILING, hoy=HOY)
+    assert r.veredicto != "pass"
 
 
 # --- 2. Override circular: el mismo flujo escribe el override y el claim que lo "confirma" ------------------

@@ -251,7 +251,13 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
             if contraste is not None and contraste.ok and dp_ref is not None:
                 es_ovr = ((getattr(dp_ref, "note", "") or "").startswith("OVERRIDE MANUAL")
                           or "override" in (getattr(getattr(dp_ref, "source", None), "name", "") or "").lower())
-                stale = (getattr(dp_ref, "known_at", None) is not None and ultimo_filing_periodico is not None
+                # re-audit doc 101 (operador): la frescura aplica a SALDOS point-in-time (caja/deuda: "instant"),
+                # que un filing nuevo supersede (caso caja MKSI Q1 $511M vs Q3 $676M). Un flujo de un AÑO FISCAL
+                # CERRADO (periodo="FY": ventas/FCF/op income de FY2025) es un hecho histórico FIJO — NO se vuelve
+                # "viejo" porque después salga un 10-Q; su dato del pack SIEMPRE tiene known_at del 10-K (meses antes),
+                # así que anular ese match como stale era un falso positivo (caso C6 FCF FY2025 de ICHR).
+                stale = (c.periodo != "FY"
+                         and getattr(dp_ref, "known_at", None) is not None and ultimo_filing_periodico is not None
                          and dp_ref.known_at < ultimo_filing_periodico - timedelta(days=_GRACIA_VIGENCIA_DIAS))
                 if es_ovr or stale:
                     notas.append(f"{c.claim_id}: match NO confirma — "
@@ -298,9 +304,10 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
 
         # 1d — vigencia: un DATO FINANCIERO central (lleva `ref_metrica`) cuya fuente es ANTERIOR al último
         # filing periódico y NO se pudo contrastar contra XBRL está desactualizado → REVIEW. Solo aplica a
-        # datos que se actualizan cada filing (caja/revenue/…), NO a hechos cualitativos (una licencia/OTA de
-        # mayo no se "vence" porque después salga un 10-Q; falso positivo detectado en el smoke #3).
-        if (es_central and c.ref_metrica and ultimo_filing_periodico is not None
+        # datos que se actualizan cada filing (caja/revenue trimestral/…), NO a hechos cualitativos (una
+        # licencia/OTA de mayo no se "vence" porque después salga un 10-Q; falso positivo del smoke #3) NI a un
+        # flujo de AÑO FISCAL CERRADO (periodo="FY": re-audit doc 101 — el FCF/ventas de FY2025 no se vuelve viejo).
+        if (es_central and c.ref_metrica and ultimo_filing_periodico is not None and c.periodo != "FY"
                 and not (contraste is not None and contraste.ok)):
             sd = _fecha_iso(c.source_date)
             if sd is not None and sd < ultimo_filing_periodico - timedelta(days=_GRACIA_VIGENCIA_DIAS):

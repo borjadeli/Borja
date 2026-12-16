@@ -38,7 +38,7 @@
 **Veredicto del Verificador: REVIEW** (no comprable). Artefacto crudo: `deep_mksi_reaudit.md`.
 
 **Qué produjo el Analista (memo de alta calidad, convicción 0,35):**
-- Tres escenarios (valor/acción, CAGR 3a): **Bull** ~$396 (+24,5%), 25% · **Base** ~$233 (+4,4%), 50% · **Bear** ~$94 (−22,8%, pérdida permanente −54%), 25%.
+- Tres escenarios (valor/acción, CAGR 3a): **Bull** ~$396 (+24,5%), 25% · **Base** ~$233 (+4,4%), 45% · **Bear** ~$94 (−22,8%, pérdida permanente −54%), 30%. *(Corrección 2026-12-16, IA1: una versión previa de este resumen puso Base 50% / Bear 25% por error de transcripción; el memo y el dossier extraído dicen 45% / 30%. El CAGR del valor esperado correcto es 4,2% — el crudo, no el relato.)*
 - **Retorno: valor esperado ~$232 → CAGR 4,2%, por DEBAJO del hurdle (~12% ref).** Clasificación: **watchlist**.
 - Honesto sobre la **brecha informativa mayor**: no pudo explicar la caída de −54% desde el máximo ($447,62 → $204,92) mientras la empresa reporta récords → convicción reducida.
 - Falsador DURO estructurado: ventas FY2027 < $4,2B (métrica+operador+umbral → no se degrada, correcto).
@@ -51,14 +51,31 @@
 
 ---
 
-# VEREDICTO CONJUNTO (doc 100 §8)
+# VEREDICTO CONJUNTO (doc 100 §8) — CORREGIDO tras la re-auditoría de IA1
 
-**CUMPLE.** El Analista nuevo (dos-turnos) + Verificador, sobre el pipeline real con los fixes de la re-audit, deja a
-**ambos** nombres **watchlist, bajo el hurdle, no comprables** (ICHR CAGR 10,9%, MKSI 4,2%; ambos convicción 0,35). Esto
-confirma lo que doc 100 §8 quería medir: **el prompt + el dos-turnos bastan; NO hace falta construir ② verificación
-económica** (habría sido over-engineering). Los memos son de calidad (normalización sobre serie real, escenarios
-explícitos, honestidad sobre brechas de evidencia, falsadores estructurados). El PM, leyendo estos memos, NO compra
-ninguno — y el candado (ficha REVIEW/no-VIGENTE) ya los excluye deterministamente.
+**⚠️ Corrección de criterio (IA1, 2026-12-16).** La versión previa de este veredicto decía "CUMPLE" porque ambos
+nombres quedaron **bajo el hurdle / watchlist**. Ese criterio está MAL: doc 100 §8 dejaba el resultado de inversión
+LIBRE — el PM podía comprar ICHR si llegaba a esa conclusión con fundamentos sólidos. **El éxito no es "quedó bajo el
+hurdle"; es "llegó a la conclusión correcta por las razones correctas".** Si mañana otro Opus fundamenta un EBITDA
+normalizado mayor, BORJA debe poder comprarla. No se valida "la conclusión esperada".
+
+**Qué SÍ demostró esta corrida:**
+- El Analista entiende mejor el **funding** (reconstruye la quema trimestral, ve que la caja neta viene de emisión). ✓
+- Los **escenarios** son económicamente más explícitos (EBITDA/múltiplo/prob, normalización sobre serie real). ✓
+- La **extracción (Turno 2, Sonnet)** preserva los parámetros numéricos materiales. ✓ (con pérdidas — ver abajo).
+- Costo de investigación excelente (< $1/empresa). ✓
+
+**Qué NO demostró (honestidad intelectual):**
+- **La calidad de decisión del PM** — NO se corrió el PM en esta corrida (es la pieza que falta de doc 100 §8).
+- **El checklist de funding de MKSI** — NO se cumplió: términos del convertible de memoria (3 corridas, 3 números
+  distintos) y FCF 9M "desconocido" pese a estar el 10-Q entre las fuentes. El acceso a evidencia sigue irregular.
+- **Ficha económicamente completa** — ambos `underwriting` salen INCOMPLETE (`banda_inputs {}`), así que la corrida
+  todavía NO prueba que el proceso entero produzca una ficha usable con todos los mecanismos.
+
+**Lo que sí se sostiene:** la **arquitectura PENSAR→EXTRAER está aprobada** (IA1), la calidad económica de ICHR mejoró
+claramente (IA1: 8/10) y **no hace falta reconstruir agentes ni ② verificación económica**. El próximo paso real es
+**correr el PM** sobre estos memos (la validación que falta) + cerrar el **acceso a evidencia** de MKSI, no tocar más
+el prompt.
 
 ## Patrón común para la auditoría independiente
 1. **No-determinismo del veredicto:** ICHR dio FAIL en una corrida y REVIEW en otra (idénticas). La DECISIÓN (no-compra)
@@ -72,7 +89,52 @@ ninguno — y el candado (ficha REVIEW/no-VIGENTE) ya los excluye deterministame
    modelo no emitió citas inline; la defensa real fue `clase_por_url` + contraste XBRL.
 
 ## Estado para el LOCK
-- **Código** (lista cerrada + 5 fixes de la re-audit): LISTO. 1520 tests verdes.
-- **Corrida empírica** (doc 100 §8): HECHA y registrada acá — CUMPLE.
-- **Pendiente antes del LOCK formal:** sign-off del operador + revisión de estos 3 patrones por las IAs independientes.
+- **Código** (lista cerrada + 5 fixes de la re-audit + fix FY): LISTO. 1522 tests verdes.
+- **Corrida empírica** (doc 100 §8): HECHA y registrada acá — con los matices de IA1 (criterio corregido; PM no corrido).
+- **NO se firma el LOCK formal todavía** (IA1): aprobar la arquitectura + usar en paper, pero quedan hallazgos abiertos.
+
+---
+
+# RE-AUDITORÍA IA1 (2026-12-16) — hallazgos y disposición
+
+| # | Hallazgo (IA1) | Sev | Disposición |
+|---|----------------|-----|-------------|
+| 1 | **Criterio de validación equivocado** — "bajo el hurdle" ≠ éxito; el éxito es la conclusión correcta por las razones correctas | ALTO | **ACEPTADO** — veredicto reescrito arriba. |
+| 2 | **FY histórico tratado como "dato viejo"** en el Verificador (`verificador.py:250-259 y 299-310`) — falso positivo | ALTO | **YA ARREGLADO** (commit `3b0b2f6`, excluye `periodo="FY"` de los 2 chequeos; +3 tests). IA1 auditó el código pre-fix. CONVERGE con el hallazgo del operador. |
+| 3 | **Error de probabilidades de MKSI en el resumen** (Base 50/Bear 25 vs 45/30 real) | MEDIO | **CORREGIDO** arriba. CAGR correcto 4,2%. |
+| 4 | **PM no demostrado** — la corrida no corrió el PM | ALTO | **ACEPTADO** — es la validación que falta; próximo paso. |
+| 5 | **MKSI: términos del convertible de memoria** (3 corridas, 3 números); FCF 9M "desconocido" pese a estar el 10-Q | P0/P1 | **ABIERTO** — acceso a evidencia. Fix propuesto: hacer los términos del instrumento accesibles/verificables, O dejar INCOMPLETE el cálculo que depende de ellos (no usar números no verificados). A DISEÑAR. |
+| 6 | **Falsadores secundarios se pierden** en la extracción; `ficha.py:453-466` persiste solo UN falsador | P1 | **ABIERTO** — recomendación IA1 (simple, sin motor de reglas): conservar TODOS los falsadores del memo, marcando cuál es mecánico vs cuál requiere revisión humana/PM. A DISEÑAR. |
+| 7 | **`clase_por_url` trata todo EX-99 igual** — un EX-99.1 de resultados (con reconciliación GAAP/non-GAAP) ≠ un PR promocional; algunas métricas ajustadas que se necesitan no están en el cuerpo del 10-Q | P1 | **ABIERTO** — NO resolver solo con "citá el 10-Q" (IA1 advierte que incentiva mal). Distinguir earnings-release de PR promocional. A DISEÑAR. |
+| 8 | Supuestos discutibles de ICHR (base 51% sobre mid-cycle; múltiplo bear 15x) | BAJO | **NO-FIX** (IA1: "no modificaría el prompt por estos motivos") — es juicio del PM, no bug. |
+| 9 | Underwriting INCOMPLETE en ambos | — | Correcto reconocerlo; pero la corrida aún no prueba ficha económica completa. Ligado a #5. |
+| 10 | **5.3 — chequeo de cita literal compara contra CUALQUIER cita nativa, sin exigir misma URL que el claim** (`verificador.py:83-103`) | P1 | **A HACER (chico)** — comprobar el par URL+fragmento, no solo el fragmento. (Nota: en estas corridas las citas nativas salieron vacías → el guard ni se ejercitó; no está validado.) |
+| 11 | **6.1 — el memo NO se persiste de forma recuperable** cuando la extracción falla del todo (dossier=None): `orquestador.py:282-294` / `drenar_cola.py:53-59` lo devuelven al caller pero no lo cachean | P0 | **A HACER** — persistir el memo al terminar el Turno 1 (no perder el deep pagado). |
+| 12 | **6.3 — "desconocido" ≠ `memo_incompleto`**: un memo completo puede declarar que desconoce financiamiento/términos del convertible, el schema igual exige números y `ficha.py:420-426` rellena con CEROS → valuación aparentemente completa sobre info incompleta | P0 | **A HACER** — IA1: "el único problema de diseño de la extracción materialmente abierto". Campos de juicio NULLABLES + no zero-fill de insumos materiales. (Era el "diferido experimental" — IA1 dice que es el que importa.) |
+| 13 | **6.2 — frescura es transversal**: el pack de MKSI mezcla D&A de 2013 con OCF/capex de 2026; liquidez excluye >120d pero deja combinar trimestres consecutivos | P1 | **ABIERTO** — NO abrir proyecto de limpiar todo el universo; SÍ impedir que componentes de períodos incompatibles se combinen silenciosamente en cálculos materiales. A DISEÑAR. |
+| 14 | **6.4 — delta-deep sigue en el camino viejo**; el Auditor no recibe los memos directamente | P2 | **FLAG** — verificar que una actualización no reemplace un memo profundo por un dossier que perdió esa info. |
+| 15 | **7 — no-determinismo**: estabilidad del candado ≠ estabilidad del PM. El experimento real = dar distintas extracciones válidas del MISMO memo congelado al PM y medir si cambia la asignación; + N análisis independientes para medir varianza del juicio | — | **MEDICIÓN** (no fix) — diseño de la validación del PM. Ligado a #4. |
+| — | Sonnet como extractor | — | **OK** (IA1): razonable; validar con memos congelados + pruebas negativas, no volver a Opus por reflejo. |
+| — | Costo ~$0,82/deep (~$35/mes a 10/sem) | — | **Resultado empírico favorable.** No garantiza el promedio en empresas más complejas. |
+
+**Lista P0/P1 de IA1 (§9) — qué hacer YA:**
+- **P0** falsos positivos de vigencia sobre históricos → **HECHO** (#2, commit 3b0b2f6).
+- **P0** evitar valuaciones completas con insumos materiales desconocidos → #12 (nullables + no zero-fill).
+- **P0** persistir el memo antes de extraer → #11.
+- **P1** acceso a evidencia de instrumentos financieros → #5.
+- **P1** validar extracciones con memos congelados + casos negativos.
+- **P1** **ejecutar el PM y observar la decisión completa** → #4 (la validación que falta).
+- **P2** postergar. **NO**: otro agente de verificación económica · rediseñar el Analista.
+
+**Scores IA1:** Arquitectura 9 · Análisis fundamental 8 · Costo 9,5 · Fidelidad extracción 8 · Integridad/frescura datos 7 ·
+Verificador 6,5 · Listo-para-paper 8,5.
+
+**Mensaje central de IA1 (alinea con [[pm-juzga-el-futuro-no-lo-decide-el-determinismo]]):** cerrar el diseño del Analista,
+arreglar estos bugs puntuales, y **mover el foco al PM y a la construcción de cartera** — ahí está el diferencial. El
+riesgo mayor NO es comprar una empresa mala, es un **Verificador excesivamente restrictivo que descarte empresas buenas**
+por problemas de clasificación/procedencia sin relevancia económica. "Impecable en una auditoría de seguridad, pésimo en
+un sistema de inversión."
+
+**Resumen disposición:** 2 arreglados (#2, #3) · 3 P0 a hacer (incluye #11, #12; #2 ya) · P1 (acceso a evidencia, memos
+congelados, **correr el PM**) · resto flag/medición. Ninguno exige reconstruir agentes ni ② verificación económica.
 

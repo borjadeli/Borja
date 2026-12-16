@@ -291,6 +291,10 @@ class Dossier(BaseModel):
     catalizadores: list[Catalizador] = Field(default_factory=list)
     red_flags: list[RedFlag] = Field(default_factory=list)
     falsador: Falsador
+    # re-audit doc 101 (IA1): el memo suele escribir 2-3 falsadores (ej. ventas FY27 + margen bruto FY27 + posición
+    # competitiva); la extracción conservaba solo el principal. Acá viajan los SECUNDARIOS (el primario sigue en
+    # `falsador`). La ficha los persiste todos, marcando cuál es mecánico (DURO+triple) vs cuál requiere revisión.
+    falsadores_secundarios: list[Falsador] = Field(default_factory=list)
     invertibilidad: Invertibilidad | None = None   # ficha de futuro (doc 70 D2); None = dossier legacy
     # Puente económico al precio (doc 74 D1): escenarios numéricos + insumos del equity bridge/dilución. Vacío
     # = dossier legacy / sin puente (→ el inverso da UNKNOWN y D4 lo trata como máx. especulativa).

@@ -306,6 +306,26 @@ def test_dilucion_desconocida_con_instrumentos_marca_conflicted():
     assert f.datos_conflicted is True and f.estado == "EN_REVISION"
 
 
+def test_persiste_todos_los_falsadores():
+    # IA1 (re-audit doc 101): el memo escribe 2-3 falsadores → la ficha los conserva todos, marcando mecánico
+    # (DURO+triple → regla de salida) vs revisión (compuesto/cualitativo → despierta al PM).
+    class _F:
+        def __init__(self, afirmacion, tipo, metrica=None, operador=None, umbral=None):
+            self.afirmacion = afirmacion; self.tipo = tipo; self.metrica = metrica
+            self.operador = operador; self.umbral = umbral
+            self.consecuencia = "REVISION"; self.fecha_limite = "2028-02-29"
+    principal = _F("ventas FY27 < 1050M", "DURO", "revenue", "<", 1.05e9)   # triple completo → mecánico
+    sec = _F("margen bruto FY27 < 13%", "BLANDO")                           # cualitativo → revisión
+    dossier = _Dossier(_Inv("satelite"),
+                       [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
+                       principal, dilucion_esperada_pct=0.0)
+    dossier.falsadores_secundarios = [sec]
+    f = backfill_desde_dossier("AAA", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert len(f.falsadores) == 2
+    assert f.falsadores[0]["principal"] is True and f.falsadores[0]["clase"] == "mecanico"
+    assert f.falsadores[1]["principal"] is False and f.falsadores[1]["clase"] == "revision"
+
+
 def test_dilucion_cuantificada_cero_no_marca():
     # contraparte: dilución cuantificada (incluso 0.0 = "no hay dilución") se respeta → NO conflicted por dilución.
     dossier = _Dossier(_Inv("satelite"),

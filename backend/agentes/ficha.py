@@ -462,18 +462,23 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     extraccion_incompleta = bool(getattr(dossier, "memo_incompleto", False))
     if extraccion_incompleta:
         datos_conflicted = True
+    # re-audit doc 101 (IA1): persistir TODOS los falsadores del memo (principal + secundarios), no solo uno. Cada
+    # uno lleva `clase`: "mecanico" (DURO reducible a métrica+operador+umbral → puede disparar la regla de salida) o
+    # "revision" (compuesto/cualitativo → DESPIERTA al PM, no auto-ejecuta). `principal` marca el falsador central.
+    def _fals_dict(f, principal: bool) -> dict:
+        tipo = getattr(f, "tipo", "BLANDO") or "BLANDO"
+        mecanico = (tipo == "DURO" and bool(getattr(f, "metrica", None))
+                    and getattr(f, "operador", None) is not None and getattr(f, "umbral", None) is not None)
+        return {"id": (getattr(f, "afirmacion", None) or "falsador")[:40],
+                "afirmacion": getattr(f, "afirmacion", None),
+                "metrica": getattr(f, "metrica", None) or (getattr(f, "afirmacion", "") or "")[:60],
+                "operador": getattr(f, "operador", None), "umbral": getattr(f, "umbral", None),
+                "fecha_limite": getattr(f, "fecha_limite", None),
+                "tipo": tipo, "consecuencia": getattr(f, "consecuencia", "REVISION") or "REVISION",
+                "clase": "mecanico" if mecanico else "revision", "principal": principal, "estado": "OK"}
     fals = getattr(dossier, "falsador", None)
-    falsadores = []
-    if fals:
-        # estructura del doc 85 F2 (para la regla de salida); conserva afirmacion/fecha_limite para compatibilidad.
-        falsadores = [{"id": (getattr(fals, "afirmacion", None) or "falsador")[:40],
-                       "afirmacion": getattr(fals, "afirmacion", None),
-                       "metrica": getattr(fals, "metrica", None) or (getattr(fals, "afirmacion", "") or "")[:60],
-                       "operador": getattr(fals, "operador", None), "umbral": getattr(fals, "umbral", None),
-                       "fecha_limite": getattr(fals, "fecha_limite", None),
-                       "tipo": getattr(fals, "tipo", "BLANDO") or "BLANDO",
-                       "consecuencia": getattr(fals, "consecuencia", "REVISION") or "REVISION",
-                       "estado": "OK"}]
+    falsadores = ([_fals_dict(fals, True)] if fals else []) + [
+        _fals_dict(f, False) for f in (getattr(dossier, "falsadores_secundarios", None) or [])]
     fdeep = _fecha_investigacion(dossier, hoy)
     # doc 99: marcar si el dossier es anterior al marco sectorial (prompt_version fuera del set nuevo) → el PM lo
     # ve y trata su contexto de sector/competencia con cautela. Import local para evitar el ciclo ficha↔analista.

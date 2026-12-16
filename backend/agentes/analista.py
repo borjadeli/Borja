@@ -189,6 +189,10 @@ def _emitir_dossier_schema() -> dict:
         "catalizadores": {"type": "array", "items": catalizador},
         "red_flags": {"type": "array", "items": red_flag},
         "falsador": falsador,
+        # re-audit doc 101 (IA1): conservar TODOS los falsadores del memo, no solo el principal. Mismo schema.
+        "falsadores_secundarios": {"type": "array", "items": falsador,
+            "description": "los OTROS falsadores que escribiste en el memo (el principal va en `falsador`). "
+                           "Vacío si solo hay uno. NO los tires: cada uno es una condición que mataría la tesis."},
         "underwriting": underwriting,
         "variant": variant,
         "checkpoint_12m": checkpoint_12m,
@@ -290,9 +294,9 @@ def _finalizar(payload, fuentes, meta, ticker: str) -> ResultadoAnalista:
         payload["dilucion_esperada_pct"] = (float(dsp) / 100.0) if float(dsp) > 1.0 else float(dsp)
     # falsador.operador: el modelo a veces emite "" (p.ej. pre_revenue, sin comparador natural) → pydantic lo
     # rechaza (Literal) y se pierde el dossier ENTERO. Coerción defensiva "" → None (cazado en el piloto 2026-12-02).
-    fz = payload.get("falsador")
-    if isinstance(fz, dict) and fz.get("operador") == "":
-        fz["operador"] = None
+    for fz in [payload.get("falsador"), *(payload.get("falsadores_secundarios") or [])]:
+        if isinstance(fz, dict) and fz.get("operador") == "":
+            fz["operador"] = None
     try:
         dossier = Dossier.model_validate({"meta": meta.model_dump(), "ticker": ticker.upper(), **payload})
     except Exception as e:  # noqa: BLE001 — dossier incompleto → sin_dossier, no crash

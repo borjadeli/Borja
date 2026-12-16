@@ -250,9 +250,12 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
         prom = sum(vals) / len(vals)
         rec_y, rec_v = max(serie, key=lambda x: x[1])
         cuerpo = " · ".join(f"FY{y} {v / 1e6:,.0f}M" for y, v in serie)
+        # source SIN "xbrl" en el nombre a propósito: es una serie DERIVADA (known_at=hoy), NO el último filing
+        # periódico. Si dijera "xbrl", contaminaría el proxy `ultimo_filing_periodico` del Verificador/consistencia
+        # (que hace max(known_at de puntos xbrl)) → marcaría HOY como el último filing y todo claim quedaría "stale".
         out.append(DataPoint(
             entity=tk, metric=metric, value=round(prom, 0), unit="USD", currency="USD", kind=DataKind.DERIVED,
-            source=Source(name="SEC XBRL (companyfacts)", document_type="serie"), known_at=as_of,
+            source=Source(name="serie_anual:companyfacts", document_type="serie"), known_at=as_of,
             note=(f"{etiqueta} por FY (anti look-ahead): {cuerpo} | promedio {len(serie)}a {prom / 1e6:,.0f}M · "
                   f"récord {rec_v / 1e6:,.0f}M (FY{rec_y}). value=promedio. ANCLÁ la normalización en ESTO.")))
     if rev_fn is not None:

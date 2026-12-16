@@ -307,3 +307,23 @@ def test_render_pack_muestra_la_nota():
             note="revenue por FY: FY2024 90M · FY2023 125M | récord 125M (FY2023)")])
     txt = _render_pack(pack)
     assert "revenue por FY" in txt and "FY2023 125M" in txt       # la nota (historia) llega al Analista
+
+
+def _facts_2anos():
+    dur = lambda val, start, end, filed, fy: {  # noqa: E731
+        "val": val, "start": start, "end": end, "filed": filed, "form": "10-K", "fy": fy, "fp": "FY", "accn": f"a{fy}"}
+    return {"facts": {"us-gaap": {"OperatingIncomeLoss": {"units": {"USD": [
+        dur(100_000_000, "2024-01-01", "2024-12-31", "2025-02-01", 2024),
+        dur(140_000_000, "2025-01-01", "2025-12-31", "2026-02-01", 2025)]}}}}}
+
+
+def test_historia_emite_serie_y_no_contamina_el_proxy_de_freshness():
+    # la serie anual (DERIVED, known_at=hoy) NO debe contar como "último filing XBRL" (bug destapado en la
+    # revalidación 2026-12-16: marcaba HOY como el último filing → todo claim quedaba stale).
+    pts = dp.fuente_xbrl("X", date(2026, 10, 26), companyfacts_fn=lambda _c: _facts_2anos(), cik_fn=lambda _t: "0")
+    m = {p.metric: p for p in pts}
+    assert m["operating_income_historia_fy"].value == 120_000_000.0       # promedio (100M+140M)/2
+    assert "FY2025 140M" in (m["operating_income_historia_fy"].note or "")
+    assert "xbrl" not in m["operating_income_historia_fy"].source.name.lower()   # no contamina el filtro
+    xbrl_knowns = [p.known_at for p in pts if "xbrl" in (p.source.name or "").lower()]
+    assert date(2026, 10, 26) not in xbrl_knowns                          # la serie (known_at hoy) queda afuera

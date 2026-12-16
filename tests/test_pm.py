@@ -213,3 +213,28 @@ def test_prompt_version_se_deriva_del_prompt():
     # r13 §3: la versión del método se deriva del contenido del prompt (hash) → no queda vieja a mano.
     from backend.agentes.pm import PROMPT_VERSION
     assert PROMPT_VERSION.startswith("pm_v2-") and len(PROMPT_VERSION) == 14   # pm_v2- + 8 hex
+
+
+def test_pm_lee_el_memo_cuando_el_dossier_lo_trae():
+    # doc 101 (IA2): el dossier es índice; el memo es la profundidad. El PM lo lee con leer_memo(ticker).
+    d = _dossier("OKLO")
+    d.memo = "MEMO COMPLETO de OKLO: funding por flujo, escenarios, falsador..."
+    scripted = ScriptedLLM([
+        resp_tool("leer_memo", {"ticker": "OKLO"}, _U),                               # el PM lee el memo
+        resp_tool("emitir_decision", {"acciones": [], "respuestas_flags": [],
+                                      "solicitudes_deep": [], "operar_ahora": False, "razon_timing": "x"}, _U),
+    ])
+    PM(Agente("pm", "v1", "claude-opus-5-5", cliente=scripted), _ips()).decidir(
+        dossiers=[(d, _verif("OKLO"))], cartera_actual={}, caja_actual=1.0, contexto={})
+    # el tool_result que el PM recibió de vuelta contiene el memo (lo leyó)
+    assert any("MEMO COMPLETO de OKLO" in str(ll.get("messages")) for ll in scripted.llamadas)
+
+
+def test_pm_sin_memo_no_agrega_el_tool():
+    d = _dossier("OKLO")   # sin .memo
+    scripted = ScriptedLLM([resp_tool("emitir_decision", {"acciones": [], "respuestas_flags": [],
+                            "solicitudes_deep": [], "operar_ahora": False, "razon_timing": "x"}, _U)])
+    PM(Agente("pm", "v1", "claude-opus-5-5", cliente=scripted), _ips()).decidir(
+        dossiers=[(d, _verif("OKLO"))], cartera_actual={}, caja_actual=1.0, contexto={})
+    nombres = [t.get("name") for t in scripted.llamadas[0]["tools"]]
+    assert "leer_memo" not in nombres                                                 # sin memo → no se ofrece

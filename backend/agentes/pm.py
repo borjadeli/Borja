@@ -81,6 +81,16 @@ VALIDAR_IPS_TOOL = {
     },
 }
 
+# doc 101 (IA2): el dossier estructurado es un ÍNDICE conciso; el MEMO del Turno 1 es la profundidad. El PM lo lee
+# bajo demanda para los nombres de decisión material (por eso se puede recortar la prosa del dossier sin perder info).
+LEER_MEMO_TOOL = {
+    "name": "leer_memo",
+    "description": ("Leé el MEMO de investigación COMPLETO (prosa, la fuente de verdad del análisis) de un nombre, "
+                    "para profundizar más allá de los campos del dossier. Pasá `ticker`. Usalo en los nombres sobre "
+                    "los que vas a tomar una decisión material ANTES de dimensionar."),
+    "input_schema": {"type": "object", "properties": {"ticker": {"type": "string"}}, "required": ["ticker"]},
+}
+
 
 def _puente_txt(d: Dossier, ctx: ContextoTicker | None) -> str:
     """Puente económico al precio (doc 74 D1): aritmética determinista del inverso + retorno por escenario,
@@ -147,6 +157,12 @@ class PM:
         self.ag = agente
         self.ips = ips
 
+    def _handler_leer_memo(self, memos: dict[str, str]):
+        def _leer(entrada: dict) -> str:
+            tk = str(entrada.get("ticker", "")).upper()
+            return memos.get(tk) or f"(no hay memo persistido para {tk} — decidí con los campos del dossier)"
+        return _leer
+
     def _handler_validar(self, contexto: dict[str, ContextoTicker], ops_previas: int,
                          cartera_actual: dict[str, float] | None = None):
         actual = {t.upper(): float(w) for t, w in (cartera_actual or {}).items() if w and w > 0}
@@ -204,13 +220,19 @@ class PM:
             f"=== DOSSIERS VIGENTES ===\n{_render_dossiers(dossiers, contexto)}\n\n"
             f"=== FLAGS DE SUPERVIVENCIA (respondé a cada uno) ===\n{flags_txt}\n"
             f"{extra}\n"
-            f"Usá validar_ips para chequear tu propuesta y después llamá a emitir_decision."
+            f"Para los nombres de decisión material, leé su análisis completo con leer_memo(ticker) antes de "
+            f"dimensionar. Después usá validar_ips para chequear tu propuesta y llamá a emitir_decision."
         )
+        # leer_memo: disponible si algún dossier trae memo (doc 101). El dossier es índice; el memo, la profundidad.
+        memos = {d.ticker.upper(): d.memo for d, _ in dossiers if getattr(d, "memo", None)}
+        tools = [VALIDAR_IPS_TOOL, EMITIR_DECISION_TOOL]
+        manejadores = {"validar_ips": self._handler_validar(contexto, ops_semana_previas, cartera_actual)}
+        if memos:
+            tools.insert(1, LEER_MEMO_TOOL)
+            manejadores["leer_memo"] = self._handler_leer_memo(memos)
         payload, meta = self.ag.conversacion_tools(
-            system=_PROMPT, user=user, tools=[VALIDAR_IPS_TOOL, EMITIR_DECISION_TOOL],
-            emisor="emitir_decision",
-            manejadores={"validar_ips": self._handler_validar(contexto, ops_semana_previas, cartera_actual)},
-            max_tokens=max_tokens,
+            system=_PROMPT, user=user, tools=tools, emisor="emitir_decision",
+            manejadores=manejadores, max_tokens=max_tokens,
         )
         if payload is None:                         # no emitió ni tras el empujón → NO_ACTION explícito
             return PMDecision(meta=meta, acciones=[], respuestas_flags=[], operar_ahora=False,

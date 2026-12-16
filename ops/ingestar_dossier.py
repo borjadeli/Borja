@@ -87,7 +87,12 @@ def main(argv: list[str]) -> int:
     a = ap.parse_args(argv)
 
     with open(a.dossier_json, encoding="utf-8") as fh:
-        dossier = Dossier.model_validate(json.load(fh))
+        crudo = json.load(fh)
+    # acepta tanto un Dossier "pelado" como el wrapper que emite `exportar_dossier` ({ticker, veredicto, dossier})
+    # → re-ingestable de verdad (re-audit doc 101: el export anidaba el dossier y la ingesta fallaba la validación).
+    if isinstance(crudo, dict) and "dossier" in crudo and "claims" not in crudo:
+        crudo = crudo["dossier"]
+    dossier = Dossier.model_validate(crudo)
     # Flujo goteo (doc 101): el memo en prosa es la PROFUNDIDAD que lee el PM; el dossier es el índice. Permitir
     # adjuntarlo como archivo aparte (no hace falta incrustarlo en el JSON). El del JSON tiene prioridad si ya vino.
     if a.memo and not dossier.memo:

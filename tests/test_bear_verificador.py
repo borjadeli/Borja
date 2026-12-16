@@ -73,6 +73,27 @@ def test_cita_corta_no_se_chequea():
     assert r.veredicto == "pass"
 
 
+def test_cita_literal_tolera_reformateo_numerico():
+    # re-audit doc 101 (BUG-3): el Turno 2 (Sonnet) reescribe "$676 million" como "$676M"; la cita nativa trae
+    # "million". Antes el match literal fallaba → REVIEW espurio de un claim central válido. Ahora _norm_cita unifica
+    # el formato numérico y el claim pasa.
+    reformateado = "the company reported revenue of $676M in the third quarter"
+    d = _dossier([_claim_quote("c1", "https://sec.gov/a", reformateado)], soporte=["c1"])
+    nativas = [{"url": "https://sec.gov/a", "cited_text": f"...{_QUOTE}, up from the prior year..."}]
+    r = verificar(d, FUENTES, citas_nativas=nativas)
+    assert r.veredicto == "pass"
+
+
+def test_cita_nativa_corta_no_ancla_literal():
+    # re-audit doc 101 (BUG-3, laxitud): una cita nativa corta (nombre propio, < umbral) NO debe anclar como literal
+    # un cited_text fabricado y largo que la contenga. Antes `n in q` la daba por válida.
+    fabricado = "mks instruments will grow revenue 400 percent next year, guaranteed by management"
+    d = _dossier([_claim_quote("c1", "https://sec.gov/a", fabricado)], soporte=["c1"])
+    r = verificar(d, FUENTES, citas_nativas=[{"url": "https://sec.gov/a", "cited_text": "MKS Instruments"}])
+    assert r.veredicto == "review"
+    assert any("cita nativa" in m for m in r.motivos)
+
+
 def _fals(tipo="BLANDO", metrica=None, operador=None, umbral=None):
     return sc.Falsador(afirmacion="no firma", fecha_limite="2027-06-30", que_lo_mataria="sin contrato",
                        vara_externa=_VARA, tipo=tipo, metrica=metrica, operador=operador, umbral=umbral)
@@ -92,10 +113,20 @@ def test_falsador_duro_sin_triple_baja_a_review():
     assert any("DURO sin triple" in m for m in r.motivos)
 
 
+def test_falsador_duro_sin_triple_muta_tipo_a_blando():
+    # re-audit doc 101 (BUG-2): la degradación debe ser REAL — antes solo se escribía el motivo y el falsador seguía
+    # DURO en el dossier → viajaba a la ficha y despertaba al PM como regla de salida tier-B. Ahora muta a BLANDO.
+    d = _dossier_fals(_fals(tipo="DURO", metrica="going_concern"))
+    verificar(d, FUENTES)
+    assert d.falsador.tipo == "BLANDO"
+
+
 def test_falsador_duro_con_triple_completo_no_se_degrada():
     # contraparte: un DURO reducible a métrica+operador+umbral único es una regla de salida legítima → no lo degrada.
-    r = verificar(_dossier_fals(_fals(tipo="DURO", metrica="revenue_2027", operador="<", umbral=50e6)), FUENTES)
+    d = _dossier_fals(_fals(tipo="DURO", metrica="revenue_2027", operador="<", umbral=50e6))
+    r = verificar(d, FUENTES)
     assert r.veredicto == "pass"
+    assert d.falsador.tipo == "DURO"   # NO se muta un DURO legítimo
 
 
 def test_falsador_blando_compuesto_no_se_toca():

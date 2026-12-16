@@ -14,6 +14,7 @@ narrativa↔números; nunca lo mejora. El chequeo numérico fino (cited_text vs 
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from datetime import date, timedelta
 from urllib.parse import urlparse
@@ -61,11 +62,22 @@ def _fecha_iso(s) -> date | None:
 _CITA_MIN_CHARS = 25        # un cited_text más corto no es un span verificable (nombre propio/cifra suelta) → no se chequea
 
 
+_UNIDAD_NUM = [("millones", "m"), ("million", "m"), ("billones", "b"), ("billion", "b"), ("thousand", "k")]
+
+
 def _norm_cita(s: str | None) -> str:
-    """Normaliza un fragmento citado para comparar: minúsculas + colapsa espacios/comillas. No toca el contenido."""
+    """Normaliza un fragmento citado para comparar: minúsculas + colapsa espacios/comillas + unifica el formato de
+    números (quita el separador de miles, pega la unidad al número: "$676 million" → "$676m"). Re-audit doc 101: sin
+    esto, una reescritura del extractor (Sonnet) de "$676 million" a "$676M" rompía el match literal con la cita
+    nativa y degradaba un claim central válido a REVIEW. NO reordena ni parafrasea: un literal-check debe fallar la
+    paráfrasis."""
     if not s:
         return ""
-    return " ".join(s.lower().replace("“", '"').replace("”", '"').replace("’", "'").split())
+    t = " ".join(s.lower().replace("“", '"').replace("”", '"').replace("’", "'").split())
+    t = re.sub(r"(?<=\d)[,.](?=\d{3}\b)", "", t)        # separador de miles: "1,413" / "1.413" → "1413"
+    for palabra, abbr in _UNIDAD_NUM:
+        t = re.sub(rf"(\d)\s*{palabra}\b", rf"\1{abbr}", t)   # "676 million" → "676m"
+    return re.sub(r"(\d)\s+([mbk])\b", r"\1\2", t)      # "676 m" → "676m"
 
 
 def cita_es_literal(cited_text: str | None, citas_nativas: list[dict] | None) -> bool | None:
@@ -81,7 +93,10 @@ def cita_es_literal(cited_text: str | None, citas_nativas: list[dict] | None) ->
         return None                                  # muy corto para verificar significativamente
     for c in citas_nativas:
         n = _norm_cita(c.get("cited_text") if isinstance(c, dict) else None)
-        if n and (q in n or n in q):
+        # la cita nativa que matchea también debe ser un span sustancial (≥ _CITA_MIN_CHARS): si no, un fragmento
+        # nativo corto (un nombre propio / cifra suelta) sería substring de un cited_text fabricado y largo y lo
+        # daría por literal (laxitud señalada en la re-audit doc 101). Simétrico con el umbral del lado del claim.
+        if n and len(n) >= _CITA_MIN_CHARS and (q in n or n in q):
             return True
     return False
 
@@ -349,6 +364,8 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         triple_completo = (fals.metrica and fals.operador is not None and fals.umbral is not None)
         if not triple_completo:
             hay_review = True
+            fals.tipo = "BLANDO"   # degradación REAL (re-audit doc 101): antes solo se escribía el motivo y el
+                                   # DURO seguía viajando a la ficha → despertaba al PM como regla de salida tier-B.
             motivos.append("falsador marcado DURO sin triple único (métrica+operador+umbral) — condición compuesta/"
                            "cualitativa no reducible a regla de salida por máquina; se degrada a BLANDO (no auto-ejecuta)")
 

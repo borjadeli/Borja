@@ -49,16 +49,20 @@ def _deep_real(ticker: str, *, ciego: bool = False) -> dict:
         r = analista.actualizar(ticker, prev.dossier, data_pack=pack,
                                 contexto_cuello=_contexto_mapa_fn(ticker), memo_macro="")
         modo = "delta"
-    else:                                                      # nombre nuevo → deep completo
-        r = analista.analizar(ticker, data_pack=pack, contexto_cuello=_contexto_mapa_fn(ticker), memo_macro="")
+    else:                                                      # nombre nuevo → deep completo (doc 101: dos turnos
+        r = analista.analizar_profundo(ticker, data_pack=pack,  # PENSAR→EXTRAER; el memo viaja a la ficha/PM)
+                                       contexto_cuello=_contexto_mapa_fn(ticker), memo_macro="")
         modo = "full"
     costo = float(getattr(r.meta, "cost_usd", 0.0) or 0.0)
     if r.dossier is None:
         return {"estado_ficha": None, "zona": None, "costo": costo, "veredicto": "sin_dossier", "modo": modo}
-    # (El Bear se sacó — doc 87: era decorativo, write-only.) Analista → Verificador.
-    knowns = [p.known_at for p in pack.puntos if p.known_at and "xbrl" in (p.source.name or "").lower()]
+    # (El Bear se sacó — doc 87: era decorativo, write-only.) Analista → Verificador. doc 101: proxy "último filing"
+    # ESTRUCTURAL (por document_type, no "xbrl in source.name") + chequeo literal de las citas nativas, igual que el
+    # orquestador (re-audit doc 101: este camino autónomo había quedado atrás).
+    from backend.agentes.data_pack import ultimo_filing_periodico
     verif = verificar(r.dossier, r.fuentes, pack={p.metric: p for p in pack.puntos},
-                      ultimo_filing_periodico=max(knowns) if knowns else None, hoy=hoy)
+                      ultimo_filing_periodico=ultimo_filing_periodico(pack.puntos), hoy=hoy,
+                      citas_nativas=getattr(r, "citas", None))
     costo += float(getattr(verif.meta, "cost_usd", 0.0) or 0.0)
     from backend.agentes.ficha_store import escribir_ficha_desde_dossier
     if verif.veredicto == "fail":     # FAIL → ROTA (r12 #5: ahora SÍ marca la ficha previa, no solo devuelve)

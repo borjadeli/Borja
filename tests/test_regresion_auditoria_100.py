@@ -95,3 +95,15 @@ def test_ev_no_doble_cuenta_cuando_lp_es_tag_total():
               _dp("debt_current", 1_400_000_000, **q3)]
     ev = next(p for p in fuente_valuacion("MKSI", HOY, puntos) if p.metric == "enterprise_value")
     assert ev.value == pytest.approx(13_229e6 + 3_850e6 - 676e6, rel=0.001)   # NO suma los 1,4B corrientes
+
+
+def test_ev_capital_lease_es_noncurrent_suma_corriente():
+    # re-audit doc 101 (BUG-1): `LongTermDebtAndCapitalLeaseObligations` es NO-CORRIENTE ("classified as noncurrent"
+    # en US-GAAP; FASB tiene `...IncludingCurrentMaturities` aparte para la variante total). Estaba mal clasificado
+    # como total → el EV sub-contaba la deuda corriente. Ahora suma debt_current como con LongTermDebtNoncurrent.
+    q3 = dict(period_end=date(2026, 9, 30), known_at=ULTIMO_FILING)
+    puntos = [_dp("market_cap", 10_000_000_000, **q3), _dp("liquidez", 500_000_000, **q3),
+              _dp("long_term_debt", 2_000_000_000, xbrl_tag="LongTermDebtAndCapitalLeaseObligations", **q3),
+              _dp("debt_current", 300_000_000, **q3)]
+    ev = next(p for p in fuente_valuacion("X", HOY, puntos) if p.metric == "enterprise_value")
+    assert ev.value == pytest.approx(10_000e6 + 2_000e6 + 300e6 - 500e6, rel=0.001)   # SÍ suma la corriente

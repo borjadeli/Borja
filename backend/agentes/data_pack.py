@@ -147,9 +147,13 @@ _MKT_SEC_NONCURRENT = ["DebtSecuritiesAvailableForSaleExcludingAccruedInterestNo
 # deuda de largo plazo (r5 item 3: parte del set dorado; también insumo futuro del equity bridge).
 _DEUDA_LP = ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations"]
 # De los tags de deuda LP, cuáles EXCLUYEN inequívocamente la porción corriente (→ sumar debt_current es correcto,
-# no doble conteo). `LongTermDebt` y `...AndCapitalLeaseObligations` son TOTALES (ya incluyen la corriente). doc 101
-# P1.1 (IA2): esta decisión ahora es ESTRUCTURAL (DataPoint.xbrl_tag), no parseo del string de `note`.
-_DEUDA_LP_NONCURRENT = {"LongTermDebtNoncurrent"}
+# no doble conteo). `LongTermDebt` es un TOTAL (doc US-GAAP: "including current and noncurrent portions"). En
+# cambio `LongTermDebtAndCapitalLeaseObligations` es NO-CORRIENTE ("classified as noncurrent"): FASB define un
+# elemento APARTE `...IncludingCurrentMaturities` para la variante con corriente, y el sibling `...Current` capta la
+# porción corriente en `_DEUDA_CORRIENTE`. Re-auditoría doc 101 (2026-12-16): estaba mal clasificado como total →
+# sub-contaba la deuda corriente en el EV de un nombre que reporta la deuda bajo ese tag. doc 101 P1.1: la decisión
+# es ESTRUCTURAL (DataPoint.xbrl_tag), no parseo del string de `note`.
+_DEUDA_LP_NONCURRENT = {"LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"}
 # deuda CORRIENTE (vence <1 año: convertibles en corto, cuotas de préstamo, revolver). doc 100 P0.2/IA2: el EV
 # la OMITÍA (usaba solo _DEUDA_LP) → subestimaba la deuda de cualquier nombre con vencimientos en el año (MKSI:
 # $1.4B de convertibles en corto quedaban fuera del EV). `emit_primero` toma el tag más abarcativo disponible.

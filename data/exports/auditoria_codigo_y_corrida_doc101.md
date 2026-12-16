@@ -4,7 +4,11 @@
 > CORRIDA real del Analista nuevo sobre MKSI (dossier extraído + memo abajo). La re-decisión del PM (doc 100 §8)
 > queda pendiente — se agotó el crédito a mitad de la re-validación (ICHR también quedó pendiente).
 
-## A. Código a auditar (rama destete-v2-fase3, commits `ab493c2..HEAD`, 16 commits)
+> **ACTUALIZACIÓN 2026-12-16 (lista cerrada):** después de este paquete se construyó la LISTA CERRADA completa de
+> ambas re-auditorías — ver **sección D** al final (es lo más nuevo y lo principal a revisar ahora). La corrida real
+> (sección B/C, doc 100 §8) sigue pendiente de crédito+host.
+
+## A. Código a auditar (rama destete-v2-fase3, commits `ab493c2..2ffeb34`)
 
 Qué cambió desde la última auditoría de código (IA1/IA2 de ①-⑤). Premisa cerrada: Analista = Opus profundo; no
 rediscutir arquitectura. Enfocarse en CORRECCIÓN e implementación:
@@ -334,3 +338,75 @@ MKSI, equipos de semis → exposición REDUNDANTE si la cartera ya los tiene.
 
 **Convicción: 0,35** (baja). A favor: funding y caída bien medidos, datos frescos. En contra: la tesis depende de
 un supuesto estructural no probado; el retorno no llega al hurdle con normalización honesta; proveedor de 2º nivel.
+
+---
+
+# D. LISTA CERRADA — integración + P0.3/P1.1/P1.2 + finos + gate (lo PRINCIPAL a auditar ahora)
+
+> Commits `7ff1b12..2ffeb34` (7), rama `destete-v2-fase3`, **1516 tests verdes**. Construida con el criterio del
+> operador: **se construyó TODA la lista fusionada de las dos re-auditorías ANTES de correr o re-auditar** (no
+> auditar un blanco móvil). Esto es lo que pedimos revisar: ¿la IMPLEMENTACIÓN es correcta? ¿hay bugs? NO features
+> nuevas, NO más agentes/scores/capas de IA (directiva explícita del operador: nada de sobreingeniería; el PM es
+> quien juzga el futuro, el determinismo solo aporta hechos reales + límites duros).
+
+## D.1 Integración orquestador ↔ dos-turnos + memo hasta el PM  (`7ff1b12`, `7eb4d03`)
+- `backend/agentes/orquestador.py`: el camino FULL ahora llama `analista.analizar_profundo(...)` (dos turnos), no
+  el single-call viejo. El delta-deep (`actualizar`) quedó como estaba (a revisar aparte).
+- El **memo** viaja: `Dossier.memo` (campo pydantic) → `CacheDossiers` lo persiste en JSON (round-trip) → el PM lo
+  lee con la tool `leer_memo` (`backend/agentes/pm.py::_handler_leer_memo`), TANTO por el comité (`DecisionOrq.dossier`)
+  COMO por el solo-PM (`runner_semanal.py`, que arma los dossiers desde `cache.todos()`).
+- **A revisar:** ¿el memo llega íntegro al PM en los dos caminos? ¿`leer_memo` se habilita solo si hay memo?
+
+## D.2 P0.3 — extracción incompleta → ficha NO comprable  (`bc196ff`)
+- `ResultadoAnalista.memo_incompleto` (Turno 1 truncado o sin sección COMPROMISOS) se propaga a
+  `Dossier.memo_incompleto` → `ficha.py::backfill_desde_dossier` marca `Ficha.extraccion_incompleta` y la mete en el
+  carril `datos_conflicted` → la ficha **nace EN_REVISION** (no VIGENTE); el packet la marca "EXTRACCIÓN INCOMPLETA";
+  el candado (doc 85) la excluye de comprable. Antes una extracción truncada salía con valuación "limpia".
+- **A revisar:** ¿el flag se propaga sin agujeros? ¿`datos_conflicted` es la vía correcta (no inventé un gate nuevo)?
+
+## D.3 P1.1 — reconciliación de deuda ESTRUCTURADA  (`4f7d991`)
+- Antes se decidía "¿la deuda LP es un tag noncurrent (sumo la corriente) o un total (ya la incluye)?" **parseando
+  el string del `note`** (`"tag=LongTermDebtNoncurrent" in note`). Frágil. Ahora `DataPoint.xbrl_tag` lleva el tag
+  estructurado; `data_pack.py::fuente_valuacion` decide con el set `_DEUDA_LP_NONCURRENT`. `LongTermDebtAndCapitalLease...`
+  queda como TOTAL (correcto); `ShortTermBorrowings` ya está en la deuda corriente.
+- **A revisar:** ¿la taxonomía de tags noncurrent vs total es correcta? ¿se rompe el EV de algún caso (MKSI/VST/WOLF)?
+
+## D.4 P1.2 — chequeo LITERAL de citas en el Verificador  (`3573178`)
+- Las citas NATIVAS de web_search (url+cited_text, capturadas en `base.investigar`) viajan en `ResultadoAnalista.citas`
+  → orquestador → `verificador.verificar(citas_nativas=...)`. `cita_es_literal()` compara el `cited_text` de cada
+  claim (normalizado) contra las citas nativas por substring en cualquier dirección (tolera recorte/extensión, NO
+  reordenar palabras). Un claim CENTRAL con cita no literal → REVIEW; no-central → NOTA. **Fail-open** si no hay
+  citas nativas (delta sin web/legacy) o el fragmento es < 25 chars. Un match XBRL (verificación más fuerte) lo exime.
+- Motivación: el caso ICHR tenía URLs fabricadas (FAIL→REVIEW tras el fix del extractor); esto lo caza de raíz.
+- **A revisar:** ¿el criterio de match (substring bidireccional) es demasiado laxo o demasiado estricto? ¿el umbral
+  de 25 chars y el fail-open son razonables? ¿algún falso positivo que degrade un dossier bueno?
+
+## D.5 Finos  (`56d3a13`)
+- **Sonnet en la extracción (Turno 2):** `agentico()` acepta override de `model` por llamada; `EXTRACCION_MODEL =
+  "claude-sonnet-5-5"` (el Turno 1 PENSAR sigue en Opus). El Turno 2 es un transform mecánico del memo → ~½ costo.
+  **A revisar:** ¿la extracción con Sonnet pierde fidelidad respecto a Opus? (es la pregunta de calidad/costo clave).
+- **Proxy "último filing" ESTRUCTURAL:** `data_pack.py::ultimo_filing_periodico()` mira el `document_type` del filing
+  (10-Q/10-K/20-F...), no `"xbrl" in source.name`. Excluye 8-K/eventos y series derivadas. Reemplaza el string-match
+  en orquestador e ingestar.
+- **Unidad de dilución:** `description` explícita en el schema de extracción (FRACCIÓN, 0.35 = 35%).
+- **Falsador calibrado:** nudge en `analista_metodo.md` para anclar el umbral a la trayectoria de los escenarios.
+
+## D.6 Gate ($0) — export + falsador compuesto + tests negativos  (`2ffeb34`)
+- `ops/exportar_dossier.py`: vuelca un dossier cacheado (+ memo + veredicto) a JSON re-ingestable (contraparte de
+  `ingestar_dossier`). Para mandar a IAs / re-procesar tras cambios de schema / snapshot.
+- **Falsador compuesto / "2-falsador"** (`verificador.py`): un falsador marcado **DURO** tiene consecuencia operativa
+  (puede auto-disparar RECORTE/SALIDA), así que solo vale si se reduce a un triple único métrica+operador+umbral. Una
+  condición compuesta/cualitativa (going concern, "A y además B") marcada DURO por inferencia → **REVIEW + se degrada
+  a BLANDO** (no auto-ejecuta). Tests: DURO-incompleto→review, DURO-completo→pass, BLANDO-compuesto→intacto.
+- **Deliberadamente NO construido** (el doc 100 §8 avisa: no construir ② verificación económica ANTES de medir con la
+  corrida real — sería over-engineering): campos de juicio nullables, el gate EXPERIMENTAL de fidelidad (memos
+  congelados, 8 arquetipos, cuenta DECISIONES cambiadas), y la prueba turnkey. Esos dependen del comportamiento REAL
+  de Opus y quedan para después de la corrida (gated por crédito+host).
+
+## D.7 Preguntas transversales
+1. ¿Hay algún bug de corrección en D.1–D.6 (no de diseño)?
+2. ¿Algún cambio introduce una regresión silenciosa en un consumidor río abajo (ficha/packet/PM/ledger)?
+3. ¿Los gates nuevos (P0.3, P1.2, falsador-DURO) son demasiado agresivos (degradan dossiers buenos) o demasiado
+   laxos (dejan pasar los casos que motivaron el fix)?
+4. ¿Coincidís en diferir lo experimental (nullables + gate de fidelidad + turnkey) hasta DESPUÉS de la corrida real,
+   o hay algo de eso que convenga construir ya?

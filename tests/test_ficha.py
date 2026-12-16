@@ -287,6 +287,35 @@ def test_reconciliacion_deuda_inventario_vs_pack():
     assert f.estado == "EN_REVISION"
 
 
+def _conv():
+    class _I:
+        tipo = "convertible"; en_deuda_xbrl = True; principal = 5e8
+        id = "conv"; conversion_price = 30.0; potential_shares = 5e6; liq_preference = 0.0
+        strike = None; hedge_cap = None; mandatory = False; cita = "10-Q"
+    return _I()
+
+
+def test_dilucion_desconocida_con_instrumentos_marca_conflicted():
+    # IA1 6.3 (re-audit doc 101): dilución NO cuantificada (None) + dilución material (convertible) → conflicted,
+    # no una valuación por acción optimista con 0% de dilución silenciosa (caso MKSI: +4,1M del convertible perdidos).
+    dossier = _Dossier(_Inv("satelite"),
+                       [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
+                       _Fals("x", "2027-01-01"), dilucion_esperada_pct=None)
+    dossier.instrumentos = [_conv()]
+    f = backfill_desde_dossier("AAA", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert f.datos_conflicted is True and f.estado == "EN_REVISION"
+
+
+def test_dilucion_cuantificada_cero_no_marca():
+    # contraparte: dilución cuantificada (incluso 0.0 = "no hay dilución") se respeta → NO conflicted por dilución.
+    dossier = _Dossier(_Inv("satelite"),
+                       [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
+                       _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
+    dossier.instrumentos = [_conv()]
+    f = backfill_desde_dossier("AAA", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert f.datos_conflicted is False and f.estado == "VIGENTE"
+
+
 def test_ficha_limpia_nace_vigente():
     # contraparte: sin conflicto de datos, la ficha nace VIGENTE (no se encola a revalidación por nada).
     dossier = _Dossier(_Inv("satelite"),

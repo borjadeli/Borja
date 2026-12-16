@@ -422,8 +422,20 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                         buyback_shares=getattr(e, "buyback_shares", 0.0) or 0.0,
                         dilucion_sbc=getattr(e, "dilucion_sbc", None))
              for e in (getattr(dossier, "escenarios", None) or [])]
-    dil = getattr(dossier, "dilucion_esperada_pct", None)
-    dil = (float(dil) / 100.0) if (dil is not None and dil > 1.5) else float(dil or 0.0)  # % → fracción si vino en %
+    # IA1 6.3 (re-audit doc 101): "desconocido" ≠ "cero". Si el Analista NO cuantificó la dilución esperada
+    # (dilucion_esperada_pct=None) y el nombre TIENE dilución material (instrumentos/convertibles o emite equity en
+    # algún escenario), usar 0 silenciosamente da una valuación por acción optimista (caso MKSI: +4,1M del convertible
+    # que se perdió) → se marca conflicted (no comprable hasta cuantificarla). Si la cuantificó (incluso 0.0 = "no hay
+    # dilución"), se respeta. Esto cierra el único problema de diseño de extracción que IA1 dejaba materialmente abierto.
+    _dil_raw = getattr(dossier, "dilucion_esperada_pct", None)
+    if _dil_raw is None:
+        dil = 0.0
+        _dilucion_material = bool(getattr(dossier, "instrumentos", None)) or any(
+            (getattr(e, "new_equity_shares", 0.0) or 0.0) > 0 for e in (getattr(dossier, "escenarios", None) or []))
+        if _dilucion_material:
+            datos_conflicted = True
+    else:
+        dil = (float(_dil_raw) / 100.0) if _dil_raw > 1.5 else float(_dil_raw)  # % → fracción si vino en %
     instrumentos = [Instrumento(
         id=getattr(i, "id", None) or f"inst_{n}", tipo=getattr(i, "tipo", "convertible"),
         principal=getattr(i, "principal", 0.0) or 0.0, conversion_price=getattr(i, "conversion_price", None),

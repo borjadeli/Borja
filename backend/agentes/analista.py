@@ -201,7 +201,9 @@ def _emitir_dossier_schema() -> dict:
         "dilucion_esperada_pct": {"type": ["number", "null"],
             # doc 101 (fino IA): unidad EXPLÍCITA en la extracción — FRACCIÓN, no porcentaje ni puntos. 0.35 = 35%,
             # 0.08 = 8%. NUNCA escribas 35 para 35% (el código lo coacciona /100, pero puede confundir 0.5% con 50%).
-            "description": "dilución acumulada al terminal como FRACCIÓN (0.35 = 35%, 0.08 = 8%). NO en porcentaje."},
+            "description": "dilución acumulada al terminal como FRACCIÓN (0.35 = 35%, 0.08 = 8%). NO en porcentaje. "
+                "null = NO la cuantificaste (términos del convertible/emisión desconocidos) — NO pongas 0: 0 significa "
+                "'no hay dilución', null significa 'no lo sé' (re-audit doc 101 IA1 6.3: la ficha marca el hueco)."},
         "conviccion_0_1": {"type": "number"},
     })
 

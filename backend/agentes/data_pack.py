@@ -112,6 +112,11 @@ _XBRL_ANUAL = [
     # está en companyfacts (vive en las notas, Fase 2). Sirven para disparar la señal de overhang (doc 72 B1).
     ("convertible_pref_proceeds", "ProceedsFromIssuanceOfConvertiblePreferredStock", "USD"),
     ("warrant_proceeds", "ProceedsFromIssuanceOfWarrants", "USD"),
+    # reading-depth (IA1/IA2, doc 101): datos que el Analista declaraba "desconocidos" pese a estar en el filing
+    # citado → al pack, de XBRL. D&A (para EBITDA), dividendos y RECOMPRAS reales (asignación de caja/acciones).
+    ("d_and_a", "DepreciationDepletionAndAmortization", "USD"),
+    ("dividendos_pagados", "PaymentsOfDividendsCommonStock", "USD"),
+    ("recompras", "PaymentsForRepurchaseOfCommonStock", "USD"),
 ]
 
 # Recursos líquidos: caja + valores negociables. Los emisores TAGEAN DISTINTO lo mismo (fragmentación XBRL):
@@ -257,7 +262,9 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
             entity=tk, metric=metric, value=round(prom, 0), unit="USD", currency="USD", kind=DataKind.DERIVED,
             source=Source(name="serie_anual:companyfacts", document_type="serie"), known_at=as_of,
             note=(f"{etiqueta} por FY (anti look-ahead): {cuerpo} | promedio {len(serie)}a {prom / 1e6:,.0f}M · "
-                  f"récord {rec_v / 1e6:,.0f}M (FY{rec_y}). value=promedio. ANCLÁ la normalización en ESTO.")))
+                  f"récord {rec_v / 1e6:,.0f}M (FY{rec_y}). value=promedio. Base para normalizar — OJO: el op income "
+                  f"GAAP incluye impairments/one-offs y cambios de perímetro (M&A); para EBITDA mid-cycle usá la "
+                  f"serie `ebitda_proxy_historia_fy` y ajustá los one-offs.")))
     rev_serie = _serie_anual(rev_fn(facts), as_of) if rev_fn is not None else []
     gp_serie = _serie_anual(_extract_concept(facts, "GrossProfit", unit="USD"), as_of)
     oi_serie = _serie_anual(_extract_concept(facts, "OperatingIncomeLoss", unit="USD"), as_of)
@@ -372,6 +379,11 @@ def fuente_calculadoras(ticker: str, as_of: date, puntos: list[DataPoint]) -> li
     burn_total = None
     if burn and burn.value is not None:
         burn_total = burn.value - (capex.value if (capex and capex.value is not None) else 0.0)
+        # FCF explícito al pack (reading-depth, IA1/IA2): el Analista declaraba "FCF desconocido" pese a tener OCF
+        # y capex en el filing citado → acá está, derivado. Positivo = genera; negativo = quema.
+        out.append(DataPoint.derivado(tk, "fcf", round(burn_total, 0), unit="USD", formula_id="fcf:v1",
+                                      insumos=[p for p in (burn, capex) if p and p.value is not None],
+                                      note="FCF = flujo operativo − capex (está acá: no lo declares desconocido)"))
     run_ins = liq_comp + [p for p in (burn, capex) if p and p.value is not None]
 
     if liq_val is None or burn_total is None:

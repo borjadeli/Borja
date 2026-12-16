@@ -345,3 +345,10 @@ def test_calc_liquidez_excluye_componente_rancio_por_period_end():
     liq = next(p for p in dp.fuente_calculadoras("MKSI", date(2026, 11, 2), pts) if p.metric == "liquidez")
     assert liq.value == 676e6                                   # el ST de 2018 queda AFUERA (no 895,8M)
     assert "short_term_investments" in (liq.note or "")         # y la exclusión queda registrada
+
+
+def test_calc_emite_fcf_explicito():
+    # reading-depth (IA1/IA2): FCF = OCF − capex va al pack (anti "FCF desconocido" cuando OCF/capex están).
+    pts = [_dp_in("cash_used_ops", 588e6, date(2026, 11, 2)), _dp_in("capex", 40e6, date(2026, 11, 2))]
+    der = {p.metric: p for p in dp.fuente_calculadoras("MKSI", date(2026, 11, 2), pts)}
+    assert der["fcf"].value == 548e6                            # 588 − 40, explícito

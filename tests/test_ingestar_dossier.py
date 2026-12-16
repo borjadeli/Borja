@@ -67,3 +67,16 @@ def test_main_rechaza_ticker_que_no_coincide(tmp_path, capsys):
     p = tmp_path / "d.json"
     p.write_text(json.dumps(_dossier("OKLO").model_dump(mode="json")), encoding="utf-8")
     assert ing.main(["MP", str(p)]) == 1          # el dossier es de OKLO, se pidió MP → rechaza
+
+
+def test_main_adjunta_memo_de_archivo(tmp_path, monkeypatch):
+    # Flujo goteo (doc 101): --memo adjunta el análisis en prosa al dossier → se persiste al cache (leer_memo del PM).
+    p = tmp_path / "d.json"
+    p.write_text(json.dumps(_dossier("OKLO").model_dump(mode="json")), encoding="utf-8")
+    m = tmp_path / "memo.md"
+    m.write_text("Análisis profundo de OKLO: la tesis es X, el puente exige Y, falsador Z.", encoding="utf-8")
+    capturado = {}
+    monkeypatch.setattr(ing, "ingestar", lambda tk, dossier, fuentes, **k:
+                        capturado.update(memo=dossier.memo) or {"veredicto": "pass", "motivos": []})
+    ing.main(["OKLO", str(p), "--memo", str(m)])
+    assert capturado["memo"] and capturado["memo"].startswith("Análisis profundo de OKLO")

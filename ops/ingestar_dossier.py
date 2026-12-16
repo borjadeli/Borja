@@ -81,17 +81,25 @@ def main(argv: list[str]) -> int:
     ap.add_argument("ticker")
     ap.add_argument("dossier_json", help="ruta a un JSON que valida contra schemas.Dossier")
     ap.add_argument("--fuentes", default=None, help="archivo con URLs (una por línea), procedencia extra")
+    ap.add_argument("--memo", default=None, help="archivo con el MEMO en prosa (doc 101): el análisis profundo que "
+                    "el PM lee con leer_memo. Si el JSON no trae `memo`, se toma de acá (flujo goteo).")
     ap.add_argument("--comparar", action="store_true", help="A/B vs el cacheado, SIN persistir")
     a = ap.parse_args(argv)
 
     with open(a.dossier_json, encoding="utf-8") as fh:
         dossier = Dossier.model_validate(json.load(fh))
+    # Flujo goteo (doc 101): el memo en prosa es la PROFUNDIDAD que lee el PM; el dossier es el índice. Permitir
+    # adjuntarlo como archivo aparte (no hace falta incrustarlo en el JSON). El del JSON tiene prioridad si ya vino.
+    if a.memo and not dossier.memo:
+        with open(a.memo, encoding="utf-8") as fh:
+            dossier.memo = fh.read().strip() or None
     if dossier.ticker.upper() != a.ticker.upper():
         print(f"⚠️  el ticker del dossier ({dossier.ticker}) ≠ argumento ({a.ticker})")
         return 1
     fuentes = _fuentes_de(dossier, a.fuentes)
     print(f"ingesta {a.ticker.upper()}: {len(dossier.claims)} claims · {len(fuentes)} fuentes · "
-          f"underwriting={dossier.underwriting.status if dossier.underwriting else 'legacy'}")
+          f"underwriting={dossier.underwriting.status if dossier.underwriting else 'legacy'} · "
+          f"memo={'sí ('+str(len(dossier.memo))+' chars)' if dossier.memo else 'no'}")
 
     res = ingestar(a.ticker, dossier, fuentes, persistir=not a.comparar)
     if a.comparar:

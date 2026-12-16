@@ -58,6 +58,34 @@ def _fecha_iso(s) -> date | None:
         return None
 
 
+_CITA_MIN_CHARS = 25        # un cited_text más corto no es un span verificable (nombre propio/cifra suelta) → no se chequea
+
+
+def _norm_cita(s: str | None) -> str:
+    """Normaliza un fragmento citado para comparar: minúsculas + colapsa espacios/comillas. No toca el contenido."""
+    if not s:
+        return ""
+    return " ".join(s.lower().replace("“", '"').replace("”", '"').replace("’", "'").split())
+
+
+def cita_es_literal(cited_text: str | None, citas_nativas: list[dict] | None) -> bool | None:
+    """P1.2 (doc 101): ¿el `cited_text` que el Analista puso en un claim es LITERALMENTE uno de los fragmentos que
+    web_search devolvió (citas nativas)? Guarda contra citas inventadas/parafraseadas (caso ICHR: URLs fabricadas).
+    Devuelve True/False, o None si no es chequeable (sin citas nativas, o el fragmento es demasiado corto → fail-open).
+    Match = el fragmento del claim es substring de una cita nativa, o viceversa (tolera recorte/extensión, NO reordenar
+    palabras: un literal-check debe fallar la paráfrasis)."""
+    if not citas_nativas:
+        return None                                  # no hay con qué comparar (delta sin web / legacy) → fail-open
+    q = _norm_cita(cited_text)
+    if len(q) < _CITA_MIN_CHARS:
+        return None                                  # muy corto para verificar significativamente
+    for c in citas_nativas:
+        n = _norm_cita(c.get("cited_text") if isinstance(c, dict) else None)
+        if n and (q in n or n in q):
+            return True
+    return False
+
+
 def clase_por_url(url: str | None) -> str:
     """Clase epistémica de una fuente SEGÚN SU URL (no según la etiqueta del LLM):
     `primaria_regulatoria` (cuerpo de filing SEC / regulador) · `company_statement` (press release / IR /
@@ -149,6 +177,7 @@ def flags_supervivencia(red_flags) -> list[str]:
 def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] | None = None,
               pack: dict | None = None, ultimo_filing_periodico: date | None = None,
               hoy: date | None = None, delta_sin_web: bool = False,
+              citas_nativas: list[dict] | None = None,
               consistencia_fn: Callable[[Dossier], tuple[str | None, list[str], AgentMeta | None]] | None = None,
               model: str = "claude-sonnet-5-5") -> VerificationReport:
     hoy = hoy or date.today()
@@ -264,6 +293,20 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
                 checks[-1].dato_vigente = False
                 motivos.append(f"central {c.claim_id}: fuente del {c.source_date} anterior al último filing "
                                f"({ultimo_filing_periodico}) — dato viejo")
+
+        # P1.2 (doc 101) — CITA LITERAL: el cited_text de un claim tiene que ser un fragmento REAL que trajo
+        # web_search, no uno inventado/parafraseado. Un match XBRL ya es verificación independiente más fuerte
+        # (el número cuadra con NUESTRO filing) → ahí la literalidad de la frase es irrelevante. Fail-open si no
+        # hay citas nativas (delta sin web / legacy) o el fragmento es muy corto.
+        if not (contraste is not None and contraste.ok):
+            literal = cita_es_literal(c.cited_text, citas_nativas)
+            if literal is False:
+                if es_central:
+                    hay_review = True
+                    motivos.append(f"central {c.claim_id}: cited_text no coincide con ninguna cita nativa de "
+                                   f"web_search (posible cita inventada/parafraseada)")
+                else:
+                    notas.append(f"no-central {c.claim_id}: cited_text no literal (sin cita nativa que lo respalde)")
 
     # Tasa de gaps no-centrales (doc 64 B1): PASS con notas mientras sean pocos — ≤3 absoluto O ≤1/3 del total
     # (OR permisivo: gaps aislados no bajan a REVIEW). Solo si una fracción ALTA no tiene procedencia el

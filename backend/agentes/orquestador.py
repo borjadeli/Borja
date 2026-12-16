@@ -301,7 +301,8 @@ class Orquestador:
                 verif = self.verificar_fn(r_an.dossier, r_an.fuentes,
                                           pack={p.metric: p for p in pack.puntos},
                                           ultimo_filing_periodico=max(knowns) if knowns else None, hoy=hoy,
-                                          delta_sin_web=delta_sin_web)
+                                          delta_sin_web=delta_sin_web,
+                                          citas_nativas=getattr(r_an, "citas", None))
                 costo += verif.meta.cost_usd
                 self.ledger.confirmar(peor, costo)
             except Exception as e:  # noqa: BLE001

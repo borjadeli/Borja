@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -199,6 +199,8 @@ class ResultadoAnalista:
     memo: str | None = None            # PENSAR→EXTRAER: el memo del Turno 1, SIEMPRE que haya salido — aunque la
     #   extracción (Turno 2) falle. Así NO se pierde el deep ya pagado (se re-extrae del memo). (IA1/IA2 P0.1)
     memo_incompleto: bool = False      # el Turno 1 se truncó / le falta COMPROMISOS → la ficha no es confiable
+    citas: list[dict] = field(default_factory=list)   # P1.2: citas NATIVAS de web_search ({url, cited_text}) — el
+    #   Verificador chequea que el cited_text de cada claim central sea LITERAL (no inventado/parafraseado).
 
 
 def _render_pack(pack: DataPack) -> str:
@@ -389,6 +391,7 @@ class Analista:
         res = _finalizar(payload, fuentes, meta, ticker)
         res.memo = memo
         res.memo_incompleto = memo_incompleto
+        res.citas = citas or []            # P1.2: las citas nativas viajan al Verificador para el chequeo literal
         if res.dossier is not None:
             res.dossier.memo = memo
             res.dossier.memo_incompleto = memo_incompleto   # P0.3: persiste la bandera al cache → ficha

@@ -40,6 +40,39 @@ def test_pass_cuando_todo_trazable():
     assert r.meta.cost_usd == 0.0        # determinista: no gasta LLM
 
 
+_QUOTE = "the company reported revenue of $676 million in the third quarter"
+
+
+def _claim_quote(cid, url, texto, *, mat="central"):
+    return sc.Claim(claim_id=cid, contenido="x", tipo="hecho", source_url=url, cited_text=texto,
+                    source_date="2026-01-01", known_at="2026-01-01", materiality=mat,
+                    verification="confirmed_by_filing")
+
+
+def test_cita_literal_pasa_si_coincide_con_nativa():
+    # P1.2: el cited_text del claim central ES un fragmento que trajo web_search → no degrada.
+    d = _dossier([_claim_quote("c1", "https://sec.gov/a", _QUOTE)], soporte=["c1"])
+    nativas = [{"url": "https://sec.gov/a", "cited_text": f"...{_QUOTE}, up from the prior year..."}]
+    r = verificar(d, FUENTES, citas_nativas=nativas)
+    assert r.veredicto == "pass"
+
+
+def test_cita_no_literal_central_baja_a_review():
+    # P1.2: el cited_text no coincide con NINGUNA cita nativa (posible cita inventada/parafraseada) → REVIEW.
+    d = _dossier([_claim_quote("c1", "https://sec.gov/a", _QUOTE)], soporte=["c1"])
+    nativas = [{"url": "https://sec.gov/a", "cited_text": "an entirely unrelated sentence about the weather today"}]
+    r = verificar(d, FUENTES, citas_nativas=nativas)
+    assert r.veredicto == "review"
+    assert any("cita nativa" in m for m in r.motivos)
+
+
+def test_cita_corta_no_se_chequea():
+    # fail-open: un cited_text demasiado corto (< umbral) no es verificable → no degrada aunque no haya nativa.
+    d = _dossier([_claim_quote("c1", "https://sec.gov/a", "$676M")], soporte=["c1"])
+    r = verificar(d, FUENTES, citas_nativas=[{"cited_text": "algo distinto"}])
+    assert r.veredicto == "pass"
+
+
 def test_fail_si_claim_central_sin_procedencia():
     d = _dossier([_claim("c1", "https://inventada.com/x")], soporte=["c1"])   # url no está en fuentes
     r = verificar(d, FUENTES)

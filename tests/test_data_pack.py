@@ -283,3 +283,27 @@ def test_xbrl_emite_version_trimestral_de_flujos():
     assert ("operating_income_loss", "FY") in pts        # FY (−139, del 10-K)
     assert ("operating_income_loss_q", "Q") in pts       # Q (−73, del 10-Q)
     assert pts[("operating_income_loss_q", "Q")].value == -73
+
+
+def test_serie_anual_dedup_reexpresion_y_orden():
+    # serie anual: más reciente primero, dedup por FY quedándose con el filing más nuevo (valor reexpresado).
+    def e(fy, val, filed):
+        return {"val": val, "start": f"{fy}-01-01", "end": f"{fy}-12-31", "filed": filed}
+    entries = [e(2022, 100, "2023-02-01"), e(2023, 120, "2024-02-01"),
+               e(2023, 125, "2025-02-01"), e(2024, 90, "2025-02-01")]   # 2023 reexpresado a 125
+    assert dp._serie_anual(entries, date(2025, 6, 1)) == [(2024, 90.0), (2023, 125.0), (2022, 100.0)]
+    # anti look-ahead: un FY cuyo filed es posterior al as_of no entra.
+    assert dp._serie_anual(entries, date(2024, 6, 1)) == [(2023, 120.0), (2022, 100.0)]
+
+
+def test_render_pack_muestra_la_nota():
+    from backend.agentes.analista import _render_pack
+    from backend.agentes.provenance import DataKind as _DK
+    from backend.agentes.provenance import DataPoint as _DP
+    from backend.agentes.provenance import Source as _S
+    pack = dp.DataPack(ticker="X", as_of=AS_OF, puntos=[
+        _DP(entity="X", metric="revenue_historia_fy", value=100.0, unit="USD", kind=_DK.DERIVED,
+            source=_S(name="SEC XBRL (companyfacts)"), known_at=AS_OF,
+            note="revenue por FY: FY2024 90M · FY2023 125M | récord 125M (FY2023)")])
+    txt = _render_pack(pack)
+    assert "revenue por FY" in txt and "FY2023 125M" in txt       # la nota (historia) llega al Analista

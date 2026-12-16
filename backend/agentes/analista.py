@@ -202,7 +202,10 @@ def _render_pack(pack: DataPack) -> str:
     if not pack.puntos:
         return "(sin datos deterministas)"
     # muestra known_at (point-in-time) de cada dato → el Analista ve qué tan fresca es su evidencia (r3 #1b).
+    # Incluye la NOTA de cada punto: ahí viven las explicaciones de los flags CONFLICTED, la serie histórica,
+    # el detalle del EV y los overrides — contexto que el Analista necesita y que antes el render descartaba.
     lineas = [f"- {p.metric} = {p.value} {p.unit} [{p.kind.value}, {p.source.name}, known_at={p.known_at}]"
+              + (f" — {p.note}" if getattr(p, "note", None) else "")
               for p in pack.puntos]
     # "último filing periódico": solo known_at de datos XBRL/filing — NO del mercado (Yahoo, known_at=hoy),
     # que contaminaría la fecha (mismo bug que se corrigió en el Verificador; r4 #3).

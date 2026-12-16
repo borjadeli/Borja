@@ -162,6 +162,23 @@ def _pit(entries: list[dict], as_of: date, *, anual: bool, dur_dias: tuple[int, 
     return max(cand, key=lambda e: (e["end"], e["filed"])) if cand else None
 
 
+def _serie_anual(entries: list[dict], as_of: date, n: int = 8) -> list[tuple[int, float]]:
+    """Serie de valores ANUALES (duración ~1 año fiscal) por ejercicio, MÁS RECIENTE primero, hasta n años.
+    Anti look-ahead (filed<=as_of). Dedup por año de cierre, quedándose con el valor de filing MÁS RECIENTE
+    (= el valor final/reexpresado). Base para anclar la normalización en HISTORIA real, no 'de memoria' (IA1/IA2)."""
+    por_ano: dict[int, dict] = {}
+    for e in entries:
+        f, end, start = _d(e.get("filed")), _d(e.get("end")), _d(e.get("start"))
+        if not f or not end or not start or f > as_of or e.get("val") is None:
+            continue
+        if not (350 <= (end - start).days <= 380):     # solo anuales
+            continue
+        y = end.year
+        if y not in por_ano or f > _d(por_ano[y]["filed"]):
+            por_ano[y] = e
+    return [(y, float(por_ano[y]["val"])) for y in sorted(por_ano, reverse=True)[:n]]
+
+
 def _pit_cercano(entries: list[dict], as_of: date, objetivo: date) -> dict | None:
     """Instant con `filed <= as_of` cuyo `end` esté MÁS CERCA de `objetivo` (para la foto de hace ~1 año)."""
     cand = [e for e in entries if _d(e.get("filed")) and _d(e.get("end"))
@@ -223,6 +240,26 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
             anuales = [e for e in rev if _d(e.get("start")) and _d(e.get("end"))
                        and 350 <= (_d(e["end"]) - _d(e["start"])).days <= 380]
             emit("revenue_fy_prev", _pit_cercano(anuales, as_of, _d(cur_fy["end"]) - _td(days=365)), "USD", "FY")
+
+    # HISTORIA multi-año (ancla de normalización — que el Analista NO use "de memoria"; IA1/IA2 doc 101). Serie
+    # por FY + promedio + récord, en la nota (el render del pack ahora muestra las notas).
+    def _emit_historia(metric: str, serie: list[tuple[int, float]], etiqueta: str) -> None:
+        if len(serie) < 2:
+            return
+        vals = [v for _, v in serie]
+        prom = sum(vals) / len(vals)
+        rec_y, rec_v = max(serie, key=lambda x: x[1])
+        cuerpo = " · ".join(f"FY{y} {v / 1e6:,.0f}M" for y, v in serie)
+        out.append(DataPoint(
+            entity=tk, metric=metric, value=round(prom, 0), unit="USD", currency="USD", kind=DataKind.DERIVED,
+            source=Source(name="SEC XBRL (companyfacts)", document_type="serie"), known_at=as_of,
+            note=(f"{etiqueta} por FY (anti look-ahead): {cuerpo} | promedio {len(serie)}a {prom / 1e6:,.0f}M · "
+                  f"récord {rec_v / 1e6:,.0f}M (FY{rec_y}). value=promedio. ANCLÁ la normalización en ESTO.")))
+    if rev_fn is not None:
+        _emit_historia("revenue_historia_fy", _serie_anual(rev_fn(facts), as_of), "revenue")
+    _emit_historia("operating_income_historia_fy",
+                   _serie_anual(_extract_concept(facts, "OperatingIncomeLoss", unit="USD"), as_of),
+                   "operating income (EBITDA ≈ + D&A)")
     # Acciones de hace ~1 año (insumo de dilución); separado para no colisionar con el latest.
     sh = _extract_concept(facts, "EntityCommonStockSharesOutstanding", unit="shares")
     from datetime import timedelta

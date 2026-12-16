@@ -248,3 +248,89 @@ Validación de terceros: los resultados se baten trimestre a trimestre y la guí
   - el Investor Day y Ophir están sin leer;
   - los múltiplos de los comparables no están actualizados;
   - las probabilidades son sin_muestra.
+
+---
+
+# C. ANÁLISIS DE ICHR (por goteo, asistente — $0 API BORJA, 16-dic-2026)
+
+Deep de ICHR hecho por GOTEO (el modelo operativo decidido: el asistente hace el deep gratis, BORJA no
+quema API). Incorpora los fixes de IA1/IA2. Mismas preguntas de fidelidad/calidad que para MKSI.
+
+# MEMO (goteo) — ICHOR HOLDINGS (NASDAQ: ICHR)
+Fecha: 16-dic-2026 · Precio: ~USD 25 · Market cap: ~USD 944M (37,58M acciones) · Analista: goteo (asistente, $0 API BORJA)
+
+> Hecho por goteo con datos verificados vía web (precio/52-sem, historia de revenue, actuales 3T26) + el data pack.
+> Incorpora los fixes de la triangulación IA1/IA2: caída de precio bien medida, normalización anclada a historia
+> real, funding por flujo, base no-optimista, falsador comparativo.
+
+## 1. Negocio y posición
+Fabricante por contrato de **subsistemas de entrega de fluidos/gases** para OEMs de equipos de semis (Lam, AMAT).
+Proveedor de **segundo nivel**: el poder de precio lo tienen los OEMs, que reparten volumen con Ultra Clean (UCTT,
+el comparable directo) y pueden internalizar. Margen bruto estructuralmente fino (15,8% GAAP en 3T26; nunca pasó
+de ~16-17% ni en el pico 2022). Palanca propia: más contenido mecanizado/válvulas por subsistema (sube margen).
+**Captura de valor modesta**: switching costs por calificación de plataforma, pero sin cuello propio. La tesis
+depende del **ciclo WFE** (sector), no de ventaja idiosincrática.
+
+## 2. Funding (POR FLUJO — no por balance)
+El ramp 2026 lo pagó **capital de accionistas, no generación**: FCF 9M26 ≈ **−USD 73M** (OCF negativo + consumo de
+working capital por el crecimiento), FCF 3T26 ≈ −USD 39,5M; emisión **ATM de USD 195,4M netos** (~2,5M acciones a
+~USD 80,70). Caja ~USD 213,5M, revolver USD 100M, deuda ~USD 119M → caja neta ~USD 94M. **No es "autofinanciado"**
+pese a la caja neta: quema FCF en la subida. FY25 tuvo pérdida operativa de −USD 39,3M sobre USD 947,7M de ventas.
+
+## 3. Valuación que exige el precio
+Caída **−78% desde el máximo de 52-sem (USD 113,58, jul-26)** hasta ~USD 25 (mínimo 52-sem USD 16,61). La narrativa
+de "ya corrió / priceado" está MUERTA; hoy es "proveedor de 2º nivel castigado + ¿ciclo que da vuelta?". EV ≈ USD
+850M (944 + 119 − 213). EV/ventas run-rate (~$1,31B anualizado 3T×4) ≈ 0,65x. EV/EBITDA run-rate (~$120-130M) ≈
+6,5-7x. Barato **sobre ventas** — pero margen fino + ciclicidad + ROIC pobre a través del ciclo = puede ser trampa.
+
+## 4. NORMALIZACIÓN (anclada a historia real — el punto crítico)
+Revenue por FY: 2021 $1,10B · **2022 $1,28B (récord)** · 2023 $811M · 2024 $849M · 2025 $947,6M · **promedio 2021-25
+≈ $1,0B**. El run-rate actual ($1,3-1,4B anualizado) está **AL/POR ENCIMA del récord 2022.** Eso NO es "mid-cycle",
+es **expansión de ciclo** salvo que se demuestre un cambio estructural (más contenido por sistema + cuota). EBITDA
+normalizado defendible: sobre ~$1,0-1,2B de ventas a GM ~15-16% y apalancamiento operativo → **~$80-120M**, no el
+pico (~$130-150M a $1,28B/17% en 2022). **Supuesto crítico de la tesis:** que el contenido estructural lleve el
+mid-cycle a ~$110-120M y no a ~$90M. No demostrado todavía.
+
+## 5. Futuro / invertibilidad
+Arquetipo: **cíclica** (no compounder ni tesis de hito). Inflexión verificable (≤12m): que el EBITDA trimestral se
+sostenga y el FCF se vuelva positivo en 2027 (hoy quema). Camino financiado por caja + revolver; NO necesita equity
+para operar, pero el crecimiento consume working capital. **Test de atraso (cuantificado):** si el ciclo WFE se
+estira 2 años, revenue vuelve a ~$850-900M, EBITDA ~$40-60M, FCF sigue fino → no hay estrés de solvencia (caja neta
++ revolver), pero el retorno se evapora; el riesgo es de RETORNO, no de supervivencia. `critical_unverified`: el
+contenido estructural (que el mid-cycle sea >$1,1B rev sostenible).
+
+## 6. Riesgos / red flags
+Ciclicidad (pico indistinguible de estructural con un ciclo de datos) · consumo de working capital · dilución ATM
+(+ posible más si el crecimiento sigue quemando) · concentración en 2 clientes (Lam/AMAT) · margen fino sin poder
+de precio. **Caída del 24-nov** (~−16%, peor que pares ~−7/−10%) sin catalizador claro propio → brecha a vigilar.
+
+## 7. COMPROMISOS
+**Escenarios** (métrica terminal EBITDA FY2029, horizonte 3a, los tres):
+
+| Escenario | EBITDA 2029 | Múltiplo | Prob | Valor/acción aprox | Supuesto |
+|---|---|---|---|---|---|
+| Bull | ~$216M (rev $1,8B × 12% margen) | 10x | 0,25 | ~$56 | superciclo WFE + contenido estructural real |
+| Base | ~$120M (rev $1,2B × 10% margen) | 8,5x | 0,45 | ~$29 | mid-cycle CON ganancia de contenido (no probada) |
+| Bear | ~$40M (rev $850M, margen 2025) | 7x | 0,30 | ~$7 | el ciclo WFE corrige 2027-28 |
+
+- **Retorno — las DOS métricas:** valor esperado ponderado ≈ **$29/acción** → CAGR del valor esperado ~**+5%/año**;
+  promedio ponderado de los CAGR por escenario ≈ **−1%/año** (el bear a −35%/año pesa). **Ambos por DEBAJO del
+  hurdle (12-15%).** Distribución MUY asimétrica ($7 a $56); pérdida permanente del bear ≈ −72%.
+- **Lectura:** ICHR NO está "barata y listo" — está barata **solo si** su economía normalizada mejora
+  estructuralmente (base→bull). Con normalización defendible (~$100-120M) y a $25, el retorno esperado no llega
+  al hurdle. (Resultado del análisis, NO pre-juicio: el PM decide.)
+
+**Falsador (en NEGATIVO, comparativo):** la tesis de "ciclo que da vuelta + apalancamiento operativo" queda
+refutada si (a) el FCF acumulado FY26+FY27 es negativo en el 10-K de FY27 (sin emisiones), **o** (b) el revenue
+trimestral de ICHR cae >10% secuencial en 1S27 **mientras** UCTT/Lam/AMAT reportan WFE estable o en alza (= pérdida
+de cuota, no ciclo). Compuesto/relativo → **BLANDO** (no reduce a una métrica/umbral único; no mecanizar).
+
+**Clasificación:** `satelite/watchlist` — negocio real pero cíclico de 2º nivel, margen fino, ramp financiado con
+dilución, ROIC pobre a través del ciclo, retorno esperado bajo el hurdle a este precio. No es core.
+
+**Arquetipo:** cíclica. **Métrica obligatoria:** EBITDA mid-cycle normalizado ~$80-120M (vs récord ~$140M, avg
+histórico ~$90M). **Drivers comunes (correlación de cartera):** capex WFE/semis ligado a IA; mismo motor que UCTT,
+MKSI, equipos de semis → exposición REDUNDANTE si la cartera ya los tiene.
+
+**Convicción: 0,35** (baja). A favor: funding y caída bien medidos, datos frescos. En contra: la tesis depende de
+un supuesto estructural no probado; el retorno no llega al hurdle con normalización honesta; proveedor de 2º nivel.

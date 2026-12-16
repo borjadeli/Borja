@@ -277,9 +277,11 @@ class Orquestador:
                                                     memo_macro=memo_txt, max_tokens=ANALISTA_MAXTOK)
                     accion_tipo = "actualizado"
                 else:
-                    r_an = self.analista.analizar(td.ticker, data_pack=pack,
-                                                  contexto_cuello=self.contexto_fn(td.ticker), memo_macro=memo_txt,
-                                                  max_tokens=ANALISTA_MAXTOK)
+                    # doc 101: el análisis FULL usa el dos-turnos PENSAR→EXTRAER (el memo viaja en dossier.memo →
+                    # el PM lo lee con leer_memo). El delta (arriba) sigue siendo el camino viejo (a revisar, IA1).
+                    r_an = self.analista.analizar_profundo(td.ticker, data_pack=pack,
+                                                           contexto_cuello=self.contexto_fn(td.ticker),
+                                                           memo_macro=memo_txt, max_tokens_memo=ANALISTA_MAXTOK)
                     accion_tipo = "analizado"
                 costo = r_an.meta.cost_usd
                 if r_an.dossier is None:

@@ -57,10 +57,12 @@ class _Triage:
 
 class _Analista:
     def __init__(self, cost=0.5): self.cost, self.llamadas, self.deltas = cost, 0, 0
-    def analizar(self, ticker, **kw):
+    def analizar_profundo(self, ticker, **kw):
         self.llamadas += 1
         m = _META.model_copy(update={"cost_usd": self.cost})
-        return ResultadoAnalista(dossier=_dossier(ticker), fuentes=["https://sec.gov/a"], meta=m)
+        d = _dossier(ticker)
+        d.memo = f"memo de {ticker}"                      # el dos-turnos adjunta el memo al dossier (doc 101)
+        return ResultadoAnalista(dossier=d, fuentes=["https://sec.gov/a"], meta=m, memo=d.memo)
     def actualizar(self, ticker, dossier_previo, **kw):
         self.deltas += 1
         m = _META.model_copy(update={"cost_usd": self.cost * 0.4})      # delta más barato
@@ -235,7 +237,7 @@ def test_falla_en_un_nombre_no_tumba_el_ciclo():
     # resiliencia (smoke #6): si el análisis de un nombre explota, se saltea y el ciclo sigue con el resto.
     class _AnalistaRompe:
         def __init__(self): self.llamadas = 0
-        def analizar(self, ticker, **kw):
+        def analizar_profundo(self, ticker, **kw):
             self.llamadas += 1
             if ticker == "BOOM":
                 raise RuntimeError("dossier inválido (sin falsador)")

@@ -210,7 +210,7 @@ class Agente:
             return None, list(dict.fromkeys(fuentes)), self._meta_acc(acc)
 
     def investigar(self, *, system: str, user: str, tools: list, max_tokens: int = 16384,
-                   max_pausas: int = 8) -> tuple[str, list[str], list[dict], AgentMeta]:
+                   max_pausas: int = 8) -> tuple[str, list[str], list[dict], bool, AgentMeta]:
         """Turno 1 del Analista (doc 101 PENSAR→EXTRAER): investiga con web_search y devuelve el MEMO en PROSA,
         SIN tool emisor. Maneja `pause_turn`. Devuelve (memo, fuentes_urls, CITAS, meta). `citas` = las citas
         NATIVAS de web_search (url + cited_text por bloque de texto) — las usa el Turno 2 para que cada claim
@@ -244,15 +244,21 @@ class Agente:
                     url = getattr(c, "url", None)
                     if url:
                         citas.append({"url": url, "cited_text": (getattr(c, "cited_text", "") or "")[:300]})
-            if getattr(resp, "stop_reason", None) == "pause_turn" and pausas < max_pausas:
+            ultimo_stop = getattr(resp, "stop_reason", None)
+            if ultimo_stop == "pause_turn" and pausas < max_pausas:
                 messages.append({"role": "assistant", "content": resp.content})
                 pausas += 1
                 continue
             break
+        # INCOMPLETO si el Turno 1 se cortó por tokens o por agotar las pausas (sigue en pause_turn) — NO es una
+        # investigación que terminó honestamente; el memo puede estar cortado antes de COMPROMISOS (IA1/IA2 P0.2).
+        incompleto = ultimo_stop in ("max_tokens", "pause_turn")
         vistas: set = set()
         citas_u = [c for c in citas if (c["url"], c["cited_text"]) not in vistas    # dedup preservando orden
                    and not vistas.add((c["url"], c["cited_text"]))]
-        return "\n\n".join(textos).strip(), list(dict.fromkeys(fuentes)), citas_u, self._meta_acc(acc)
+        # SIN separador: la API parte una misma oración en bloques de texto separados (los tramos citados) — unir
+        # con "\n\n" cortaba oraciones al medio (los saltos raros del memo). "" reconstruye el texto original (IA2).
+        return "".join(textos).strip(), list(dict.fromkeys(fuentes)), citas_u, incompleto, self._meta_acc(acc)
 
     def conversacion_tools(self, *, system: str, user: str, tools: list, emisor: str,
                            manejadores: dict, max_tokens: int = 4096,

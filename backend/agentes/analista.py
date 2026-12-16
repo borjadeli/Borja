@@ -196,6 +196,9 @@ class ResultadoAnalista:
     dossier: Dossier | None            # None si el modelo no emitió el dossier (tras el reintento)
     fuentes: list[str]                 # URLs que trajo web_search (procedencia del Verificador)
     meta: AgentMeta
+    memo: str | None = None            # PENSAR→EXTRAER: el memo del Turno 1, SIEMPRE que haya salido — aunque la
+    #   extracción (Turno 2) falle. Así NO se pierde el deep ya pagado (se re-extrae del memo). (IA1/IA2 P0.1)
+    memo_incompleto: bool = False      # el Turno 1 se truncó / le falta COMPROMISOS → la ficha no es confiable
 
 
 def _render_pack(pack: DataPack) -> str:
@@ -328,11 +331,16 @@ class Analista:
             f"{_tabla_tasas_base()}\n\n"
             f"Investigá con web_search y escribí el MEMO (secciones fijas + COMPROMISOS). NO hay tool de salida."
         )
-        memo, fuentes, citas, meta1 = self.ag.investigar(
+        memo, fuentes, citas, memo_incompleto, meta1 = self.ag.investigar(
             system=_PROMPT_METODO, user=user_t1, tools=[WEB_SEARCH_TOOL], max_tokens=max_tokens_memo)
         if not memo:
             _log.warning("analista: Turno 1 sin memo para %s → sin_dossier", ticker)
             return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta1)
+        # P0.2 (IA1/IA2): un Turno 1 cortado (truncación/pausas agotadas) o SIN la sección COMPROMISOS no es una
+        # investigación honesta → se marca; la ficha que salga no es confiable (COMPROMISOS va al final = lo 1º que se corta).
+        if memo_incompleto or "COMPROMISO" not in memo.upper():
+            memo_incompleto = True
+            _log.warning("analista: Turno 1 de %s INCOMPLETO (truncado/sin COMPROMISOS) → ficha marcada no confiable", ticker)
 
         # Turno 2: extraer el dossier estructurado del MEMO (sin web; si trunca, el memo ya está salvado).
         # doc 101 nivel B: las CITAS nativas (url + cited_text) son la procedencia REAL → cada claim cita una URL
@@ -360,15 +368,25 @@ class Analista:
             f"aparte). Emití solo los claims MÁS materiales (máx ~8, los que sostienen la tesis central), no todos. "
             f"Un dossier compacto evita que la emisión se trunque."
         )
-        payload, _f2, meta2 = self.ag.agentico(
-            system=_PROMPT, user=user_t2, tools=[EMITIR_DOSSIER_TOOL], emisor="emitir_dossier",
-            max_tokens=max_tokens_extraccion)
+        def _extraer():
+            return self.ag.agentico(system=_PROMPT, user=user_t2, tools=[EMITIR_DOSSIER_TOOL],
+                                    emisor="emitir_dossier", max_tokens=max_tokens_extraccion)
+        payload, _f2, meta2 = _extraer()
+        if payload is None:                     # P0.1: REINTENTO de la extracción (el memo ya está → barato, no re-investiga)
+            _log.info("analista: Turno 2 de %s no emitió → reintento de extracción sobre el mismo memo", ticker)
+            payload, _f2b, meta2b = _extraer()
+            meta2 = _combinar_meta(meta2, meta2b)
         meta = _combinar_meta(meta1, meta2)
+        # P0.1 (IA1/IA2): el memo SIEMPRE viaja en el resultado — aunque la extracción falle no se pierde el deep
+        # pagado (se re-extrae del memo persistido). Antes se devolvía dossier=None y el memo se descartaba (el log
+        # mentía diciendo que "no se perdió").
         if payload is None:
-            _log.warning("analista: Turno 2 (extracción) sin emisión para %s → sin_dossier (el memo NO se perdió, "
-                         "cuesta re-extraer, no re-investigar)", ticker)
-            return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta)
+            _log.warning("analista: Turno 2 de %s sin emisión tras reintento → sin dossier, PERO el memo se devuelve "
+                         "para re-extraer (deep NO perdido)", ticker)
+            return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta, memo=memo, memo_incompleto=memo_incompleto)
         res = _finalizar(payload, fuentes, meta, ticker)
+        res.memo = memo
+        res.memo_incompleto = memo_incompleto
         if res.dossier is not None:
             res.dossier.memo = memo
         return res

@@ -149,17 +149,29 @@ def test_analizar_profundo_turno1_vacio_no_corre_turno2():
     assert r.dossier is None and len(scripted.llamadas) == 1       # sin memo → no se gasta en extracción
 
 
-def test_analizar_profundo_turno2_truncado_no_pierde_el_turno1():
-    # el bug de MKSI: la extracción trunca → sin dossier, PERO el costo del deep (Turno 1) queda registrado y el
-    # memo no se pierde mid-deep (se pagó una sola investigación, no se tira).
+def test_analizar_profundo_turno2_truncado_devuelve_el_memo():
+    # P0.1 (IA1/IA2): la extracción trunca Y reintenta → sin dossier, PERO el MEMO se devuelve en el resultado
+    # (no se pierde el deep; se re-extrae del memo). Antes se devolvía dossier=None y el memo se descartaba.
     scripted = ScriptedLLM([
-        resp_texto("memo con todo el análisis", FakeUsage(input_tokens=18000, output_tokens=1500)),   # Turno 1 ok
-        resp_tool("emitir_dossier", PAYLOAD, FakeUsage(input_tokens=6000, output_tokens=16000),
-                  stop_reason="max_tokens"),                                                           # Turno 2 trunca
+        resp_texto("memo completo con la sección COMPROMISOS", FakeUsage(input_tokens=18000, output_tokens=1500)),
+        resp_tool("emitir_dossier", PAYLOAD, FakeUsage(6000, 16000), stop_reason="max_tokens"),   # Turno 2 trunca
+        resp_tool("emitir_dossier", PAYLOAD, FakeUsage(6000, 16000), stop_reason="max_tokens"),   # reintento trunca
     ])
     r = _analista(scripted).analizar_profundo("ICHR", data_pack=PACK)
-    assert r.dossier is None and len(scripted.llamadas) == 2
-    assert r.meta.cost_usd > 0                          # el Turno 1 (deep) NO se tiró
+    assert r.dossier is None and len(scripted.llamadas) == 3     # Turno1 + 2 intentos de extracción
+    assert r.memo and "COMPROMISOS" in r.memo                    # ← el memo NO se perdió
+    assert r.meta.cost_usd > 0
+
+
+def test_analizar_profundo_turno1_truncado_marca_incompleto():
+    # P0.2: un Turno 1 cortado (stop_reason max_tokens) → memo_incompleto=True (investigación no honesta).
+    scripted = ScriptedLLM([
+        resp_texto("memo cortado antes de", FakeUsage(18000, 16000), ),   # se arma abajo con stop max_tokens
+    ])
+    scripted._q[0].stop_reason = "max_tokens"
+    scripted._q.append(resp_tool("emitir_dossier", PAYLOAD, FakeUsage(6000, 800)))   # Turno 2 emite igual
+    r = _analista(scripted).analizar_profundo("ICHR", data_pack=PACK)
+    assert r.memo_incompleto is True                             # marcado (truncado + sin COMPROMISOS)
 
 
 def test_analizar_profundo_pasa_urls_reales_al_extractor():

@@ -167,6 +167,27 @@ def test_xbrl_duracion_toma_el_ano_fiscal_no_el_trimestre():
     assert pts["operating_income_loss"].value == -139 and pts["operating_income_loss"].period_type == "FY"
 
 
+def _facts_cashflow():
+    dur = lambda val, start, end, filed, form, fy, fp, accn: {  # noqa: E731
+        "val": val, "start": start, "end": end, "filed": filed, "form": form, "fy": fy, "fp": fp, "accn": accn}
+    return {"facts": {"us-gaap": {
+        "NetCashProvidedByUsedInOperatingActivities": {"units": {"USD": [
+            dur(400, "2025-01-01", "2025-12-31", "2026-02-20", "10-K", 2025, "FY", "fy25"),     # FY2025 completo
+            dur(300, "2025-01-01", "2025-09-30", "2025-11-03", "10-Q", 2025, "Q3", "9m25"),     # 9M 2025
+            dur(588, "2026-01-01", "2026-09-30", "2026-11-05", "10-Q", 2026, "Q3", "9m26"),     # 9M 2026 (el último)
+        ]}},
+    }}}
+
+
+def test_cash_flow_ytd_y_ttm():
+    # IA2 (re-audit doc 101): el cash flow en un 10-Q es acumulado YTD (9M), no trimestral. _ytd debe traer el 9M
+    # más reciente (no el Q1), y _ttm = FY − YTD previo + YTD actual (así el flujo de 9M es visible/verificable).
+    pts = {p.metric: p for p in dp.fuente_xbrl("MKSI", date(2026, 12, 1),
+                                               companyfacts_fn=lambda _c: _facts_cashflow(), cik_fn=lambda _t: "0")}
+    assert pts["cash_used_ops_ytd"].value == 588 and "9 meses" in pts["cash_used_ops_ytd"].note
+    assert pts["cash_used_ops_ttm"].value == 688            # 400 FY − 300 YTD prev + 588 YTD actual
+
+
 def test_xbrl_de_un_filing_es_confirmed_filing():
     from backend.agentes.provenance import Verification
     pts = _xbrl("OKLO", date(2026, 10, 27))

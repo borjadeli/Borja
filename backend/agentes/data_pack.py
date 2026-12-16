@@ -232,10 +232,12 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
     tk = ticker.upper()
     out: list[DataPoint] = []
 
-    def emit(metric: str, entry: dict | None, unit: str, period_type: str, *, tag: str | None = None) -> None:
+    def emit(metric: str, entry: dict | None, unit: str, period_type: str, *, tag: str | None = None,
+             nota_extra: str = "") -> None:
         if entry is None or entry.get("val") is None:
             return
-        nota = f"accn={entry.get('accn')}" + (f" tag={tag}" if tag else "")   # tag: qué concepto XBRL ganó (EV)
+        nota = (f"accn={entry.get('accn')}" + (f" tag={tag}" if tag else "")   # tag: qué concepto XBRL ganó (EV)
+                + (f" · {nota_extra}" if nota_extra else ""))
         out.append(DataPoint(
             entity=tk, metric=metric, value=float(entry["val"]), unit=unit, currency="USD",
             period_end=_d(entry.get("end")), period_type=period_type,
@@ -256,6 +258,30 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
         # versión TRIMESTRAL (Q) del mismo flujo → contrasta claims de earnings (revenue/burn del trimestre),
         # que antes caían a REVIEW por "período distinto" (smoke #3). metric_q para no colisionar con el FY.
         emit(f"{metric}_q", _pit(ents, as_of, anual=False, dur_dias=_Q), unit, "Q")
+        # IA2 (re-audit doc 101): el cash flow en un 10-Q es ACUMULADO del año (9M), no trimestral — el `_q` (filtro
+        # ~90d) solo captura el Q1 y nunca muestra los 6/9 meses (de ahí el "flujo de 9M desconocido" del memo MKSI).
+        # Emitir el acumulado MÁS RECIENTE (_ytd) + el TTM (FY − YTD del año previo + YTD actual) → el flujo del
+        # período queda visible/verificable.
+        from datetime import timedelta as _tdelta
+        ytd = _pit(ents, as_of, anual=False)
+        s_ytd = _d(ytd.get("start")) if ytd else None
+        e_ytd = _d(ytd.get("end")) if ytd else None
+        if ytd and s_ytd and e_ytd:
+            meses = round((e_ytd - s_ytd).days / 30.4)
+            if meses < 11:                                     # no duplicar el FY (ya emitido arriba)
+                emit(f"{metric}_ytd", ytd, unit, "YTD",
+                     nota_extra=f"acumulado {meses} meses (el cash flow en un 10-Q es YTD, NO trimestral)")
+                fy = _pit(ents, as_of, anual=True)
+                mismos = [x for x in ents if _d(x.get("start")) and _d(x.get("end"))
+                          and abs((_d(x["end"]) - _d(x["start"])).days - (e_ytd - s_ytd).days) <= 20]
+                ytd_prev = _pit_cercano(mismos, as_of, e_ytd - _tdelta(days=365))
+                if fy and fy.get("val") is not None and ytd_prev and ytd_prev.get("val") is not None:
+                    ttm = float(fy["val"]) - float(ytd_prev["val"]) + float(ytd["val"])
+                    emit(f"{metric}_ttm",
+                         {"val": ttm, "end": ytd.get("end"), "filed": ytd.get("filed"), "accn": ytd.get("accn"),
+                          "form": ytd.get("form")}, unit, "TTM",
+                         nota_extra=(f"TTM = FY {float(fy['val']) / 1e6:,.0f}M − YTD previo "
+                                     f"{float(ytd_prev['val']) / 1e6:,.0f}M + YTD actual {float(ytd['val']) / 1e6:,.0f}M"))
     if rev_fn is not None:                            # revenue concatena tags (ASC 606); solo en modo real
         rev = rev_fn(facts)
         cur_fy = _pit(rev, as_of, anual=True)

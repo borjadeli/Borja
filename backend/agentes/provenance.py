@@ -68,6 +68,8 @@ class DataPoint(BaseModel):
     stalest_input_at: date | None = None         # known_at del insumo MÁS VIEJO (antigüedad del derivado)
     estado: str | None = None                    # COMPUTED | MISSING | STALE | CONFLICTED | NOT_APPLICABLE
     author: str | None = None                   # agente / persona (ESTIMATE / INTERPRETATION)
+    xbrl_tag: str | None = None                  # concepto XBRL que GANÓ (reconciliación estructurada, doc 101 P1.1):
+    #   evita que consumidores (EV/deuda) tengan que parsear el string de `note` para saber qué tag se usó.
     note: str | None = None
 
     @classmethod

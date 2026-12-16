@@ -39,10 +39,10 @@ def _claim(cid, url, metrica, valor, escala, source_date):
                     periodo="instant")
 
 
-def _dp(metric, value, *, period_end, known_at, source="SEC XBRL", note=None):
+def _dp(metric, value, *, period_end, known_at, source="SEC XBRL", note=None, xbrl_tag=None):
     return DataPoint(entity="MKSI", metric=metric, value=value, unit="USD", kind=DataKind.ORIGINAL,
                      source=Source(name=source), period_type="instant", period_end=period_end,
-                     known_at=known_at, note=note)
+                     known_at=known_at, note=note, xbrl_tag=xbrl_tag)
 
 
 # --- 1. Caja MKSI: el pack desfasado coincide con el claim equivocado --------------------------------------
@@ -80,7 +80,7 @@ def test_ev_incluye_deuda_corriente():
     # la deuda LP viene del tag NONCURRENT (2.377B excluye lo corriente) → el EV suma la corriente aparte. Si
     # viniera del tag total `LongTermDebt` (que ya la incluye), NO se suma (fix del doble conteo, IA2 doc 101).
     puntos = [_dp("market_cap", 13_458_000_000, **q3), _dp("liquidez", 676_000_000, **q3),
-              _dp("long_term_debt", 2_377_000_000, note="accn=x tag=LongTermDebtNoncurrent", **q3),
+              _dp("long_term_debt", 2_377_000_000, xbrl_tag="LongTermDebtNoncurrent", **q3),
               _dp("debt_current", 1_400_000_000, **q3)]
     ev = next(p for p in fuente_valuacion("MKSI", HOY, puntos) if p.metric == "enterprise_value")
     assert ev.value == pytest.approx(13_458e6 + 2_377e6 + 1_400e6 - 676e6, rel=0.001)
@@ -91,7 +91,7 @@ def test_ev_no_doble_cuenta_cuando_lp_es_tag_total():
     # NO se suma debt_current (regresión que introdujo mi fix B). MKSI real: 13229 + 3850 − 676 = 16403, no 17577.
     q3 = dict(period_end=date(2026, 9, 30), known_at=ULTIMO_FILING)
     puntos = [_dp("market_cap", 13_229_000_000, **q3), _dp("liquidez", 676_000_000, **q3),
-              _dp("long_term_debt", 3_850_000_000, note="accn=x tag=LongTermDebt", **q3),
+              _dp("long_term_debt", 3_850_000_000, xbrl_tag="LongTermDebt", **q3),
               _dp("debt_current", 1_400_000_000, **q3)]
     ev = next(p for p in fuente_valuacion("MKSI", HOY, puntos) if p.metric == "enterprise_value")
     assert ev.value == pytest.approx(13_229e6 + 3_850e6 - 676e6, rel=0.001)   # NO suma los 1,4B corrientes

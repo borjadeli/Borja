@@ -131,6 +131,10 @@ _MKT_SEC_NONCURRENT = ["DebtSecuritiesAvailableForSaleExcludingAccruedInterestNo
                        "MarketableSecuritiesNoncurrent", "LongTermInvestments"]
 # deuda de largo plazo (r5 item 3: parte del set dorado; también insumo futuro del equity bridge).
 _DEUDA_LP = ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations"]
+# De los tags de deuda LP, cuáles EXCLUYEN inequívocamente la porción corriente (→ sumar debt_current es correcto,
+# no doble conteo). `LongTermDebt` y `...AndCapitalLeaseObligations` son TOTALES (ya incluyen la corriente). doc 101
+# P1.1 (IA2): esta decisión ahora es ESTRUCTURAL (DataPoint.xbrl_tag), no parseo del string de `note`.
+_DEUDA_LP_NONCURRENT = {"LongTermDebtNoncurrent"}
 # deuda CORRIENTE (vence <1 año: convertibles en corto, cuotas de préstamo, revolver). doc 100 P0.2/IA2: el EV
 # la OMITÍA (usaba solo _DEUDA_LP) → subestimaba la deuda de cualquier nombre con vencimientos en el año (MKSI:
 # $1.4B de convertibles en corto quedaban fuera del EV). `emit_primero` toma el tag más abarcativo disponible.
@@ -221,7 +225,7 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
             kind=DataKind.ORIGINAL, verification=Verification.CONFIRMED_FILING,
             source=Source(name="SEC XBRL (companyfacts)", document_type=entry.get("form"),
                           published_at=_d(entry.get("end"))),
-            known_at=_d(entry.get("filed")), note=nota))
+            known_at=_d(entry.get("filed")), xbrl_tag=tag, note=nota))
 
     from backend.services.edgar import _extract_concept
     _Q = (80, 100)   # duración trimestral ~90d
@@ -468,7 +472,7 @@ def fuente_valuacion(ticker: str, as_of: date, puntos: list[DataPoint]) -> list[
     # incluye la porción corriente, así que sumarle `debt_current` la cuenta dos veces (regresión de mi fix B del
     # doc 100 §8: MKSI daba 3,85B total + 1,4B corriente = doble). La corriente se suma SOLO si la deuda LP vino
     # del tag NONCURRENT (que inequívocamente la excluye); si vino de un tag total, ya está adentro.
-    lp_noncurrent = debt is None or "tag=LongTermDebtNoncurrent" in (getattr(debt, "note", "") or "")
+    lp_noncurrent = debt is None or getattr(debt, "xbrl_tag", None) in _DEUDA_LP_NONCURRENT
     debt_v = debt_lp_v + (debt_cur_v if lp_noncurrent else 0.0)   # deuda TOTAL
     ev = None
     if mc_v is not None and liq_v is not None:

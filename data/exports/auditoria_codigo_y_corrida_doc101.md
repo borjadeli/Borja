@@ -410,3 +410,32 @@ un supuesto estructural no probado; el retorno no llega al hurdle con normalizac
    laxos (dejan pasar los casos que motivaron el fix)?
 4. ¿Coincidís en diferir lo experimental (nullables + gate de fidelidad + turnkey) hasta DESPUÉS de la corrida real,
    o hay algo de eso que convenga construir ya?
+
+---
+
+# E. RE-AUDITORÍA DE LA LISTA CERRADA — resultado (2026-12-16)
+
+> Ejecutada con DOS auditores independientes (uno convergente, uno adversarial) sobre `7ff1b12..2ffeb34`, LEYENDO
+> el código real + trazando los flujos río abajo, más una verificación propia contra la taxonomía US-GAAP.
+> **5 bugs encontrados y corregidos** (commit `8f6a504`, +4 tests de regresión, suite **1520 verde**).
+
+| # | Sev | Quién lo cazó | Qué | Fix |
+|---|-----|---------------|-----|-----|
+| BUG-1 | ALTO | **ninguno de los 2 agentes** (verificación propia) | `LongTermDebtAndCapitalLeaseObligations` es NO-corriente, estaba clasificado como total → EV sub-contaba la deuda corriente | tag movido a `_DEUDA_LP_NONCURRENT` |
+| BUG-2 | ALTO | IA1 **+** IA2 (convergente) | el falsador DURO compuesto escribía "se degrada a BLANDO" pero NO mutaba `fals.tipo` → viajaba DURO a la ficha, despertaba al PM tier-B | `fals.tipo = "BLANDO"` real |
+| BUG-3 | MEDIO | IA1 **+** IA2 (convergente) | `_norm_cita` no normalizaba números → Sonnet reformatea `$676 million`→`$676M` → claim central válido a REVIEW; + laxitud (cita nativa corta) | normalización numérica + umbral en la cita nativa |
+| BUG-4 | ALTO (consistencia) | IA1 | `drenar_cola` (camino autónomo) seguía en el single-call viejo → fichas de discovery/inbox sin memo ni los 3 fixes | migrado a `analizar_profundo` + citas_nativas + proxy estructural |
+| BUG-5 | MEDIO | IA1 | `exportar_dossier` emitía un wrapper que `ingestar_dossier` no sabía leer | `ingestar` desenvuelve el wrapper |
+
+**Hallazgo meta:** ambos auditores dieron **D.3 (deuda) por LIMPIO** confiando en el comentario del propio código
+("`...AndCapitalLeaseObligations` es un TOTAL"). Era falso. Lo cazó la verificación independiente contra la taxonomía
+FASB (existe un elemento aparte `...IncludingCurrentMaturities` para la variante con corriente → la base es no-corriente).
+Lección: no auditar el código contra su propia documentación; contrastar los supuestos de dominio contra la fuente externa.
+
+**No accionados (a propósito):** (a) IA2 marcó que el criterio "verificable por máquina" difiere entre el Verificador
+(triple métrica+operador+umbral) y `falsadores.es_verificable` (exige tag XBRL) — alinearlos endurecería MÁS falsadores
+a REVIEW, contra la directiva "el PM juzga el futuro, el determinismo solo hechos+límites"; se deja documentado, sin
+cambiar comportamiento. (b) código muerto defensivo (B-1 de IA1): inocuo.
+
+**Estado:** el código de la lista cerrada queda **LISTO PARA LOCK**. Lo único pendiente es EMPÍRICO y gated por
+crédito+host: la corrida limpia ICHR/MKSI (por GOTEO) + la re-decisión del PM (doc 100 §8).

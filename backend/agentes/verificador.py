@@ -403,6 +403,19 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         hay_review = True
         motivos.append("delta sin búsqueda web: no se pudo re-verificar frescura (8-K/noticias) → REVIEW")
 
+    # IA2 (re-audit doc 101): un mid-cycle NORMALIZADO que SUPERA el récord histórico de la serie no es normalización,
+    # es expansión (el error clase doc 100, ahora en el campo que se guarda). Chequeo determinista, $0. NOTA (informa
+    # al PM; no gatea — es juicio de normalización, no un hecho falso).
+    uw = getattr(dossier, "underwriting", None)
+    mc = getattr(uw, "mid_cycle_metrica_usd", None) if uw is not None else None
+    if mc and pack is not None:
+        rec_metric = {"ebitda": "ebitda_proxy_record_fy", "revenue": "revenue_record_fy"}.get(
+            getattr(uw, "mid_cycle_tipo", None))
+        rec = getattr(pack.get(rec_metric), "value", None) if rec_metric else None
+        if rec is not None and rec > 0 and mc > rec * 1.05:
+            notas.append(f"mid-cycle {uw.mid_cycle_tipo} ${mc / 1e6:,.0f}M SUPERA el récord histórico "
+                         f"${rec / 1e6:,.0f}M de la serie — no es normalización sino expansión (revisar)")
+
     # ① (doc 100) — confirmaciones de filing no comprobables. Central → REVIEW (no FAIL: no probamos que esté mal,
     # solo que no se puede dar por confirmado); no-central → nota.
     if confirmed_sin_respaldo:

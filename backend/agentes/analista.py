@@ -173,6 +173,11 @@ def _emitir_dossier_schema() -> dict:
         "banda_inputs": {"type": "object", "additionalProperties": {"type": "number"}},
         "precio_referencia": {"type": ["number", "null"]},              # precio al que escribió los insumos precio-dependientes
         "financing_gap": {"type": ["number", "null"]},                  # pre_revenue: capital hasta breakeven de caja
+        "mid_cycle_metrica_usd": {"type": ["number", "null"],
+            "description": "cíclicos: el nivel NORMALIZADO through-cycle en USD (EBITDA o revenue) que usás como "
+                           "mid-cycle. OJO: debe estar ENTRE el promedio y el récord de la serie histórica — si lo "
+                           "ponés por ENCIMA del récord ya no es normalización, es expansión (el harness lo marca)."},
+        "mid_cycle_tipo": {"type": ["string", "null"], "enum": ["ebitda", "revenue", None]},
         "permanent_loss_mechanism": {"type": ["string", "null"]},
         "status": {"type": "string", "enum": ["COMPLETE", "INCOMPLETE", "UNKNOWN"]},
     })

@@ -314,6 +314,14 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
                   f"récord {rec_v / 1e6:,.0f}M (FY{rec_y}). value=promedio. Base para normalizar — OJO: el op income "
                   f"GAAP incluye impairments/one-offs y cambios de perímetro (M&A); para EBITDA mid-cycle usá la "
                   f"serie `ebitda_proxy_historia_fy` y ajustá los one-offs.")))
+        # IA2 (re-audit doc 101): emitir el RÉCORD de la serie como valor ESTRUCTURADO → el Verificador marca si el
+        # mid-cycle que el Analista guarda lo supera (un mid-cycle normalizado > récord no es normalización, es
+        # optimismo; el error clase doc 100 en el campo que se guarda).
+        out.append(DataPoint(
+            entity=tk, metric=metric.replace("historia", "record"), value=round(rec_v, 0), unit="USD",
+            currency="USD", kind=DataKind.DERIVED,
+            source=Source(name="serie_anual:companyfacts", document_type="serie"), known_at=as_of,
+            note=f"récord histórico de {etiqueta}: FY{rec_y} {rec_v / 1e6:,.0f}M (serie de {len(serie)} años)"))
     rev_serie = _serie_anual(rev_fn(facts), as_of) if rev_fn is not None else []
     gp_serie = _serie_anual(_extract_concept(facts, "GrossProfit", unit="USD"), as_of)
     oi_serie = _serie_anual(_extract_concept(facts, "OperatingIncomeLoss", unit="USD"), as_of)

@@ -117,6 +117,19 @@ def test_ev_no_doble_cuenta_cuando_lp_es_tag_total():
     assert ev.value == pytest.approx(13_229e6 + 3_850e6 - 676e6, rel=0.001)   # NO suma los 1,4B corrientes
 
 
+def test_mid_cycle_sobre_record_se_marca():
+    # IA2 (re-audit doc 101): un mid-cycle normalizado por ENCIMA del récord histórico de la serie → NOTA (es
+    # expansión, no normalización — error clase doc 100 en el campo guardado).
+    uw = sc.Underwriting(mid_cycle_metrica_usd=1.3e9, mid_cycle_tipo="ebitda", status="COMPLETE")
+    d = _dossier([_claim("c1", EX99_Q3, "cash", 511.0, "M", "2026-11-05")])
+    d.underwriting = uw
+    pack = {"cash": _dp("cash", 511_000_000, period_end=date(2026, 9, 30), known_at=ULTIMO_FILING),
+            "ebitda_proxy_record_fy": _dp("ebitda_proxy_record_fy", 1_040_000_000,
+                                          period_end=date(2025, 12, 31), known_at=ULTIMO_FILING)}
+    r = verificar(d, [EX99_Q3], pack=pack, ultimo_filing_periodico=ULTIMO_FILING, hoy=HOY)
+    assert any("mid-cycle" in n and "SUPERA" in n for n in r.notas)
+
+
 def test_ev_capital_lease_es_noncurrent_suma_corriente():
     # re-audit doc 101 (BUG-1): `LongTermDebtAndCapitalLeaseObligations` es NO-CORRIENTE ("classified as noncurrent"
     # en US-GAAP; FASB tiene `...IncludingCurrentMaturities` aparte para la variante total). Estaba mal clasificado

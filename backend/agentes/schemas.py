@@ -248,6 +248,11 @@ class Underwriting(BaseModel):
                                                        # del precio; si el del día se movió >10%, el harness los descarta
     financing_gap: float | None = None                 # pre_revenue: capital hasta breakeven de caja
     permanent_loss_mechanism: str | None = None
+    # re-audit doc 101 (IA2): el nivel NORMALIZADO through-cycle (USD) que usás como mid-cycle (cíclicos). El harness
+    # MARCA si supera el récord histórico de la serie del pack — un mid-cycle > récord no es normalización, es
+    # expansión (el error clase doc 100). None = no aplica (no cíclico / no normalizás un mid-cycle).
+    mid_cycle_metrica_usd: float | None = None
+    mid_cycle_tipo: Literal["ebitda", "revenue"] | None = None
     status: Literal["COMPLETE", "INCOMPLETE", "UNKNOWN"] = "INCOMPLETE"
 
 

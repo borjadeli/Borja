@@ -174,3 +174,17 @@ def test_analizar_profundo_pasa_urls_reales_al_extractor():
     t2 = str(scripted.llamadas[1]["messages"])
     assert "sec.gov/Archives/edgar/data/1/x/filing.htm" in t2        # URL real presente en el Turno 2
     assert "NUNCA fabriques" in t2 and "browse-edgar" in t2          # la prohibición explícita
+
+
+def test_analizar_profundo_pasa_citas_nativas_al_extractor():
+    # nivel B (doc 101): las CITAS nativas del Turno 1 (url + cited_text) llegan al Turno 2 → procedencia real
+    # por claim, no fabricada.
+    scripted = ScriptedLLM([
+        resp_texto("memo con el análisis", FakeUsage(input_tokens=18000, output_tokens=1000),
+                   citas=[{"url": "https://www.sec.gov/Archives/edgar/data/1/x/10q.htm",
+                           "cited_text": "cash of $676M"}]),
+        resp_tool("emitir_dossier", PAYLOAD, FakeUsage(input_tokens=6000, output_tokens=800)),
+    ])
+    _analista(scripted).analizar_profundo("MKSI", data_pack=PACK)
+    t2 = str(scripted.llamadas[1]["messages"])
+    assert "10q.htm" in t2 and "cash of $676M" in t2 and "usá una CITA" in t2

@@ -193,16 +193,18 @@ class Agente:
             return None, list(dict.fromkeys(fuentes)), self._meta_acc(acc)
 
     def investigar(self, *, system: str, user: str, tools: list, max_tokens: int = 16384,
-                   max_pausas: int = 8) -> tuple[str, list[str], AgentMeta]:
+                   max_pausas: int = 8) -> tuple[str, list[str], list[dict], AgentMeta]:
         """Turno 1 del Analista (doc 101 PENSAR→EXTRAER): investiga con web_search y devuelve el MEMO en PROSA,
-        SIN tool emisor. Maneja `pause_turn` (reenvía el turno). Devuelve (memo, fuentes_urls, meta acumulada).
-        La estructura se saca en un 2º turno (`agentico` con `emitir_dossier`): así una truncación de la
-        EXTRACCIÓN no pierde la investigación ya pagada — el bug que tiró el deep de MKSI (doc 101 §1)."""
+        SIN tool emisor. Maneja `pause_turn`. Devuelve (memo, fuentes_urls, CITAS, meta). `citas` = las citas
+        NATIVAS de web_search (url + cited_text por bloque de texto) — las usa el Turno 2 para que cada claim
+        cite una URL REAL con su texto citado (nivel B, doc 101): sin esto el extractor fabrica la procedencia.
+        Separar los turnos evita además que una truncación de la EXTRACCIÓN pierda el deep (bug de MKSI, §1)."""
         cli = self._cli()
         messages: list[dict] = [{"role": "user", "content": user}]
         acc = {"in": 0, "out": 0, "searches": 0, "cost": 0.0, "model": self.model}
         fuentes: list[str] = []
         textos: list[str] = []
+        citas: list[dict] = []
         pausas = 0
         while True:
             if self._cliente is None:        # backstop en cada vuelta del loop (varias llamadas)
@@ -216,14 +218,24 @@ class Agente:
             acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)
             acc["model"] = getattr(resp, "model", self.model)
             fuentes.extend(_urls_de(resp))
-            textos.extend(b.text for b in resp.content
-                          if getattr(b, "type", None) == "text" and getattr(b, "text", ""))
+            for b in resp.content:
+                if getattr(b, "type", None) != "text":
+                    continue
+                if getattr(b, "text", ""):
+                    textos.append(b.text)
+                for c in (getattr(b, "citations", None) or []):   # citas nativas (web_search_result_location)
+                    url = getattr(c, "url", None)
+                    if url:
+                        citas.append({"url": url, "cited_text": (getattr(c, "cited_text", "") or "")[:300]})
             if getattr(resp, "stop_reason", None) == "pause_turn" and pausas < max_pausas:
                 messages.append({"role": "assistant", "content": resp.content})
                 pausas += 1
                 continue
             break
-        return "\n\n".join(textos).strip(), list(dict.fromkeys(fuentes)), self._meta_acc(acc)
+        vistas: set = set()
+        citas_u = [c for c in citas if (c["url"], c["cited_text"]) not in vistas    # dedup preservando orden
+                   and not vistas.add((c["url"], c["cited_text"]))]
+        return "\n\n".join(textos).strip(), list(dict.fromkeys(fuentes)), citas_u, self._meta_acc(acc)
 
     def conversacion_tools(self, *, system: str, user: str, tools: list, emisor: str,
                            manejadores: dict, max_tokens: int = 4096,
@@ -301,9 +313,17 @@ class FakeUsage:
 
 
 @dataclass
+class _Cita:
+    url: str
+    cited_text: str = ""
+    type: str = "web_search_result_location"
+
+
+@dataclass
 class _TextBlock:
     text: str
     type: str = "text"
+    citations: list = field(default_factory=list)
 
 
 @dataclass
@@ -335,8 +355,9 @@ class _FakeResp:
     stop_reason: str = "end_turn"
 
 
-def resp_texto(texto: str, usage: FakeUsage, model: str = "fake") -> _FakeResp:
-    return _FakeResp(content=[_TextBlock(texto)], model=model, usage=usage, stop_reason="end_turn")
+def resp_texto(texto: str, usage: FakeUsage, model: str = "fake", *, citas: list[dict] | None = None) -> _FakeResp:
+    cites = [_Cita(url=c["url"], cited_text=c.get("cited_text", "")) for c in (citas or [])]
+    return _FakeResp(content=[_TextBlock(texto, citations=cites)], model=model, usage=usage, stop_reason="end_turn")
 
 
 def resp_tool(nombre: str, entrada: dict, usage: FakeUsage, *, urls: list[str] | None = None,

@@ -328,28 +328,32 @@ class Analista:
             f"{_tabla_tasas_base()}\n\n"
             f"Investigá con web_search y escribí el MEMO (secciones fijas + COMPROMISOS). NO hay tool de salida."
         )
-        memo, fuentes, meta1 = self.ag.investigar(
+        memo, fuentes, citas, meta1 = self.ag.investigar(
             system=_PROMPT_METODO, user=user_t1, tools=[WEB_SEARCH_TOOL], max_tokens=max_tokens_memo)
         if not memo:
             _log.warning("analista: Turno 1 sin memo para %s → sin_dossier", ticker)
             return ResultadoAnalista(dossier=None, fuentes=fuentes, meta=meta1)
 
         # Turno 2: extraer el dossier estructurado del MEMO (sin web; si trunca, el memo ya está salvado).
-        # doc 101 #1 (nivel A): pasarle las URLs REALES que trajo la investigación + prohibir fabricar una URL de
-        # búsqueda. Sin esto, el extractor inventa un `browse-edgar?...` genérico (clase=media_o_busqueda) para los
-        # claims centrales → el Verificador los rechaza (FAIL en ICHR en la validación del 2026-12-15).
-        urls_txt = "\n".join(f"- {u}" for u in fuentes) if fuentes else "(la investigación no dejó URLs)"
+        # doc 101 nivel B: las CITAS nativas (url + cited_text) son la procedencia REAL → cada claim cita una URL
+        # real con su texto. Sin esto el extractor fabrica un `browse-edgar?...` genérico (FAIL en ICHR, 2026-12-15).
+        if citas:
+            fuentes_txt = "\n".join(f"- {c['url']}  «{c['cited_text']}»" for c in citas[:40])
+            instr_url = "Para cada claim usá una CITA de arriba: su url en `source_url` y su texto en `cited_text`. "
+        else:
+            fuentes_txt = "\n".join(f"- {u}" for u in fuentes) if fuentes else "(la investigación no dejó URLs)"
+            instr_url = "Para `source_url` usá SOLO una de las URLs de arriba. "
         user_t2 = (
             f"Empresa: {ticker}. Fecha de hoy: {date.today().isoformat()}\n\n"
             f"=== MEMO DE INVESTIGACIÓN (FUENTE DE VERDAD — no investigues ni agregues nada que no esté acá) ===\n"
             f"{memo}\n\n"
-            f"=== URLS QUE TRAJO LA INVESTIGACIÓN (usá SOLO estas en `source_url`) ===\n{urls_txt}\n\n"
+            f"=== CITAS / URLS DE LA INVESTIGACIÓN (la procedencia REAL) ===\n{fuentes_txt}\n\n"
             f"=== DATA PACK (para `ref_metrica`/contraste de los claims numéricos) ===\n{_render_pack(data_pack)}\n\n"
             f"Extraé el dossier del MEMO llamando a `emitir_dossier`. Cada campo tiene que reflejar lo que dice el "
-            f"memo (no lo cambies). Para `source_url` usá SOLO una de las URLs de arriba; **NUNCA fabriques una URL** "
-            f"de búsqueda/índice (nada de `cgi-bin`/`browse-edgar`/`/search`): no son documentos y el Verificador las "
-            f"rechaza. Si un claim no tiene una URL real que lo respalde, dejá `source_url` vacío. Si el memo dijo "
-            f"'desconocido' para un juicio, no inventes un número.\n"
+            f"memo (no lo cambies). {instr_url}**NUNCA fabriques una URL** de búsqueda/índice (nada de "
+            f"`cgi-bin`/`browse-edgar`/`/search`): no son documentos y el Verificador las rechaza. Si un claim no "
+            f"tiene una cita/URL real que lo respalde, dejá `source_url` vacío. Si el memo dijo 'desconocido' para "
+            f"un juicio, no inventes un número.\n"
             f"**CONCISIÓN (importante — el dossier es un ÍNDICE, el memo es la profundidad):** los campos de PROSA "
             f"(`negocio_y_posicion`, `valuacion_que_exige_el_precio`, `bull.tesis`, `bear.tesis`, los textos de "
             f"`invertibilidad`) van en **2-4 frases** cada uno — NO copies párrafos enteros del memo (el PM lo lee "

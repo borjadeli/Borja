@@ -112,6 +112,23 @@ def _urls_de(resp: Any) -> list[str]:
     return urls
 
 
+def _sys_cache(system: str) -> list[dict]:
+    """System prompt como bloque con cache_control ephemeral (prompt caching, GA). El prefijo estable del loop
+    agéntico (el prompt de ~300 líneas + reglas) se lee al ~5-10% en las vueltas siguientes en vez de a precio
+    lleno — el mayor lever de costo del gasto recurrente (Analista/PM/Auditor re-mandan el system en cada vuelta)."""
+    return [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+
+
+def _tools_cache(tools: list) -> list:
+    """cache_control en el ÚLTIMO tool → cachea TODA la definición de tools (el schema de emitir_dossier es grande
+    y estable; sin esto se re-factura entero en cada vuelta del loop)."""
+    if not tools:
+        return tools
+    out = [dict(t) for t in tools]
+    out[-1] = {**out[-1], "cache_control": {"type": "ephemeral"}}
+    return out
+
+
 class Agente:
     """Transporte de un agente: una llamada LLM con salida estructurada → (payload dict, AgentMeta).
 
@@ -137,7 +154,7 @@ class Agente:
         if self._cliente is None:            # solo con cliente real: el backstop del tope global del mes
             _gate_presupuesto(self.nombre)
         resp = self._cli().messages.create(
-            model=self.model, max_tokens=max_tokens, system=system,
+            model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
             messages=[{"role": "user", "content": user}],
             output_config={"format": {"type": "json_schema", "schema": payload_schema}},
         )
@@ -164,8 +181,8 @@ class Agente:
         while True:
             if self._cliente is None:        # backstop en CADA vuelta del loop agéntico (varias llamadas)
                 _gate_presupuesto(self.nombre)
-            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=system,
-                                       messages=messages, tools=tools)
+            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
+                                       messages=messages, tools=_tools_cache(tools))
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
@@ -209,8 +226,8 @@ class Agente:
         while True:
             if self._cliente is None:        # backstop en cada vuelta del loop (varias llamadas)
                 _gate_presupuesto(self.nombre)
-            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=system,
-                                       messages=messages, tools=tools)
+            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
+                                       messages=messages, tools=_tools_cache(tools))
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
@@ -251,8 +268,8 @@ class Agente:
         while True:
             if self._cliente is None:        # backstop en cada vuelta
                 _gate_presupuesto(self.nombre)
-            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=system,
-                                       messages=messages, tools=tools)
+            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
+                                       messages=messages, tools=_tools_cache(tools))
             u = resp.usage
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
             acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)

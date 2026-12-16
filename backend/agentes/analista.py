@@ -346,7 +346,9 @@ class Analista:
         # doc 101 nivel B: las CITAS nativas (url + cited_text) son la procedencia REAL → cada claim cita una URL
         # real con su texto. Sin esto el extractor fabrica un `browse-edgar?...` genérico (FAIL en ICHR, 2026-12-15).
         if citas:
-            fuentes_txt = "\n".join(f"- {c['url']}  «{c['cited_text']}»" for c in citas[:40])
+            # no cortar en 40: las citas de la COLA del memo (COMPROMISOS, donde están los números clave) se
+            # perdían (IA2). Cap generoso (80) para no reventar el contexto pero sin cortar un memo normal.
+            fuentes_txt = "\n".join(f"- {c['url']}  «{c['cited_text']}»" for c in citas[:80])
             instr_url = "Para cada claim usá una CITA de arriba: su url en `source_url` y su texto en `cited_text`. "
         else:
             fuentes_txt = "\n".join(f"- {u}" for u in fuentes) if fuentes else "(la investigación no dejó URLs)"

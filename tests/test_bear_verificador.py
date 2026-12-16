@@ -73,6 +73,37 @@ def test_cita_corta_no_se_chequea():
     assert r.veredicto == "pass"
 
 
+def _fals(tipo="BLANDO", metrica=None, operador=None, umbral=None):
+    return sc.Falsador(afirmacion="no firma", fecha_limite="2027-06-30", que_lo_mataria="sin contrato",
+                       vara_externa=_VARA, tipo=tipo, metrica=metrica, operador=operador, umbral=umbral)
+
+
+def _dossier_fals(falsador):
+    return sc.Dossier(meta=_META, ticker="OKLO", negocio_y_posicion_cuello="SMR",
+                      claims=[_claim("c1", "https://sec.gov/a")], tesis_claims_soporte=["c1"],
+                      valuacion_que_exige_el_precio="T*", bull=_ESC, bear=_ESC, falsador=falsador, conviccion_0_1=0.5)
+
+
+def test_falsador_duro_sin_triple_baja_a_review():
+    # doc 101 §3.3 / "2-falsador": un falsador CUALITATIVO (going_concern, sin operador/umbral) marcado DURO por el
+    # extractor NO es una regla de salida por máquina → REVIEW + se degrada (no auto-ejecuta).
+    r = verificar(_dossier_fals(_fals(tipo="DURO", metrica="going_concern")), FUENTES)
+    assert r.veredicto == "review"
+    assert any("DURO sin triple" in m for m in r.motivos)
+
+
+def test_falsador_duro_con_triple_completo_no_se_degrada():
+    # contraparte: un DURO reducible a métrica+operador+umbral único es una regla de salida legítima → no lo degrada.
+    r = verificar(_dossier_fals(_fals(tipo="DURO", metrica="revenue_2027", operador="<", umbral=50e6)), FUENTES)
+    assert r.veredicto == "pass"
+
+
+def test_falsador_blando_compuesto_no_se_toca():
+    # un falsador compuesto marcado BLANDO (como pide el prompt) es correcto → no dispara el chequeo de DURO.
+    r = verificar(_dossier_fals(_fals(tipo="BLANDO", metrica="going_concern AND revenue<50M")), FUENTES)
+    assert r.veredicto == "pass"
+
+
 def test_fail_si_claim_central_sin_procedencia():
     d = _dossier([_claim("c1", "https://inventada.com/x")], soporte=["c1"])   # url no está en fuentes
     r = verificar(d, FUENTES)

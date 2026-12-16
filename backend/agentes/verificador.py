@@ -339,6 +339,19 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         hay_review = True
         motivos.append(f"falsador (D2): {motivo_vara}")
 
+    # doc 101 §3.3 (falsador compuesto / "2-falsador") — un falsador marcado DURO tiene una CONSECUENCIA operativa
+    # (puede disparar RECORTE/SALIDA por máquina), así que SOLO vale si se reduce a un triple único métrica+operador+
+    # umbral. Una condición COMPUESTA o CUALITATIVA (going concern, "si pasa A y además B") NO es reducible → si el
+    # extractor igual la marcó DURO, lo hizo por inferencia (modo de falla de la extracción). Se baja a REVIEW: el
+    # dossier sigue, pero el falsador no se trata como regla de salida automática hasta re-verificar (NO auto-ejecuta).
+    fals = dossier.falsador
+    if getattr(fals, "tipo", "BLANDO") == "DURO":
+        triple_completo = (fals.metrica and fals.operador is not None and fals.umbral is not None)
+        if not triple_completo:
+            hay_review = True
+            motivos.append("falsador marcado DURO sin triple único (métrica+operador+umbral) — condición compuesta/"
+                           "cualitativa no reducible a regla de salida por máquina; se degrada a BLANDO (no auto-ejecuta)")
+
     # D3 (doc 74): calibración del puente. La P(bull) no debería superar 2x la tasa base de su ancla; si no
     # declara ancla, la calibración no es auditable (NOTA, no REVIEW).
     bull_esc = next((e for e in dossier.escenarios if e.nombre == "bull"), None)

@@ -27,13 +27,29 @@ iguala/supera al comité, docs 49/82/86); el diferencial es el **PM** + el scaff
 system) → 2º turno extrae los campos estructurados con **ANCLAS** (cita textual del memo → fidelidad checkeable por
 código). **Doc 101 v3 CERRADO, aprobado por DOS re-auditorías convergentes (IA1+IA2).** El Bear ya estaba retirado;
 el Auditor (que YA tiene web) recibe el memo; red-team (2º Opus) solo al comprometer capital; el PM lee memos vía
-tool `leer_memo` + escepticismo comparativo. **P0 arrancado:** reject-escala HECHO. **Falta (gated por crédito+host):**
-un SPIKE de API real (Turno 1 = memo sobre 1-2 nombres) antes de construir el dos-turnos a ciegas; después el gate
-de fidelidad (memos congelados, 8 arquetipos, cuenta DECISIONES cambiadas). Campos de juicio nullables + el gate:
-diferidos a propósito (su semántica depende del comportamiento real de Opus — no construir adelante de la medición).
+tool `leer_memo` + escepticismo comparativo. **Doc 101 v3 CERRADO, aprobado por DOS re-auditorías convergentes.**
 
-**Suite: ~1488 verdes.** Pendiente del operador: sign-off doc 101 v3 · **revocar el PAT** (quedó expuesto en el
-chat) · cargar **crédito + host** para el spike + el gate + la prueba real de doc 100 §8.
+**Actualización 2026-12-16 — LISTA CERRADA CONSTRUIDA (todo lo $0).** Se ejecutó la lista fusionada de ambas
+re-auditorías de punta a punta (todo en `destete-v2-fase3`, pusheado):
+- **Integración:** el orquestador usa `analizar_profundo` (dos turnos); el memo viaja dossier → caché → PM (`leer_memo`),
+  tanto por el comité como por el solo-PM. Goteo: `ingestar_dossier --memo` adjunta el memo en prosa.
+- **P0.3:** extracción incompleta (`memo_incompleto`) → ficha `extraccion_incompleta` → carril `datos_conflicted`
+  (nace EN_REVISION, NO comprable). Una extracción truncada ya no finge una valuación limpia.
+- **P1.1:** reconciliación de deuda ESTRUCTURADA (`DataPoint.xbrl_tag`, no parsear el texto del `note`).
+- **P1.2:** chequeo LITERAL de citas en el Verificador (el `cited_text` tiene que ser un fragmento real de las
+  citas nativas de web_search; central no literal → REVIEW). Guarda contra citas inventadas (caso ICHR).
+- **Finos:** Turno 2 (EXTRAER) en Sonnet (~½ costo; Turno 1 sigue Opus) · proxy "último filing" estructural por
+  `document_type` · unidad de dilución explícita (fracción) · nudge de falsador calibrado a la trayectoria.
+- **Gate (piezas $0):** `ops.exportar_dossier` (dossier+memo+veredicto → JSON re-ingestable) · tests negativos ·
+  **falsador compuesto/"2-falsador"**: un DURO sin triple único métrica+operador+umbral → REVIEW (no auto-ejecuta).
+
+**reject-escala** (prob∉[0,1], traccion∉[0,4]) ya estaba. **Campos de juicio nullables + el gate EXPERIMENTAL de
+fidelidad** (memos congelados, 8 arquetipos, cuenta DECISIONES cambiadas) + la **prueba turnkey de doc 100 §8**:
+diferidos a propósito — su semántica depende del comportamiento REAL de Opus, y el doc avisa de no construir ②
+(verificación económica) antes de medir. Eso es lo que falta y está **gated por crédito+host**.
+
+**Suite: 1516 verdes.** Pendiente del operador: sign-off doc 101 v3 · **revocar el PAT** (quedó expuesto en el
+chat) · cargar **crédito + host** para: la corrida limpia ICHR/MKSI por goteo → re-auditoría única → **LOCK**.
 
 ## Actualización 2026-11-24 — r11 (loop autónomo) + mapa vivo: construido, red-teameado y RETIRADO
 

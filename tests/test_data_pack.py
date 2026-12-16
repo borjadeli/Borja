@@ -24,6 +24,22 @@ def _fuente_fake(snap):
     return lambda tk, as_of: dp.fuente_mercado(tk, as_of, snapshot_fn=lambda _t: snap)
 
 
+def test_ultimo_filing_periodico_estructural():
+    # doc 101 (fino IA): el proxy es ESTRUCTURAL por document_type, no "xbrl" in source.name.
+    from backend.agentes.provenance import DataPoint, Source
+    def _p(known, doc, kind=DataKind.ORIGINAL):
+        return DataPoint(entity="X", metric="m", value=1.0, kind=kind, known_at=known,
+                         source=Source(name="n", document_type=doc))
+    puntos = [
+        _p(date(2026, 5, 7), "10-Q"),                                   # filing periódico (viejo)
+        _p(date(2026, 9, 30), "10-K"),                                  # filing periódico MÁS NUEVO
+        _p(date(2026, 11, 1), "8-K"),                                   # evento, NO periódico → se ignora
+        _p(date(2026, 12, 1), "serie", kind=DataKind.DERIVED),          # serie derivada (known_at=hoy) → se ignora
+    ]
+    assert dp.ultimo_filing_periodico(puntos) == date(2026, 9, 30)      # el 10-K, no el 8-K ni la serie
+    assert dp.ultimo_filing_periodico([]) is None
+
+
 def test_fuente_mercado_tagea_procedencia():
     snap = FakeSnap("OKLO", precio_actual=50.0, volumen_diario_promedio_30d=3e7,
                     market_cap=4.9e9, shares_outstanding=1e8)

@@ -141,6 +141,10 @@ def test_analizar_profundo_dos_turnos_persiste_memo():
     assert r.dossier is not None
     assert r.dossier.memo == memo                      # el análisis en prosa queda persistido
     assert r.meta.cost_usd > 0 and len(scripted.llamadas) == 2   # costo = Turno 1 + Turno 2
+    # doc 101 (fino): Turno 1 (PENSAR) en el modelo del agente (Opus); Turno 2 (EXTRAER) en Sonnet (más barato).
+    import backend.agentes.analista as an
+    assert scripted.llamadas[0]["model"] == "claude-opus-5-5"
+    assert scripted.llamadas[1]["model"] == an.EXTRACCION_MODEL == "claude-sonnet-5-5"
 
 
 def test_analizar_profundo_turno1_vacio_no_corre_turno2():

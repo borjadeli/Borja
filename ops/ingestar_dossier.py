@@ -35,9 +35,9 @@ def _fuentes_de(dossier: Dossier, archivo: str | None) -> list[str]:
 
 
 def _verificar_contra_pack(dossier: Dossier, fuentes: list[str], pack, hoy: date):
-    knowns = [p.known_at for p in pack.puntos if p.known_at and "xbrl" in (p.source.name or "").lower()]
+    from backend.agentes.data_pack import ultimo_filing_periodico
     return verificar(dossier, fuentes, pack={p.metric: p for p in pack.puntos},
-                     ultimo_filing_periodico=max(knowns) if knowns else None, hoy=hoy)
+                     ultimo_filing_periodico=ultimo_filing_periodico(pack.puntos), hoy=hoy)
 
 
 def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, persistir: bool = True) -> dict:

@@ -168,27 +168,30 @@ class Agente:
         return payload, meta
 
     def agentico(self, *, system: str, user: str, tools: list, emisor: str,
-                 max_tokens: int = 8192, max_nudges: int = 1) -> tuple[dict | None, list[str], AgentMeta]:
+                 max_tokens: int = 8192, max_nudges: int = 1,
+                 model: str | None = None) -> tuple[dict | None, list[str], AgentMeta]:
         """Loop agéntico (Analista/Bear): corre el LLM con web_search + un tool cliente `emisor` (strict).
         Maneja `pause_turn` (reenvía el turno pausado sin cambios), reintenta UNA vez si termina sin emitir
         (no se puede forzar tool_choice con thinking always-on), y junta las URLs de web_search (procedencia).
-        Devuelve (input del tool emisor | None, fuentes_urls, meta acumulada de TODO el loop)."""
+        `model` overridea el modelo del agente para ESTA llamada (doc 101: extracción Turno 2 en Sonnet, más
+        barata — es un transform mecánico del memo). Devuelve (input del tool emisor | None, fuentes_urls, meta)."""
         cli = self._cli()
+        mdl = model or self.model
         messages: list[dict] = [{"role": "user", "content": user}]
-        acc = {"in": 0, "out": 0, "searches": 0, "cost": 0.0, "model": self.model}
+        acc = {"in": 0, "out": 0, "searches": 0, "cost": 0.0, "model": mdl}
         fuentes: list[str] = []
         nudges = 0
         while True:
             if self._cliente is None:        # backstop en CADA vuelta del loop agéntico (varias llamadas)
                 _gate_presupuesto(self.nombre)
-            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
+            resp = cli.messages.create(model=mdl, max_tokens=max_tokens, system=_sys_cache(system),
                                        messages=messages, tools=_tools_cache(tools))
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
             acc["searches"] += int(getattr(stu, "web_search_requests", 0) or 0) if stu else 0
-            acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)
-            acc["model"] = getattr(resp, "model", self.model)
+            acc["cost"] += costo_usd(getattr(resp, "model", mdl), u)
+            acc["model"] = getattr(resp, "model", mdl)
             fuentes.extend(_urls_de(resp))
 
             tu = _buscar_tool_use(resp, emisor)

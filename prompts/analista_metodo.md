@@ -92,10 +92,13 @@ ESTRUCTURA DEL MEMO (secciones fijas, en prosa):
    número y la frase del memo que lo sostiene —
    - escenarios bull/base/bear: métrica terminal (USD), múltiplo, horizonte (mismo), probabilidad, y los flujos de
      capital de cada uno (emisión futura, deuda, SBC) — o "no aplica"/"desconocido" si el análisis no lo determina;
-   - falsador en NEGATIVO: métrica + umbral + fecha, con una vara EXTERNA (comparable/económica/tercero). Si la
-     condición es COMPUESTA o RELATIVA (dos condiciones, o una comparación entre empresas con AND/OR) escribila
-     igual en prosa, pero marcala **BLANDO**: NO la reduzcas a una sola métrica/operador/umbral — una versión
-     simplificada cambia la tesis (solo un falsador que SÍ reduce a métrica/operador/umbral único puede ser DURO);
+   - falsador en NEGATIVO: métrica + umbral + fecha, con una vara EXTERNA (comparable/económica/tercero). **El
+     umbral tiene que estar CALIBRADO a la trayectoria de tus propios escenarios**: ponelo en el nivel donde el
+     camino base/bull ya estaría descartado (p.ej. "si revenue FY27 < $X" con $X = el piso que exige tu base), no
+     un número redondo arbitrario. Un falsador que ni el bear viola no falsa nada; uno que el base viola de rutina
+     es ruido. Si la condición es COMPUESTA o RELATIVA (dos condiciones, o una comparación entre empresas con
+     AND/OR) escribila igual en prosa, pero marcala **BLANDO**: NO la reduzcas a una sola métrica/operador/umbral —
+     una versión simplificada cambia la tesis (solo un falsador que SÍ reduce a métrica/operador/umbral único es DURO);
    - clasificación (core/satélite/especulativa/watchlist) y por qué;
    - arquetipo y la métrica obligatoria del arquetipo con su rango;
    - factores/drivers comunes (para la correlación de cartera);

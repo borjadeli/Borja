@@ -42,6 +42,11 @@ def es_marco_sectorial(prompt_version: str | None) -> bool:
     de pertenencia EXACTA, que se rompía al versionar por hash (doc 100 P0.4): ahora es por PREFIJO."""
     return bool(prompt_version) and prompt_version.startswith(PREFIJOS_MARCO_SECTORIAL)
 
+# doc 101 (fino IA — palanca de costo sin perder calidad): el Turno 2 (EXTRACCIÓN del dossier desde el memo) es un
+# transform MECÁNICO (no investiga, no juzga) → corre en Sonnet, ~mitad del costo de Opus. El Turno 1 (PENSAR, donde
+# está el alpha del análisis) SIGUE en Opus. Poné None para extraer también en Opus (el modelo del agente).
+EXTRACCION_MODEL: str | None = "claude-sonnet-5-5"
+
 WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 6}
 # delta-deep (doc 76): re-análisis barato → menos búsquedas (solo valida lo nuevo, no re-investiga de cero).
 DELTA_WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 4}
@@ -176,7 +181,10 @@ def _emitir_dossier_schema() -> dict:
         "factores_carga": {"type": "array", "items": _obj({   # F4: drivers comunes con intensidad
             "factor": _S, "intensidad": {"type": "number"}})},
         "caja_neta_terminal": {"type": ["number", "null"]},
-        "dilucion_esperada_pct": {"type": ["number", "null"]},
+        "dilucion_esperada_pct": {"type": ["number", "null"],
+            # doc 101 (fino IA): unidad EXPLÍCITA en la extracción — FRACCIÓN, no porcentaje ni puntos. 0.35 = 35%,
+            # 0.08 = 8%. NUNCA escribas 35 para 35% (el código lo coacciona /100, pero puede confundir 0.5% con 50%).
+            "description": "dilución acumulada al terminal como FRACCIÓN (0.35 = 35%, 0.08 = 8%). NO en porcentaje."},
         "conviccion_0_1": {"type": "number"},
     })
 
@@ -374,7 +382,8 @@ class Analista:
         )
         def _extraer():
             return self.ag.agentico(system=_PROMPT, user=user_t2, tools=[EMITIR_DOSSIER_TOOL],
-                                    emisor="emitir_dossier", max_tokens=max_tokens_extraccion)
+                                    emisor="emitir_dossier", max_tokens=max_tokens_extraccion,
+                                    model=EXTRACCION_MODEL)
         payload, _f2, meta2 = _extraer()
         if payload is None:                     # P0.1: REINTENTO de la extracción (el memo ya está → barato, no re-investiga)
             _log.info("analista: Turno 2 de %s no emitió → reintento de extracción sobre el mismo memo", ticker)

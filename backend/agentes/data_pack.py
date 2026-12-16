@@ -25,6 +25,21 @@ _OVERRIDES_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "over
 
 Fuente = Callable[[str, date], list[DataPoint]]
 
+# Formas de filing PERIÓDICO (reportan el balance/income completo cada trimestre/año). El "último filing periódico"
+# es la referencia de vigencia del Verificador: un claim financiero anterior a él está desactualizado. doc 101 (fino
+# IA): proxy ESTRUCTURAL por document_type, NO por "xbrl" in source.name (frágil: incluía derivados y excluía por
+# accidente a extranjeros). 20-F/40-F/6-K = reportes de emisores extranjeros.
+_FORMAS_PERIODICAS = {"10-Q", "10-K", "10-Q/A", "10-K/A", "20-F", "40-F", "6-K", "20-F/A", "40-F/A"}
+
+
+def ultimo_filing_periodico(puntos: list[DataPoint]) -> date | None:
+    """La fecha (known_at) del filing PERIÓDICO más reciente representado en el pack. Referencia de vigencia del
+    Verificador. Estructural: mira el document_type de la fuente (no el nombre), y solo hechos ORIGINAL de filing."""
+    fechas = [p.known_at for p in puntos
+              if p.known_at is not None and p.kind == DataKind.ORIGINAL
+              and (getattr(p.source, "document_type", None) or "").upper() in _FORMAS_PERIODICAS]
+    return max(fechas) if fechas else None
+
 
 def fuente_mercado(ticker: str, as_of: date, *, snapshot_fn: Callable | None = None,
                    fx_fn: Callable | None = None) -> list[DataPoint]:

@@ -293,14 +293,13 @@ class Orquestador:
                 # FILING (XBRL), para la regla de vigencia 1d, + hoy (falsador vencido 1e). OJO: NO usar el
                 # max del pack entero — los datos de mercado (Yahoo) tienen known_at=hoy y contaminarían el
                 # proxy del "último filing" (bug detectado en el smoke #3: todo quedaba "dato viejo").
-                knowns = [p.known_at for p in pack.puntos
-                          if p.known_at is not None and "xbrl" in (p.source.name or "").lower()]
+                from backend.agentes.data_pack import ultimo_filing_periodico as _ult_filing
                 # B6 p2: un delta (re-análisis) que no hizo NINGUNA búsqueda web no pudo re-verificar frescura →
                 # el Verificador capa el PASS a REVIEW (no certifica lo nuevo arrastrando el deep anterior).
                 delta_sin_web = accion_tipo == "actualizado" and (r_an.meta.web_searches or 0) == 0
                 verif = self.verificar_fn(r_an.dossier, r_an.fuentes,
                                           pack={p.metric: p for p in pack.puntos},
-                                          ultimo_filing_periodico=max(knowns) if knowns else None, hoy=hoy,
+                                          ultimo_filing_periodico=_ult_filing(pack.puntos), hoy=hoy,
                                           delta_sin_web=delta_sin_web,
                                           citas_nativas=getattr(r_an, "citas", None))
                 costo += verif.meta.cost_usd

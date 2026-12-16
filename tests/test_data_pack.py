@@ -312,9 +312,13 @@ def test_render_pack_muestra_la_nota():
 def _facts_2anos():
     dur = lambda val, start, end, filed, fy: {  # noqa: E731
         "val": val, "start": start, "end": end, "filed": filed, "form": "10-K", "fy": fy, "fp": "FY", "accn": f"a{fy}"}
-    return {"facts": {"us-gaap": {"OperatingIncomeLoss": {"units": {"USD": [
-        dur(100_000_000, "2024-01-01", "2024-12-31", "2025-02-01", 2024),
-        dur(140_000_000, "2025-01-01", "2025-12-31", "2026-02-01", 2025)]}}}}}
+    fy = lambda tag, v24, v25: {tag: {"units": {"USD": [  # noqa: E731
+        dur(v24, "2024-01-01", "2024-12-31", "2025-02-01", 2024),
+        dur(v25, "2025-01-01", "2025-12-31", "2026-02-01", 2025)]}}}
+    return {"facts": {"us-gaap": {
+        **fy("OperatingIncomeLoss", 100_000_000, 140_000_000),
+        **fy("GrossProfit", 200_000_000, 260_000_000),
+        **fy("DepreciationDepletionAndAmortization", 30_000_000, 35_000_000)}}}
 
 
 def test_historia_emite_serie_y_no_contamina_el_proxy_de_freshness():
@@ -325,5 +329,7 @@ def test_historia_emite_serie_y_no_contamina_el_proxy_de_freshness():
     assert m["operating_income_historia_fy"].value == 120_000_000.0       # promedio (100M+140M)/2
     assert "FY2025 140M" in (m["operating_income_historia_fy"].note or "")
     assert "xbrl" not in m["operating_income_historia_fy"].source.name.lower()   # no contamina el filtro
+    assert m["gross_profit_historia_fy"].value == 230_000_000.0           # (200M+260M)/2
+    assert m["ebitda_proxy_historia_fy"].value == 152_500_000.0           # (100+30)+(140+35) /2 = (130+175)/2
     xbrl_knowns = [p.known_at for p in pts if "xbrl" in (p.source.name or "").lower()]
     assert date(2026, 10, 26) not in xbrl_knowns                          # la serie (known_at hoy) queda afuera

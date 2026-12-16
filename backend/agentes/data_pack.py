@@ -258,11 +258,35 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
             source=Source(name="serie_anual:companyfacts", document_type="serie"), known_at=as_of,
             note=(f"{etiqueta} por FY (anti look-ahead): {cuerpo} | promedio {len(serie)}a {prom / 1e6:,.0f}M · "
                   f"récord {rec_v / 1e6:,.0f}M (FY{rec_y}). value=promedio. ANCLÁ la normalización en ESTO.")))
-    if rev_fn is not None:
-        _emit_historia("revenue_historia_fy", _serie_anual(rev_fn(facts), as_of), "revenue")
-    _emit_historia("operating_income_historia_fy",
-                   _serie_anual(_extract_concept(facts, "OperatingIncomeLoss", unit="USD"), as_of),
-                   "operating income (EBITDA ≈ + D&A)")
+    rev_serie = _serie_anual(rev_fn(facts), as_of) if rev_fn is not None else []
+    gp_serie = _serie_anual(_extract_concept(facts, "GrossProfit", unit="USD"), as_of)
+    oi_serie = _serie_anual(_extract_concept(facts, "OperatingIncomeLoss", unit="USD"), as_of)
+    dna_serie: list = []
+    for _t in ("DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet",
+               "DepreciationAndAmortization"):
+        dna_serie = _serie_anual(_extract_concept(facts, _t, unit="USD"), as_of)
+        if dna_serie:
+            break
+    if rev_serie:
+        _emit_historia("revenue_historia_fy", rev_serie, "revenue")
+    if gp_serie:
+        _emit_historia("gross_profit_historia_fy", gp_serie, "gross profit")
+    _emit_historia("operating_income_historia_fy", oi_serie, "operating income")
+    # EBITDA proxy = op income + D&A por año (años comunes) — el método pide EBITDA mid-cycle anclado a historia.
+    oi_d, dna_d, rev_d, gp_d = dict(oi_serie), dict(dna_serie), dict(rev_serie), dict(gp_serie)
+    ebitda = sorted(((y, oi_d[y] + dna_d[y]) for y in oi_d if y in dna_d), reverse=True)
+    if len(ebitda) >= 2:
+        _emit_historia("ebitda_proxy_historia_fy", ebitda, "EBITDA proxy (op income + D&A)")
+    # MÁRGENES por FY (GM% / op%) — ancla de normalización de MÁRGENES, no "de memoria" (IA1/IA2 hallazgo #1).
+    anos = [y for y in sorted(set(rev_d) & set(oi_d), reverse=True)[:8] if rev_d.get(y)]
+    if len(anos) >= 2:
+        det = " · ".join((f"FY{y} GM{gp_d[y] / rev_d[y] * 100:.0f}%/op{oi_d[y] / rev_d[y] * 100:.0f}%"
+                          if y in gp_d else f"FY{y} op{oi_d[y] / rev_d[y] * 100:.0f}%") for y in anos)
+        op_prom = sum(oi_d[y] / rev_d[y] for y in anos) / len(anos) * 100
+        out.append(DataPoint(
+            entity=tk, metric="margenes_historia_fy", value=round(op_prom, 2), unit="pct", kind=DataKind.DERIVED,
+            source=Source(name="serie_anual:companyfacts", document_type="serie"), known_at=as_of,
+            note=f"márgenes por FY: {det}. value=op margin promedio {len(anos)}a. Normalizá sobre ESTO, no de memoria."))
     # Acciones de hace ~1 año (insumo de dilución); separado para no colisionar con el latest.
     sh = _extract_concept(facts, "EntityCommonStockSharesOutstanding", unit="shares")
     from datetime import timedelta

@@ -430,7 +430,11 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     _dil_raw = getattr(dossier, "dilucion_esperada_pct", None)
     if _dil_raw is None:
         dil = 0.0
-        _dilucion_material = bool(getattr(dossier, "instrumentos", None)) or any(
+        # self-review: solo instrumentos DILUTIVOS cuentan (term_debt es deuda, no diluye equity → no debe gatillar
+        # el flag por dilución desconocida).
+        _dilucion_material = any(
+            getattr(i, "tipo", "") in ("convertible", "convertible_preferred", "warrant")
+            for i in (getattr(dossier, "instrumentos", None) or [])) or any(
             (getattr(e, "new_equity_shares", 0.0) or 0.0) > 0 for e in (getattr(dossier, "escenarios", None) or []))
         if _dilucion_material:
             datos_conflicted = True
@@ -474,7 +478,11 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                 "metrica": getattr(f, "metrica", None) or (getattr(f, "afirmacion", "") or "")[:60],
                 "operador": getattr(f, "operador", None), "umbral": getattr(f, "umbral", None),
                 "fecha_limite": getattr(f, "fecha_limite", None),
-                "tipo": tipo, "consecuencia": getattr(f, "consecuencia", "REVISION") or "REVISION",
+                # self-review: `confirmados_para_salida` filtra por tipo=="DURO", NO por clase. Un secundario compuesto
+                # marcado DURO por el extractor NO pasa por la degradación del Verificador (que solo toca el primario)
+                # → acá se degrada el `tipo` persistido: DURO solo si es mecánico (triple completo). Cierra el hueco.
+                "tipo": "DURO" if mecanico else "BLANDO",
+                "consecuencia": getattr(f, "consecuencia", "REVISION") or "REVISION",
                 "clase": "mecanico" if mecanico else "revision", "principal": principal, "estado": "OK"}
     fals = getattr(dossier, "falsador", None)
     falsadores = ([_fals_dict(fals, True)] if fals else []) + [

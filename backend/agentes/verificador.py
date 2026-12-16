@@ -411,10 +411,13 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
     if mc and pack is not None:
         rec_metric = {"ebitda": "ebitda_proxy_record_fy", "revenue": "revenue_record_fy"}.get(
             getattr(uw, "mid_cycle_tipo", None))
-        rec = getattr(pack.get(rec_metric), "value", None) if rec_metric else None
-        if rec is not None and rec > 0 and mc > rec * 1.05:
-            notas.append(f"mid-cycle {uw.mid_cycle_tipo} ${mc / 1e6:,.0f}M SUPERA el récord histórico "
-                         f"${rec / 1e6:,.0f}M de la serie — no es normalización sino expansión (revisar)")
+        if rec_metric is None:        # self-review: valor sin tipo → el guard quedaba mudo; marcarlo
+            notas.append(f"mid-cycle ${mc / 1e6:,.0f}M declarado SIN tipo (ebitda/revenue) → no verificable vs récord")
+        else:
+            rec = getattr(pack.get(rec_metric), "value", None)
+            if rec is not None and rec > 0 and mc > rec * 1.05:
+                notas.append(f"mid-cycle {uw.mid_cycle_tipo} ${mc / 1e6:,.0f}M SUPERA el récord histórico "
+                             f"${rec / 1e6:,.0f}M de la serie — no es normalización sino expansión (revisar)")
 
     # ① (doc 100) — confirmaciones de filing no comprobables. Central → REVIEW (no FAIL: no probamos que esté mal,
     # solo que no se puede dar por confirmado); no-central → nota.

@@ -263,7 +263,13 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
         # Emitir el acumulado MÁS RECIENTE (_ytd) + el TTM (FY − YTD del año previo + YTD actual) → el flujo del
         # período queda visible/verificable.
         from datetime import timedelta as _tdelta
-        ytd = _pit(ents, as_of, anual=False)
+        # re-audit self-review: NO usar _pit(anual=False) suelto — en métricas de P&L el 10-Q taguea el 3M standalone
+        # Y el YTD acumulado con el MISMO end/filed → el desempate de max(end,filed) es arbitrario y podía tomar el
+        # trimestre y etiquetarlo "acumulado". Tomar explícitamente el end más reciente y, a igual end, la duración
+        # MÁS LARGA (= el acumulado YTD, no el trimestre).
+        cands_ytd = [e for e in ents if _d(e.get("filed")) and _d(e.get("end")) and _d(e.get("start"))
+                     and _d(e["filed"]) <= as_of]
+        ytd = max(cands_ytd, key=lambda e: (_d(e["end"]), (_d(e["end"]) - _d(e["start"])).days)) if cands_ytd else None
         s_ytd = _d(ytd.get("start")) if ytd else None
         e_ytd = _d(ytd.get("end")) if ytd else None
         if ytd and s_ytd and e_ytd:

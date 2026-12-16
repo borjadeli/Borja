@@ -179,6 +179,27 @@ def _facts_cashflow():
     }}}
 
 
+def _facts_pnl_dual():
+    # P&L: el 10-Q taguea el 3M standalone Y el 9M acumulado con el MISMO end/filed (caso que rompía el _ytd).
+    dur = lambda val, start, end, filed, form, fy, fp, accn: {  # noqa: E731
+        "val": val, "start": start, "end": end, "filed": filed, "form": form, "fy": fy, "fp": fp, "accn": accn}
+    return {"facts": {"us-gaap": {
+        "OperatingIncomeLoss": {"units": {"USD": [
+            dur(120, "2025-01-01", "2025-12-31", "2026-02-20", "10-K", 2025, "FY", "fy25"),
+            dur(90, "2026-01-01", "2026-09-30", "2026-11-05", "10-Q", 2026, "Q3", "9m26"),    # 9M acumulado
+            dur(30, "2026-07-01", "2026-09-30", "2026-11-05", "10-Q", 2026, "Q3", "q3only"),  # 3M standalone (mismo end/filed)
+        ]}},
+    }}}
+
+
+def test_ytd_toma_el_acumulado_no_el_trimestre():
+    # self-review (re-audit doc 101): cuando coexisten 3M y 9M con el mismo end/filed, _ytd debe tomar el 9M (duración
+    # más larga), no el trimestre discreto — antes el desempate era arbitrario y podía emitir el Q3 mal etiquetado.
+    pts = {p.metric: p for p in dp.fuente_xbrl("X", date(2026, 12, 1),
+                                               companyfacts_fn=lambda _c: _facts_pnl_dual(), cik_fn=lambda _t: "0")}
+    assert pts["operating_income_loss_ytd"].value == 90 and "9 meses" in pts["operating_income_loss_ytd"].note
+
+
 def test_cash_flow_ytd_y_ttm():
     # IA2 (re-audit doc 101): el cash flow en un 10-Q es acumulado YTD (9M), no trimestral. _ytd debe traer el 9M
     # más reciente (no el Q1), y _ttm = FY − YTD previo + YTD actual (así el flujo de 9M es visible/verificable).

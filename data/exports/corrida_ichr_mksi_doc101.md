@@ -138,3 +138,64 @@ un sistema de inversión."
 **Resumen disposición:** 2 arreglados (#2, #3) · 3 P0 a hacer (incluye #11, #12; #2 ya) · P1 (acceso a evidencia, memos
 congelados, **correr el PM**) · resto flag/medición. Ninguno exige reconstruir agentes ni ② verificación económica.
 
+---
+
+# RE-AUDITORÍA IA2 (2026-12-16) — hallazgos nuevos + convergencias
+
+IA2 recalculó los puentes de ficha desde lo extraído (ICHR da exacto; MKSI bull +6% por las 4,1M acciones del convertible
+que la extracción perdió) y **buscó en la web las dos "brechas mayores" que los memos dejaron abiertas — las cerró con 3
+búsquedas**, probando que eran accesibles.
+
+**Convergencias con IA1 (alta confianza):**
+- **Vigencia sobre datos históricos** = el fix FY que ya hice (`3b0b2f6`). IA2: "comparar el período del dato con el último
+  período disponible, no la fecha de presentación". ✓ HECHO.
+- **Criterio de validación / "la prueba no puede fallar"**: ambas acciones quedan no-comprables por 3 caminos a la vez
+  (REVIEW + watchlist + bajo hurdle). No prueba nada si el experimento está sobredeterminado. ✓ veredicto ya corregido.
+- **Correr el PM** (la validación que falta) + **no-GAAP: exigir la versión GAAP cuando existe** (ICHR margen bruto GAAP
+  del 3T está en XBRL: 52,0/328,7 = 15,8%).
+- **No ② verificación económica** — pero SÍ chequeos deterministas baratos primero.
+
+**Hallazgos NUEVOS de IA2 (casi todos costo cero):**
+| # | Hallazgo | Sev | Disposición |
+|---|----------|-----|-------------|
+| 16 | **CONTROL POSITIVO ausente** — nunca se probó que un nombre que DEBERÍA ser comprable salga PASS + VIGENTE. Si no puede, el candado es una pared y el sistema se va a caja sin avisar | **P0** | **A HACER** — correr un nombre comprable de control. Crítico: sin esto no sabemos si el sistema puede decir "sí". |
+| 17 | **El Verificador solo mira los ~8-10 claims extraídos**; los números que sostienen la valuación (términos del convertible, historia de EBITDA de memoria, comparables) viven solo en la PROSA del memo y nadie los verifica | **P0** | **A DISEÑAR** — casi todos los centrales apuntan a URLs de sec.gov → chequear contra el documento con el cliente EDGAR que YA existe, sin depender de que el modelo cite. Costo $0 (EDGAR gratis). |
+| 18 | **Mid-cycle > récord** sin marcar: la métrica obligatoria guardada de MKSI es "EBITDA mid-cycle $1,25-1,45B" pero el propio §4 dice promedio $0,96B / récord $1,04B / "es expansión, no normalización" (el error clase doc 100, ahora en el campo que se GUARDA) | **P0** | **A HACER** — chequeo determinista $0: si el mid-cycle supera el récord de la serie del pack, marcar. |
+| 19 | **Data pack: flujo de caja trimestral mal** — los `*_q` de cash flow son siempre del 1T (en los 10-Q el flujo es acumulado YTD) → el pack nunca muestra 6/9 meses → de ahí el "no verifiqué el flujo de 9M" (que SÍ está: $588M OCF 9M en el 10-Q citado) | **P0** | **A HACER** — emitir el acumulado YTD + TTM. |
+| 20 | **Override de caja no vence** con un filing de período posterior (bloquea la confirmación de c4) | P1 | **A HACER** — que el override venza cuando llega un filing posterior. |
+| 21 | **Hurdle distinto en cada memo** (15% ICHR, 12% MKSI) — el hurdle del IPS no llega al Turno 1 | P1 | **A HACER** — inyectar el hurdle del IPS al prompt del Turno 1. |
+| 22 | **max_uses sigue en 6** (`analista.py:50`) — el cap de búsquedas causó las "brechas mayores" que IA2 cerró con 3 búsquedas | P1 | **A HACER** — subir max_uses. |
+| 23 | **Datos rancios fuera de liquidez**: D&A de MKSI es de 2013 (→ sin D&A no hay ebitda_proxy → historia de memoria), antidilutivas 2017, recompras ICHR 2020/22 | P1 | **ABIERTO** — tags alternativos de D&A + no combinar períodos incompatibles en cálculos materiales. |
+| 24 | **cited_text en castellano/paráfrasis** ("Ingresos récord de $1.413M" — ningún filing en inglés lo contiene); el chequeo literal no corre (sin citas nativas + omite <25 chars) | P1 | Ligado a #17 (verificar contra el doc SEC resuelve esto de raíz). |
+| 25 | **Múltiplos opuestos para el mismo ciclo** (MKSI bear 9x vs ICHR bear 15x); "pérdida permanente" mal usado (es precio en el valle, no pérdida permanente) | BAJO | Juicio del PM, no bug duro (alinea con IA1 #8). |
+| 26 | Nota interna pegada al memo de MKSI ("Unit fix (EV in \$B → shares in M)") | TRIVIAL | Limpieza de prompt. |
+
+**Postura LOCK de IA2:** LOCK de la MECÁNICA del Analista (dos turnos · memo persistido · `leer_memo` · EV/liquidez). NO
+LOCK de las reglas del Verificador ni de "no ②" hasta tener: (a) **control positivo en PASS**, (b) **PM corrido con la
+posición de ICHR**, (c) **varianza de 3 corridas** (mismo prompt, mismo día — si el CAGR oscila ±3-4 pts, cualquier nombre
+entre 11% y 19% cruza el hurdle por azar).
+
+---
+
+# SÍNTESIS IA1 + IA2 — plan consolidado (lo que AMBAS endosan)
+
+**Ya hecho:** fix FY (#2, triple convergencia) · criterio de validación corregido · error de probs MKSI (#3).
+
+**P0 — costo cero, quirúrgico (ambas IAs):**
+1. Persistir el memo aunque falle la extracción (#11).
+2. No rellenar con ceros insumos materiales desconocidos / campos de juicio nullables (#12).
+3. Chequeo "mid-cycle > récord de la serie" → marcar (#18).
+4. Emitir cash flow YTD + TTM en el pack (#19).
+5. Inyectar el hurdle del IPS al Turno 1 (#21) · subir max_uses (#22) · cita literal URL+fragmento (#10).
+
+**P0 — la validación que falta (ambas IAs, necesita crédito):**
+6. **Control positivo**: un nombre comprable → ¿sale PASS + VIGENTE? (#16).
+7. **Correr el PM** sobre ICHR/MKSI (#4).
+8. **Varianza**: 3 corridas mismo prompt mismo día (#15).
+
+**P1 — más trabajo, alto valor, $0 de API:**
+9. Verificar los centrales contra el documento SEC vía EDGAR (#17) — resuelve de raíz el "números en la prosa sin verificar" + las citas-paráfrasis (#24).
+10. Acceso a evidencia de instrumentos (términos del convertible) (#5) · override vence con filing posterior (#20) · tags D&A (#23).
+
+**NO hacer (ambas IAs explícitas):** ② agente de verificación económica · rediseñar el Analista.
+

@@ -173,6 +173,7 @@ class _Dossier:
     falsador: _Fals
     dilucion_esperada_pct: float
     negocio_y_posicion_cuello: str = "Proveedor líder del cuello X."
+    memo_incompleto: bool = False
 
 
 # ----------------------------------------------------------------- Fase 2 (doc 83): resolver de instrumentos (MP)
@@ -294,6 +295,18 @@ def test_ficha_limpia_nace_vigente():
     f = backfill_desde_dossier("AAA", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert f.datos_conflicted is False
     assert f.estado == "VIGENTE"
+
+
+def test_extraccion_incompleta_no_produce_ficha_comprable():
+    # P0.3 (doc 101): un memo del Turno 1 truncado/sin COMPROMISOS no debe producir una valuación "limpia". La ficha
+    # cae en datos_conflicted (nace EN_REVISION, NO comprable), aunque numéricamente no haya conflicto de deuda.
+    dossier = _Dossier(_Inv("satelite"),
+                       [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
+                       _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0, memo_incompleto=True)
+    f = backfill_desde_dossier("ZZZ", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert f.extraccion_incompleta is True
+    assert f.datos_conflicted is True       # cae en el carril de datos no confiables
+    assert f.estado == "EN_REVISION"         # NO VIGENTE → el candado la excluye de comprable
 
 
 def test_reconciliacion_deuda_incluye_convertibles_en_deuda():

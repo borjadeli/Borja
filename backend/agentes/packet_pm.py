@@ -134,9 +134,11 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
         zona = f.latido.zona if f.latido else None
         if zona == "COMPRA":
             if getattr(f, "datos_conflicted", False):    # doc 80: datos no confiables → re-verificar, NO entrada
+                motivo = ("EXTRACCIÓN INCOMPLETA (el análisis del Analista se truncó; los campos pueden no reflejar "
+                          "el memo completo)" if getattr(f, "extraccion_incompleta", False)
+                          else "DATOS CONFLICTED (acciones feed≠XBRL)")
                 pack.alertas.append({"ticker": tku, "tipo": "datos",
-                                     "detalle": f"{tku} en zona COMPRA pero DATOS CONFLICTED (acciones feed≠XBRL) "
-                                                f"— re-verificar antes de entrar"})
+                                     "detalle": f"{tku} en zona COMPRA pero {motivo} — re-verificar antes de entrar"})
             else:
                 pack.banca_en_zona.append(_resumen_de_ficha(f, peso=0.0))
                 pack.alertas.append({"ticker": tku, "tipo": "entrada", "detalle": f"{tku} ficha en zona COMPRA"})

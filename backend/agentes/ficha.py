@@ -114,6 +114,8 @@ class Ficha:
                                         # (triangulación 2ª IA): el poller compara eventos contra max(conocido_hasta,
                                         # fecha_deep) → un re-deep frena el loop de EN_REVISION; da TTL a extranjeros sin XBRL
     datos_conflicted: bool = False      # r9: banderas CONFLICTED (acciones feed≠XBRL, etc.) → NO comprable sin re-verificar
+    extraccion_incompleta: bool = False  # doc 101 P0.3: el memo del Turno 1 se truncó/no cerró → los campos
+                                        # estructurados pueden no reflejar el análisis completo; cae en datos_conflicted
     contexto_sectorial_legacy: bool = False   # doc 99: dossier anterior al marco sectorial (posición en 'cuello', NO en
                                         # sector/cadena de valor) → el PM lo trata con cautela y puede pedir re-deep
     # reloj RÁPIDO (del código) — None hasta recalcular
@@ -442,6 +444,12 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         if d_inv > 0 and d_inv > d_pack_gross * 1.20:
             deuda_neta = d_inv - caja
             datos_conflicted = True
+    # P0.3 (doc 101): si el memo del Turno 1 se truncó o no cerró COMPROMISOS, los campos estructurados pueden no
+    # reflejar el análisis completo → la ficha NO debe figurar como valuación limpia/comprable. Cae en el carril
+    # datos_conflicted (nace EN_REVISION, el packet la marca "NO entrada", el candado la excluye de comprable).
+    extraccion_incompleta = bool(getattr(dossier, "memo_incompleto", False))
+    if extraccion_incompleta:
+        datos_conflicted = True
     fals = getattr(dossier, "falsador", None)
     falsadores = []
     if fals:
@@ -471,7 +479,8 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         escenarios=escen, dilucion_total=dil, deuda_neta=deuda_neta, acciones=acciones, caja=caja,
         instrumentos=instrumentos,
         falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=fdeep,
-        datos_conflicted=datos_conflicted, contexto_sectorial_legacy=legacy_sector,
+        datos_conflicted=datos_conflicted, extraccion_incompleta=extraccion_incompleta,
+        contexto_sectorial_legacy=legacy_sector,
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
         variant=(_variant_a_dict(getattr(dossier, "variant", None))),
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])

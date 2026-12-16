@@ -305,6 +305,8 @@ class Dossier(BaseModel):
     memo: str | None = None                           # doc 101 PENSAR→EXTRAER: el análisis en PROSA del Turno 1
     #   (fuente de verdad del razonamiento; los campos estructurados se EXTRAEN de acá en el Turno 2). None = legacy
     #   (dossier de un solo turno). El PM lo lee vía `leer_memo`; el Verificador lo usa para checkear anclas.
+    memo_incompleto: bool = False                     # doc 101 P0.3: el Turno 1 se truncó o no cerró COMPROMISOS →
+    #   los campos estructurados pueden no reflejar el memo completo. La ficha nace datos_conflicted (NO comprable).
     conviccion_0_1: float = Field(ge=0, le=1)
 
     @property

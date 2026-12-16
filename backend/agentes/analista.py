@@ -391,6 +391,7 @@ class Analista:
         res.memo_incompleto = memo_incompleto
         if res.dossier is not None:
             res.dossier.memo = memo
+            res.dossier.memo_incompleto = memo_incompleto   # P0.3: persiste la bandera al cache → ficha
         return res
 
     def actualizar(self, ticker: str, dossier_previo: Dossier, *, data_pack: DataPack,

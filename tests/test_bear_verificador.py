@@ -84,6 +84,17 @@ def test_cita_literal_tolera_reformateo_numerico():
     assert r.veredicto == "pass"
 
 
+def test_cita_literal_exige_misma_url():
+    # re-audit doc 101 (IA1 5.3): el chequeo compara el PAR url+fragmento. Una cita nativa de OTRA URL con el mismo
+    # fragmento ya NO valida el claim (antes bastaba el fragmento suelto → una cita inventada se auto-validaba).
+    from backend.agentes.verificador import cita_es_literal
+    frag = "the company reported revenue of $676 million in the third quarter"
+    assert cita_es_literal(frag, "https://sec.gov/a",
+                           [{"url": "https://sec.gov/a", "cited_text": f"...{frag}, up..."}]) is True
+    assert cita_es_literal(frag, "https://sec.gov/a",
+                           [{"url": "https://otra.com/x", "cited_text": f"...{frag}, up..."}]) is None
+
+
 def test_cita_nativa_corta_no_ancla_literal():
     # re-audit doc 101 (BUG-3, laxitud): una cita nativa corta (nombre propio, < umbral) NO debe anclar como literal
     # un cited_text fabricado y largo que la contenga. Antes `n in q` la daba por válida.

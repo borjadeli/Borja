@@ -25,6 +25,21 @@ _PROMPT = (Path(__file__).resolve().parent.parent.parent / "prompts" / "analista
 # manual de campos + emitir_dossier); el memo va en el mensaje de usuario. Separar los turnos evita que una
 # truncación de la emisión tire el deep (bug MKSI) y saca el "manual de 40 campos" del system de la investigación.
 _PROMPT_METODO = (Path(__file__).resolve().parent.parent.parent / "prompts" / "analista_metodo.md").read_text()
+_MEMO_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "memos_turno1"
+
+
+def _persistir_memo_turno1(ticker: str, memo: str, incompleto: bool) -> None:
+    """Re-audit doc 101 (IA1 6.1): guardar el memo del Turno 1 a disco APENAS sale, ANTES de la extracción — así el
+    deep pagado no se pierde aunque el Turno 2 falle del todo (dossier=None) o el proceso muera. Best-effort (nunca
+    interrumpe el análisis). El memo es la profundidad; el dossier es solo el índice extraído de acá."""
+    try:
+        _MEMO_DIR.mkdir(parents=True, exist_ok=True)
+        marca = "INCOMPLETO" if incompleto else "ok"
+        (_MEMO_DIR / f"{ticker.upper()}_{date.today().isoformat()}.md").write_text(
+            f"<!-- memo Turno 1 · {ticker.upper()} · {date.today().isoformat()} · extraccion={marca} -->\n{memo}",
+            encoding="utf-8")
+    except Exception:  # noqa: BLE001 — persistir el memo nunca debe romper el análisis
+        _log.warning("analista: no se pudo persistir el memo de %s a disco (best-effort)", ticker)
 # Versionado por HASH del prompt (doc 100 P0.4, igual que el PM): cada cambio del prompt bumpea la versión
 # solo → queda marcado antes/después en el ledger y la migración puede detectar dossiers con metodología vieja
 # (el cambio de reglas de rigor financiero NO se reflejaba porque la versión era una cadena fija). Prefijo
@@ -47,7 +62,9 @@ def es_marco_sectorial(prompt_version: str | None) -> bool:
 # está el alpha del análisis) SIGUE en Opus. Poné None para extraer también en Opus (el modelo del agente).
 EXTRACCION_MODEL: str | None = "claude-sonnet-5-5"
 
-WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 6}
+# re-audit doc 101 (IA2 §5): max_uses=6 cortaba la investigación — las dos "brechas mayores" (causa del drawdown,
+# términos del convertible) se cerraban con 2-3 búsquedas más, que el Analista no tenía. 6→10.
+WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 10}
 # delta-deep (doc 76): re-análisis barato → menos búsquedas (solo valida lo nuevo, no re-investiga de cero).
 DELTA_WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 4}
 
@@ -339,7 +356,13 @@ class Analista:
             f"=== MEMO MACRO ===\n{memo_macro or '(sin memo macro)'}\n\n"
             f"=== TASAS BASE DISPONIBLES (ancla de la P(bull); elegí UNA id o 'sin_muestra') ===\n"
             f"{_tabla_tasas_base()}\n\n"
-            f"Investigá con web_search y escribí el MEMO (secciones fijas + COMPROMISOS). NO hay tool de salida."
+            f"=== HURDLE DE BORJA (IPS, re-audit doc 101 IA2 §3) ===\n"
+            f"El rendimiento anual mínimo exigido NO lo inventás vos: sale del IPS, por clase — core 12% · satélite "
+            f"15% · especulativa/watchlist 20% (mínimo absoluto 8%). Compará el CAGR del valor esperado contra el "
+            f"hurdle de la clase que le asignás; NO uses un hurdle propio distinto en cada análisis.\n\n"
+            f"Investigá con web_search y escribí el MEMO (secciones fijas + COMPROMISOS). NO hay tool de salida. "
+            f"El memo es el ANÁLISIS FINAL: no vuelques notas internas de scratch/sanity (ej. chequeos de unidad "
+            f"'EV in $B → shares in M') en el texto."
         )
         memo, fuentes, citas, memo_incompleto, meta1 = self.ag.investigar(
             system=_PROMPT_METODO, user=user_t1, tools=[WEB_SEARCH_TOOL], max_tokens=max_tokens_memo)
@@ -351,6 +374,9 @@ class Analista:
         if memo_incompleto or "COMPROMISO" not in memo.upper():
             memo_incompleto = True
             _log.warning("analista: Turno 1 de %s INCOMPLETO (truncado/sin COMPROMISOS) → ficha marcada no confiable", ticker)
+        # IA1 6.1 (re-audit doc 101): persistir el memo a disco ACÁ, antes de extraer → el deep pagado no se pierde
+        # aunque el Turno 2 falle del todo o el caller descarte el resultado (orquestador/drenar con dossier=None).
+        _persistir_memo_turno1(ticker, memo, memo_incompleto)
 
         # Turno 2: extraer el dossier estructurado del MEMO (sin web; si trunca, el memo ya está salvado).
         # doc 101 nivel B: las CITAS nativas (url + cited_text) son la procedencia REAL → cada claim cita una URL

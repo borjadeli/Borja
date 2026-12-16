@@ -80,19 +80,27 @@ def _norm_cita(s: str | None) -> str:
     return re.sub(r"(\d)\s+([mbk])\b", r"\1\2", t)      # "676 m" → "676m"
 
 
-def cita_es_literal(cited_text: str | None, citas_nativas: list[dict] | None) -> bool | None:
+def cita_es_literal(cited_text: str | None, source_url: str | None,
+                    citas_nativas: list[dict] | None) -> bool | None:
     """P1.2 (doc 101): ¿el `cited_text` que el Analista puso en un claim es LITERALMENTE uno de los fragmentos que
-    web_search devolvió (citas nativas)? Guarda contra citas inventadas/parafraseadas (caso ICHR: URLs fabricadas).
-    Devuelve True/False, o None si no es chequeable (sin citas nativas, o el fragmento es demasiado corto → fail-open).
-    Match = el fragmento del claim es substring de una cita nativa, o viceversa (tolera recorte/extensión, NO reordenar
-    palabras: un literal-check debe fallar la paráfrasis)."""
+    web_search devolvió (citas nativas) PARA LA MISMA URL del claim? Guarda contra citas inventadas/parafraseadas.
+    Devuelve True/False, o None si no es chequeable (sin citas nativas de esa URL, o el fragmento es demasiado corto
+    → fail-open). Match = el fragmento del claim es substring de una cita nativa, o viceversa (tolera recorte/
+    extensión, NO reordenar palabras: un literal-check debe fallar la paráfrasis).
+    re-audit doc 101 (IA1 5.3): se compara el PAR url+fragmento — una cita nativa de OTRA URL no puede 'validar' el
+    cited_text de este claim (antes bastaba el fragmento suelto contra cualquier cita)."""
     if not citas_nativas:
         return None                                  # no hay con qué comparar (delta sin web / legacy) → fail-open
     q = _norm_cita(cited_text)
     if len(q) < _CITA_MIN_CHARS:
         return None                                  # muy corto para verificar significativamente
-    for c in citas_nativas:
-        n = _norm_cita(c.get("cited_text") if isinstance(c, dict) else None)
+    u = (source_url or "").strip().lower().rstrip("/")
+    nativas_url = [c for c in citas_nativas
+                   if isinstance(c, dict) and (c.get("url") or "").strip().lower().rstrip("/") == u]
+    if not u or not nativas_url:
+        return None                                  # el claim no cita URL, o no hay cita nativa de ESA URL → fail-open
+    for c in nativas_url:
+        n = _norm_cita(c.get("cited_text"))
         # la cita nativa que matchea también debe ser un span sustancial (≥ _CITA_MIN_CHARS): si no, un fragmento
         # nativo corto (un nombre propio / cifra suelta) sería substring de un cited_text fabricado y largo y lo
         # daría por literal (laxitud señalada en la re-audit doc 101). Simétrico con el umbral del lado del claim.
@@ -321,7 +329,7 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         # (el número cuadra con NUESTRO filing) → ahí la literalidad de la frase es irrelevante. Fail-open si no
         # hay citas nativas (delta sin web / legacy) o el fragmento es muy corto.
         if not (contraste is not None and contraste.ok):
-            literal = cita_es_literal(c.cited_text, citas_nativas)
+            literal = cita_es_literal(c.cited_text, c.source_url, citas_nativas)
             if literal is False:
                 if es_central:
                     hay_review = True

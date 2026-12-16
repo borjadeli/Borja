@@ -344,14 +344,27 @@ def fuente_calculadoras(ticker: str, as_of: date, puntos: list[DataPoint]) -> li
 
     # liquidez = recursos líquidos reales = (combinado caja+ST | caja + ST) + valores negociables noncurrent
     # (ladder de tesorería). Arregla el bug del smoke: MP salía $429M (solo caja) vs $1.452,6M reales. doc 72.
-    liq_comp = [combined] if (combined and combined.value is not None) else \
-               [p for p in (cash, sti) if p and p.value is not None]
+    _cands = [combined] if (combined and combined.value is not None) else \
+             [p for p in (cash, sti) if p and p.value is not None]
     if lti and lti.value is not None:
-        liq_comp.append(lti)
+        _cands.append(lti)
+    # P0.4 (IA1/IA2): un componente de BALANCE de un período VIEJO (p.ej. ST investments de 2018) NO se suma a la
+    # caja de hoy — inflaba la liquidez/EV (MKSI +$219,8M del 2018; ICHR +$98,7M del 2021). Solo entran los
+    # componentes cuyo `period_end` está cerca (±120d) del balance MÁS RECIENTE entre ellos; el rancio queda AFUERA.
+    _ref_pe = max((p.period_end for p in _cands if getattr(p, "period_end", None)), default=None)
+
+    def _mismo_balance(p) -> bool:
+        pe = getattr(p, "period_end", None)
+        return _ref_pe is None or pe is None or abs((_ref_pe - pe).days) <= 120
+    liq_comp = [p for p in _cands if _mismo_balance(p)]
+    rancios = [p.metric for p in _cands if not _mismo_balance(p)]
     liq_val = sum(p.value for p in liq_comp) if liq_comp else None
     if liq_val is not None:
-        out.append(DataPoint.derivado(tk, "liquidez", round(liq_val, 0), unit="USD", formula_id="liquidez:v1",
-                                      insumos=liq_comp, note="caja + valores negociables (ST + ladder de tesorería)"))
+        nota = "caja + valores negociables (ST + ladder de tesorería)"
+        if rancios:
+            nota += f" — EXCLUIDOS por rancios (balance viejo): {', '.join(rancios)}"
+        out.append(DataPoint.derivado(tk, "liquidez", round(liq_val, 0), unit="USD", formula_id="liquidez:v2",
+                                      insumos=liq_comp, note=nota))
 
     # quema REAL de caja = flujo operativo − capex (capex positivo = salida). En capital-intensivas el capex
     # DOMINA la quema; medir solo con opex sobreestima la pista (bug del smoke MP/OKLO, doc 72). El runway usa

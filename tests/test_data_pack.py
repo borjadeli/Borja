@@ -333,3 +333,15 @@ def test_historia_emite_serie_y_no_contamina_el_proxy_de_freshness():
     assert m["ebitda_proxy_historia_fy"].value == 152_500_000.0           # (100+30)+(140+35) /2 = (130+175)/2
     xbrl_knowns = [p.known_at for p in pts if "xbrl" in (p.source.name or "").lower()]
     assert date(2026, 10, 26) not in xbrl_knowns                          # la serie (known_at hoy) queda afuera
+
+
+def test_calc_liquidez_excluye_componente_rancio_por_period_end():
+    # P0.4 (IA1/IA2): un ST investments de un balance VIEJO (2018) NO se suma a la caja de hoy (2026) → afuera.
+    from backend.agentes.provenance import DataKind, DataPoint, Source
+    def mk(metric, val, pe):
+        return DataPoint(entity="MKSI", metric=metric, value=val, unit="USD", kind=DataKind.ORIGINAL,
+                         source=Source(name="SEC XBRL"), period_end=pe, known_at=date(2026, 11, 2))
+    pts = [mk("cash", 676e6, date(2026, 9, 30)), mk("short_term_investments", 219.8e6, date(2018, 12, 31))]
+    liq = next(p for p in dp.fuente_calculadoras("MKSI", date(2026, 11, 2), pts) if p.metric == "liquidez")
+    assert liq.value == 676e6                                   # el ST de 2018 queda AFUERA (no 895,8M)
+    assert "short_term_investments" in (liq.note or "")         # y la exclusión queda registrada

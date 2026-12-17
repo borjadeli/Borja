@@ -265,6 +265,16 @@ def _render_pack(pack: DataPack) -> str:
               if p.known_at is not None and "xbrl" in (p.source.name or "").lower()]
     if knowns:
         lineas.append(f"(último filing periódico disponible: {max(knowns)})")
+    # Barrido determinista de EVENTOS MATERIALES posteriores al último filing periódico (auditoría IA1+IA2): el
+    # Analista DEBE citarlos o descartarlos explícitamente — no puede omitir una emisión / adquisición / guía / venta
+    # que está en un 8-K/6-K/424B reciente. Sin esto se perdieron Ophir $650M, la emisión de BELFB, Enercon, etc.
+    ev = getattr(pack, "eventos_recientes", None) or []
+    if ev:
+        lineas.append("\n⚠ EVENTOS MATERIALES DESDE EL ÚLTIMO FILING PERIÓDICO (8-K/6-K/424B/S-3) — citá o descartá "
+                      "CADA UNO (emisiones, adquisiciones, deuda, recompras, guía en EX-99, management):")
+        for e in ev[:20]:
+            it = f" items {e['items']}" if e.get("items") else ""
+            lineas.append(f"  · {e.get('tipo','?')} {e.get('fecha','?')}{it} — {e.get('url','')}")
     return "\n".join(lineas)
 
 

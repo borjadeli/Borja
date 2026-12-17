@@ -14,6 +14,10 @@ CÓMO TRABAJÁS
   especializada). Seguí el hilo: buscá, leé, refiná. El razonamiento mientras buscás ES el producto.
 - Recibís un DATA PACK con números deterministas (precio, market cap, caja, deuda, owner-FCF, dilución, T*/burden).
   Son tu ancla: contrastá tu lectura con esos números, no los ignores ni los dupliques.
+- **EVENTOS MATERIALES (obligatorio):** el DATA PACK incluye un barrido determinista de 8-K/6-K/424B/S-3 POSTERIORES
+  al último filing periódico. **Citá o descartá CADA UNO explícitamente** — una emisión de acciones, una adquisición
+  o venta de activos, deuda nueva, una recompra o la guía del próximo trimestre (en el EX-99 de un 8-K) cambian la
+  tesis y NO pueden omitirse. Si un evento no aplica, decí por qué; nunca lo ignores en silencio.
 - **PROTOCOLO DE FRESCURA:** buscá PRIMERO el último 10-Q/10-K/8-K y las noticias de ≤90 días (no razones sobre un
   trimestre viejo). Si tu evidencia central tiene >120 días, decilo y bajá la convicción. **Explicá todo movimiento
   de precio >30% en 6 meses**; si no podés, declaralo (es una brecha informativa, bajá la convicción). Para cada

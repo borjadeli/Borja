@@ -100,6 +100,10 @@ class DataPack(BaseModel):
     ticker: str
     as_of: date
     puntos: list[DataPoint] = Field(default_factory=list)
+    # Barrido determinista de EVENTOS MATERIALES posteriores al último filing periódico (8-K/6-K/424B/S-3):
+    # cada dict = {tipo, fecha, items, url}. El Analista debe CITARLOS o DESCARTARLOS (auditoría IA1+IA2 2026-12-17:
+    # omitió Ophir $650M, la emisión de BELFB, la compra de Enercon, la guía Q4 — todo en filings recientes).
+    eventos_recientes: list[dict] = Field(default_factory=list)
 
     def visible_en(self, t: date) -> list[DataPoint]:
         """Anti look-ahead: solo los datapoints conocidos públicamente al tiempo t."""

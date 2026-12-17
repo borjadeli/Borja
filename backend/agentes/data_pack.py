@@ -41,6 +41,36 @@ def ultimo_filing_periodico(puntos: list[DataPoint]) -> date | None:
     return max(fechas) if fechas else None
 
 
+# Tipos de filing que señalan un EVENTO MATERIAL (no periódico): 8-K/6-K (hechos relevantes, incl. earnings y guía en
+# EX-99.1 vía items 2.02/7.01/8.01) y 424B/S-3 (emisión/registro de capital). Barrido para que el Analista no omita
+# eventos posteriores al último 10-Q/20-F (auditoría IA1+IA2: Ophir $650M, emisión BELFB, Enercon, recompra MKSI $500M).
+_FORMS_MATERIALES = ("8-K", "8-K/A", "6-K", "6-K/A", "424B3", "424B4", "424B5", "S-3", "S-3/A")
+
+
+def barrido_eventos_materiales(ticker: str, desde: "date | None", *, get_filings_fn=None, dias: int = 150) -> list[dict]:
+    """Lista DETERMINISTA de filings materiales (8-K/6-K/424B/S-3) POSTERIORES al último filing periódico, para que
+    el Analista los CITE o DESCARTE. Best-effort: si EDGAR no responde, devuelve [] (no tumba el pack)."""
+    try:
+        from backend.services.edgar import get_recent_filings
+        recientes = (get_filings_fn or get_recent_filings)(ticker, tipos=_FORMS_MATERIALES, dias=dias)
+    except Exception:  # noqa: BLE001
+        return []
+    out: list[dict] = []
+    for r in recientes or []:
+        f = getattr(r, "fecha", None)
+        fd = f.date() if hasattr(f, "date") else f
+        items = (getattr(r, "items", "") or "")
+        # El 8-K de RESULTADOS (item 2.02) suele ir JUNTO o justo ANTES del 10-Q, pero su EX-99.1 trae la GUÍA del
+        # próximo trimestre (que NO está en el 10-Q) → se incluye aunque sea pre-periódico (IA2: 'leer el EX-99.1').
+        es_earnings = "2.02" in items
+        if desde is not None and fd is not None and fd <= desde and not es_earnings:
+            continue   # pre-periódico y NO es el release de resultados → ya cubierto por el 10-Q/20-F
+        out.append({"tipo": getattr(r, "tipo", "?"), "fecha": (fd.isoformat() if fd else None),
+                    "items": items, "url": (getattr(r, "url", "") or "")})
+    out.sort(key=lambda d: d.get("fecha") or "", reverse=True)
+    return out
+
+
 def fuente_mercado(ticker: str, as_of: date, *, snapshot_fn: Callable | None = None,
                    fx_fn: Callable | None = None) -> list[DataPoint]:
     """Precio, market cap, ADV y shares del feed de mercado (ORIGINAL). Deriva market_cap = precio×shares
@@ -876,10 +906,11 @@ def aplicar_overrides(ticker: str, as_of: date, puntos: list[DataPoint]) -> list
 
 
 def ensamblar(ticker: str, *, as_of: date | None = None, fuentes: list[Fuente] | None = None,
-              fuentes_derivadas: list[FuenteDerivada] | None = None) -> DataPack:
+              fuentes_derivadas: list[FuenteDerivada] | None = None, eventos_fn=None) -> DataPack:
     """Reúne el DataPack en dos fases: ORIGINAL (mercado, XBRL) y luego DERIVADAS (calculadoras sobre los
     puntos ya reunidos). Una fuente que falla NO tumba el pack (se loguea) — best-effort, declara lo que tiene."""
     as_of = as_of or date.today()
+    usa_defaults = fuentes is None        # ensamblaje de producción → dispara el barrido de eventos (EDGAR, cacheado)
     fuentes = fuentes if fuentes is not None else FUENTES_DEFAULT
     fuentes_derivadas = fuentes_derivadas if fuentes_derivadas is not None else FUENTES_DERIVADAS_DEFAULT
     puntos: list[DataPoint] = []
@@ -894,4 +925,13 @@ def ensamblar(ticker: str, *, as_of: date | None = None, fuentes: list[Fuente] |
             puntos.extend(fd(ticker, as_of, puntos))
         except Exception as e:  # noqa: BLE001
             log.warning("fuente derivada %s falló para %s: %s", getattr(fd, "__name__", fd), ticker, e)
-    return DataPack(ticker=ticker.upper(), as_of=as_of, puntos=puntos)
+    # Barrido de eventos materiales posteriores al último filing periódico (auditoría IA1+IA2). Solo en el
+    # ensamblaje de producción (fuentes default) o si el caller inyecta `eventos_fn` (tests): un test con fuentes
+    # stub no debe pegarle a EDGAR por el barrido. Best-effort: nunca tumba el pack.
+    eventos: list[dict] = []
+    if usa_defaults or eventos_fn is not None:
+        try:
+            eventos = barrido_eventos_materiales(ticker, ultimo_filing_periodico(puntos), get_filings_fn=eventos_fn)
+        except Exception as e:  # noqa: BLE001
+            log.warning("barrido de eventos materiales falló para %s: %s", ticker, e)
+    return DataPack(ticker=ticker.upper(), as_of=as_of, puntos=puntos, eventos_recientes=eventos)

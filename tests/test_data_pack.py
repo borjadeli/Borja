@@ -414,3 +414,36 @@ def test_calc_emite_fcf_explicito():
     pts = [_dp_in("cash_used_ops", 588e6, date(2026, 11, 2)), _dp_in("capex", 40e6, date(2026, 11, 2))]
     der = {p.metric: p for p in dp.fuente_calculadoras("MKSI", date(2026, 11, 2), pts)}
     assert der["fcf"].value == 548e6                            # 588 − 40, explícito
+
+
+def test_barrido_eventos_filtra_por_ultimo_periodico():
+    """#1 auditoría IA1+IA2: el barrido lista solo filings materiales POSTERIORES al último filing periódico."""
+    from datetime import datetime
+    from types import SimpleNamespace as NS
+    filings = [
+        NS(tipo="8-K",   fecha=datetime(2026, 12, 16), items="1.01,2.01", url="u1"),   # posterior → entra
+        NS(tipo="8-K",   fecha=datetime(2026, 10, 1),  items="5.02",      url="u2"),   # pre-periódico, NO earnings → fuera
+        NS(tipo="8-K",   fecha=datetime(2026, 10, 28), items="2.02,9.01", url="u2b"),  # pre-periódico pero EARNINGS (guía) → entra
+        NS(tipo="424B5", fecha=datetime(2026, 12, 10), items="",          url="u3"),   # posterior → entra
+    ]
+    ev = dp.barrido_eventos_materiales("X", date(2026, 11, 3), get_filings_fn=lambda *a, **k: filings)
+    fechas = {e["fecha"] for e in ev}
+    assert fechas == {"2026-12-16", "2026-12-10", "2026-10-28"}     # el 5.02 pre-periódico queda afuera; el earnings entra
+    assert ev[0]["fecha"] == "2026-12-16" and "1.01" in ev[0]["items"]   # ordenado desc por fecha
+
+
+def test_barrido_eventos_best_effort_sin_red():
+    """Si el fetch de filings falla, el barrido devuelve [] (no tumba el pack)."""
+    def _boom(*a, **k):
+        raise RuntimeError("edgar caído")
+    assert dp.barrido_eventos_materiales("X", date(2026, 11, 3), get_filings_fn=_boom) == []
+
+
+def test_ensamblar_no_dispara_barrido_con_fuentes_stub():
+    """Un test con fuentes inyectadas NO debe pegarle a EDGAR por el barrido (solo producción o eventos_fn explícito)."""
+    pack = dp.ensamblar("X", as_of=AS_OF, fuentes=[lambda t, a: []], fuentes_derivadas=[])
+    assert pack.eventos_recientes == []
+    from types import SimpleNamespace as NS
+    pack2 = dp.ensamblar("X", as_of=AS_OF, fuentes=[lambda t, a: []], fuentes_derivadas=[],
+                         eventos_fn=lambda *a, **k: [NS(tipo="8-K", fecha=date(2026, 12, 1), items="2.01", url="u")])
+    assert len(pack2.eventos_recientes) == 1 and pack2.eventos_recientes[0]["tipo"] == "8-K"

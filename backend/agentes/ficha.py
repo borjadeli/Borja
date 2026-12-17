@@ -540,16 +540,31 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         # COMPROMISOS? Si difieren >5% en algún escenario, la extracción perdió un flujo (dilución/FCF/recompra) o los
         # datos no cuadran (acciones/deuda) → conflicted (no una valuación limpia). Opt-in: solo si el Analista lo emitió.
         va = getattr(getattr(ficha, "puente", None), "valor_accion", None) or {}
+        # DENOMINADOR (IA2 r3): dividir por el MEMO (no por el máximo, que diluía el caso MKSI a 4,9%), con piso = 1%
+        # del precio → cubre el valor-cero sin diluir sub-$1 (pre-revenue). vm=None sigue sin evaluar.
+        peor = None   # escenario con el puente MÁS por DEBAJO del memo (para una sola nota, no spamear)
         for e in (getattr(dossier, "escenarios", None) or []):
             vm, vb = getattr(e, "valor_accion_memo", None), va.get(getattr(e, "nombre", None))
-            # ASIMETRÍA (IA1+IA2 r3): bloquear SOLO si el puente sale MÁS OPTIMISTA que el memo (vb > vm): ese es el
-            # riesgo (valuación inflada — caso MKSI bull $416,5 vs $396). Si es más conservador (vb < vm) → gap seguro,
-            # no bloquea. DENOMINADOR (IA2 r3): dividir por el MEMO (no por el máximo, que diluía el caso MKSI a 4,9%),
-            # con piso = 1% del precio → cubre el valor-cero sin diluir sub-$1 (pre-revenue). vm=None sigue sin evaluar.
-            if vm is not None and vb is not None and (vb - vm) / max(abs(vm), precio * 0.01) > 0.05:
+            if vm is None or vb is None:
+                continue
+            gap = (vb - vm) / max(abs(vm), precio * 0.01)
+            # ASIMETRÍA OPTIMISTA: el puente sale MÁS OPTIMISTA que el memo (vb > vm) → valuación inflada (caso MKSI
+            # bull $416,5 vs $396) → BLOQUEA (no comprable hasta reconciliar).
+            if gap > 0.05:
                 ficha.datos_conflicted = True
                 ficha.estado = "EN_REVISION"
+                peor = None
                 break
+            # SIMÉTRICO (auditoría IA2 2026-12-17): antes un puente MÁS PESIMISTA que el memo pasaba en SILENCIO —
+            # pero si el puente perdió un insumo (p.ej. el FCF acumulado de ICHR), la zona RECORTE/SALIDA puede ser
+            # ESPURIA. No bloquea (no infla el valor), pero se SURFACEA al PM para que no actúe la zona a ciegas.
+            if gap < -0.05 and (peor is None or gap < peor[0]):
+                peor = (gap, getattr(e, "nombre", "?"), vb, vm)
+        if peor is not None:
+            ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
+                f"puente↔memo ('{peor[1]}'): el puente valúa {abs(peor[0]) * 100:.0f}% por DEBAJO del memo "
+                f"(${peor[2]:.2f} vs ${peor[3]:.2f}) — posible insumo perdido en la extracción (FCF/flujo/dilución); "
+                f"la zona puede ser espuria, revisá antes de actuar"]
     return ficha
 
 

@@ -84,8 +84,9 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
                                # la marca EN_REVISION ante cualquier filing (incluido el 10-Q que el dossier acaba de leer).
                                conocido_hasta=datos.get("conocido_hasta"),
                                datos_conflicted=conflicted)
-    # observaciones del Verificador que NO gatean (procedencia no ideal, etc.) → viajan al PM como contexto.
-    f.notas_verificador = list(notas or [])
+    # observaciones que NO gatean → viajan al PM como contexto. EXTIENDE (no reemplaza): el backfill puede haber
+    # dejado notas (p.ej. puente↔memo pesimista, auditoría IA2) que deben sobrevivir junto a las del Verificador.
+    f.notas_verificador = list(getattr(f, "notas_verificador", None) or []) + list(notas or [])
     store.set(f)
     store.guardar()
     return f

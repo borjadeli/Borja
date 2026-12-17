@@ -334,9 +334,10 @@ def test_valor_accion_memo_divergente_marca_conflicted():
     escen[1].valor_accion_memo = vb * 0.7           # memo MÁS BAJO → el puente sale más optimista → conflicted (IA2 r3)
     f1 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert f1.datos_conflicted is True and f1.estado == "EN_REVISION"
-    escen[1].valor_accion_memo = vb * 1.3           # memo MÁS ALTO (puente conservador) → NO bloquea, solo gap seguro
+    escen[1].valor_accion_memo = vb * 1.3           # memo MÁS ALTO (puente PESIMISTA) → NO bloquea, pero SURFACEA nota (IA2 2026-12-17)
     fc = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert fc.datos_conflicted is False
+    assert any("DEBAJO del memo" in n for n in (fc.notas_verificador or []))   # simétrico: el gap pesimista se avisa
     escen[1].valor_accion_memo = vb                 # coincide → no conflicted
     f2 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert f2.datos_conflicted is False

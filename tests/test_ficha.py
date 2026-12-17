@@ -306,6 +306,24 @@ def test_dilucion_desconocida_con_instrumentos_marca_conflicted():
     assert f.datos_conflicted is True and f.estado == "EN_REVISION"
 
 
+def test_falsador_no_confirma_sobre_periodo_anterior():
+    # IA2 ronda 3: valor_fn devuelve (valor, period_end). Un falsador FY2027 NO confirma sobre un dato FY2026 aunque
+    # la fecha límite haya vencido (filing tardío / fecha mal puesta). Solo confirma cuando llega el dato FY2027.
+    from datetime import date
+    from backend.agentes.falsadores import confirmados_para_salida
+    fdict = {"id": "F", "metrica": "revenue", "operador": "<", "umbral": 1e9, "tipo": "DURO",
+             "periodo_objetivo": "2027", "fecha_limite": "2027-12-31", "fuente": "xbrl:revenue",
+             "consecuencia": "REVISION"}
+    class _Fi:
+        falsadores = [fdict]
+    out = confirmados_para_salida({"AAA": _Fi()}, valor_fn=lambda tk, m: (900e6, date(2026, 12, 31)),
+                                  hoy=date(2028, 1, 15))
+    assert out.get("AAA", []) == []                    # dato FY2026 < objetivo FY2027 → NO confirma (aunque venció)
+    out2 = confirmados_para_salida({"AAA": _Fi()}, valor_fn=lambda tk, m: (900e6, date(2027, 12, 31)),
+                                   hoy=date(2028, 1, 15))
+    assert any(x["id"] == "F" and x["estado"] == "CONFIRMED" for x in out2.get("AAA", []))  # llegó FY2027 e incumple
+
+
 def test_valor_accion_memo_divergente_marca_conflicted():
     # IA2 §2 (re-audit): si el valor por acción que el Analista calculó difiere >5% del puente → conflicted (caza
     # cualquier pérdida de extracción). Opt-in: solo si el Analista emitió valor_accion_memo.

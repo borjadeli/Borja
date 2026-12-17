@@ -540,12 +540,11 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         va = getattr(getattr(ficha, "puente", None), "valor_accion", None) or {}
         for e in (getattr(dossier, "escenarios", None) or []):
             vm, vb = getattr(e, "valor_accion_memo", None), va.get(getattr(e, "nombre", None))
-            # IA1 ronda 3: denominador ROBUSTO (max, piso 1) → el caso valor-cero NO se elude (vm=0 vs vb=30).
-            # IA2 ronda 3 (ASIMETRÍA): bloquear (conflicted = candado DURO) SOLO cuando el puente sale MÁS OPTIMISTA
-            # que el memo (vb > vm): ese es el riesgo (valuación inflada — caso MKSI bull $416,5 vs $396). Si el puente
-            # es MÁS conservador (vb < vm), es un gap pero del lado seguro → no se bloquea (evita el sistema demasiado
-            # restrictivo que marcó IA1). vm=None sigue sin evaluar (opt-in durante la migración).
-            if vm is not None and vb is not None and (vb - vm) / max(abs(vm), abs(vb), 1.0) > 0.05:
+            # ASIMETRÍA (IA1+IA2 r3): bloquear SOLO si el puente sale MÁS OPTIMISTA que el memo (vb > vm): ese es el
+            # riesgo (valuación inflada — caso MKSI bull $416,5 vs $396). Si es más conservador (vb < vm) → gap seguro,
+            # no bloquea. DENOMINADOR (IA2 r3): dividir por el MEMO (no por el máximo, que diluía el caso MKSI a 4,9%),
+            # con piso = 1% del precio → cubre el valor-cero sin diluir sub-$1 (pre-revenue). vm=None sigue sin evaluar.
+            if vm is not None and vb is not None and (vb - vm) / max(abs(vm), precio * 0.01) > 0.05:
                 ficha.datos_conflicted = True
                 ficha.estado = "EN_REVISION"
                 break

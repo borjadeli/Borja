@@ -42,6 +42,16 @@ class Falsador:
 
 # una métrica es NUMÉRICA-verificable solo si su `fuente` apunta a un tag XBRL (no un nombre inventado como
 # "revenue_2027" o "aurora_online", que nadie puede chequear por máquina).
+def _anio_de(x) -> int | None:
+    """Año de un period_end/periodo_objetivo (date, 'YYYY-MM-DD' o 'YYYY'). None si no se puede parsear."""
+    if x is None:
+        return None
+    if hasattr(x, "year"):
+        return x.year
+    s = str(x).strip()
+    return int(s[:4]) if s[:4].isdigit() else None
+
+
 def _es_numerico(f: Falsador) -> bool:
     fuente = (f.fuente or "").lower()
     tiene_tag = "xbrl" in fuente or ":" in fuente or fuente.startswith("tag")
@@ -90,13 +100,20 @@ def confirmados_para_salida(fichas: dict, *, valor_fn=None, hoy: date | None = N
             fal = raw if isinstance(raw, Falsador) else _desde_dict(raw)
             if fal is None or fal.tipo != "DURO":
                 continue
-            # IA1 ronda 3 (P0): un falsador con PERÍODO OBJETIVO (ej. ventas FY2027) NO debe confirmarse sobre el
-            # último dato disponible (que es de un período anterior, ej. FY2025). Hasta que ese período sea reportable
-            # (hoy ≥ fecha_limite = vencimiento del 10-K) queda PENDIENTE — ni se evalúa. Los continuos (caja/liquidez,
-            # periodo_objetivo=None) se evalúan sobre el valor actual con su frescura, como antes.
-            if getattr(fal, "periodo_objetivo", None) and fal.fecha_limite and hoy.isoformat() < fal.fecha_limite:
-                continue
-            valor = valor_fn(tk, fal.metrica) if valor_fn else None
+            # IA1/IA2 ronda 3 (P0): un falsador con PERÍODO OBJETIVO (ej. ventas FY2027) NO debe confirmarse sobre un
+            # dato de un período ANTERIOR (FY2026). `valor_fn` ahora devuelve (valor, period_end): si el período del
+            # dato es de un año anterior al objetivo → PENDIENTE (ni se evalúa). Si no hay período (legacy/test),
+            # respaldo por fecha_limite. Los continuos (periodo_objetivo=None) se evalúan sobre el valor actual.
+            res = valor_fn(tk, fal.metrica) if valor_fn else None
+            valor, period_end = res if isinstance(res, tuple) else (res, None)
+            po = getattr(fal, "periodo_objetivo", None)
+            if po:
+                pe_anio, po_anio = _anio_de(period_end), _anio_de(po)
+                if pe_anio is not None and po_anio is not None:
+                    if pe_anio < po_anio:
+                        continue                    # el dato es de un año anterior al objetivo → pendiente
+                elif fal.fecha_limite and hoy.isoformat() < fal.fecha_limite:
+                    continue                        # sin período del dato → respaldo por fecha_limite
             estado = evaluar(fal, valor=valor, hoy=hoy)
             if estado in ("CONFIRMED", "SUSPECTED"):
                 out.setdefault(tk.upper(), []).append(

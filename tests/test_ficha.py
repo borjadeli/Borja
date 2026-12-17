@@ -334,10 +334,10 @@ def test_valor_accion_memo_divergente_marca_conflicted():
     escen[1].valor_accion_memo = vb * 0.7           # memo MÁS BAJO → el puente sale más optimista → conflicted (IA2 r3)
     f1 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert f1.datos_conflicted is True and f1.estado == "EN_REVISION"
-    escen[1].valor_accion_memo = vb * 1.3           # memo MÁS ALTO (puente PESIMISTA) → NO bloquea, pero SURFACEA nota (IA2 2026-12-17)
-    fc = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
-    assert fc.datos_conflicted is False
-    assert any("DEBAJO del memo" in n for n in (fc.notas_verificador or []))   # simétrico: el gap pesimista se avisa
+    escen[1].valor_accion_memo = vb * 1.3           # memo MÁS ALTO (puente PESIMISTA) → C3 (IA1+IA2 2026-12-17): AHORA
+    fc = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)  # también bloquea (simétrico)
+    assert fc.datos_conflicted is True and fc.estado == "EN_REVISION"          # la zona RECORTE/SALIDA deja de entregarse confiable
+    assert any("DEBAJO del memo" in n for n in (fc.notas_verificador or []))   # con las dos cifras (memo y puente) al PM
     escen[1].valor_accion_memo = vb                 # coincide → no conflicted
     f2 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert f2.datos_conflicted is False
@@ -412,6 +412,25 @@ def test_ficha_limpia_nace_vigente():
     f = backfill_desde_dossier("AAA", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert f.datos_conflicted is False
     assert f.estado == "VIGENTE"
+
+
+def test_clase_ausente_no_fuerza_especulativa_silenciosa():
+    # C1 (auditoría IA1+IA2 2026-12-17): sin analyst_classification, la ficha NO se asume "especulativa" en silencio
+    # (que forzaba el gatillo V_bull/5 — caso BELFB: compra $73 < bear $126). Cae a `sin_clasificar`: EN_REVISION, no
+    # comprable, con nota al PM, y el gatillo NUNCA baja por la regla 5x.
+    escen = [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 14e9, 12, 4, 0.2)]
+    d_sin = _Dossier(_Inv(None), escen, _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
+    f = backfill_desde_dossier("AAA", d_sin, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert f.clase_d4 == "sin_clasificar"
+    assert f.datos_conflicted is True
+    assert f.estado == "EN_REVISION"
+    assert any("AUSENTE" in n for n in (f.notas_verificador or []))
+    # contraste: una especulativa EXPLÍCITA sí es VIGENTE y su 5x puede ATAR el gatillo más abajo; sin_clasificar
+    # nunca aplica el 5x → su gatillo de compra es ≥ el de la especulativa (nunca el artefacto inalcanzable).
+    d_esp = _Dossier(_Inv("especulativa"), escen, _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
+    f_esp = backfill_desde_dossier("AAA", d_esp, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert f_esp.estado == "VIGENTE"
+    assert f.gatillos.compra >= f_esp.gatillos.compra
 
 
 def test_extraccion_incompleta_no_produce_ficha_comprable():

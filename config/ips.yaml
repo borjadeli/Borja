@@ -99,6 +99,7 @@ cap_flag_supervivencia: 0.04
 cap_por_clase:
   especulativa: 0.10                  # especulativa ≤ 10% por nombre (DURO)
   watchlist: 0.0                      # watchlist = 0 (no comprable)
+  sin_clasificar: 0.0                 # C1 (auditoría IA1+IA2 2026-12-17): clase AUSENTE = no comprable hasta clasificar (no la más permisiva)
 # Shadow (informativo al Auditor, NO gatea): sumas por bucket/cluster.
 cap_bucket_especulativo: 0.30         # suma de posiciones especulativas ≤ 30% — señal al Auditor
 cap_cluster_tematico: 0.40            # suma por cluster temático (cualquier clasificación) ≤ 40% — señal al Auditor

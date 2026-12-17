@@ -36,8 +36,11 @@ from datetime import date, timedelta
 # E[V]/precio ≈ 1,40x (core) / 1,52x (satélite) / 1,73x (watchlist) a 3 años, lo que empuja casi todo a RECORTE.
 # NO re-tunearlos a mano: CALIBRARLOS con la cartera SOMBRA cuando madure (≥20 decisiones) — medir qué hurdle
 # separa ganadores de perdedores, no elegirlo por intuición. Hasta entonces, tratá las zonas como orientativas.
-HURDLES_DEFAULT = {"core": 0.12, "satelite": 0.15, "especulativa": 0.20, "watchlist": 0.20}
-PISOS_DEFAULT = {"core": 0.35, "satelite": 0.50, "especulativa": None, "watchlist": None}
+# C1 (auditoría IA1+IA2, 2026-12-17): "sin_clasificar" = clase de invertibilidad AUSENTE (el Analista no la
+# fundamentó). NO es la más restrictiva en silencio: la ficha cae en datos_conflicted (EN_REVISION, no comprable)
+# y usa este bucket neutro (hurdle conservador, SIN la regla 5x de especulativa, cap 0 en el IPS) hasta clasificar.
+HURDLES_DEFAULT = {"core": 0.12, "satelite": 0.15, "especulativa": 0.20, "watchlist": 0.20, "sin_clasificar": 0.20}
+PISOS_DEFAULT = {"core": 0.35, "satelite": 0.50, "especulativa": None, "watchlist": None, "sin_clasificar": None}
 HURDLE_MIN_DEFAULT = 0.08
 _INF = float("inf")
 
@@ -429,7 +432,16 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     reloj rápido = calculado con el precio actual. `dossier` = schemas.Dossier (o stub con los mismos campos)."""
     hoy = hoy or date.today()
     inv = getattr(dossier, "invertibilidad", None)
-    clase = (getattr(inv, "analyst_classification", None) or "especulativa")
+    # C1 (auditoría IA1+IA2, 2026-12-17): clase AUSENTE ≠ "la más restrictiva en silencio". Antes `or "especulativa"`
+    # forzaba la regla V_bull≥5×P + cap 10% SIN que el Analista la fundamentara (caso BELFB/ICHR/SHMD por goteo:
+    # gatillo de compra $73 para una acción de $210, por debajo del propio bear). Ahora: sin clase explícita → la
+    # ficha NO sale VIGENTE (datos_conflicted → EN_REVISION) y usa `sin_clasificar` (sin 5x, cap 0 en el IPS) → el PM
+    # ve que falta clasificar y el determinismo no decide en silencio. El Analista debe emitir la clase; no se inventa.
+    _clase_declarada = getattr(inv, "analyst_classification", None)
+    clase_ausente = _clase_declarada is None
+    clase = _clase_declarada or "sin_clasificar"
+    if clase_ausente:
+        datos_conflicted = True
     escen = [EscenarioF(nombre=e.nombre, metrica_terminal=e.metrica_terminal, multiplo_salida=e.multiplo_salida,
                         anios=e.anios, prob=e.prob,
                         fcf_cumulative=getattr(e, "fcf_cumulative", 0.0) or 0.0,
@@ -538,6 +550,11 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
         variant=(_variant_a_dict(getattr(dossier, "variant", None))),
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])
+    if clase_ausente:
+        ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
+            "clasificación de invertibilidad AUSENTE: el Analista no fundamentó core/satélite/especulativa/watchlist "
+            "→ ficha NO VIGENTE hasta clasificar (no se asume la más restrictiva en silencio); el gatillo de compra "
+            "no es confiable mientras falte la clase (C1, auditoría IA1+IA2)"]
     if precio is not None:
         recalcular(ficha, precio=precio, deuda_neta=deuda_neta, acciones=acciones, **pol)
         # IA2 §2 (re-audit): ¿el puente determinista reproduce el valor por acción que el Analista calculó en
@@ -559,16 +576,22 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                 ficha.estado = "EN_REVISION"
                 peor = None
                 break
-            # SIMÉTRICO (auditoría IA2 2026-12-17): antes un puente MÁS PESIMISTA que el memo pasaba en SILENCIO —
-            # pero si el puente perdió un insumo (p.ej. el FCF acumulado de ICHR), la zona RECORTE/SALIDA puede ser
-            # ESPURIA. No bloquea (no infla el valor), pero se SURFACEA al PM para que no actúe la zona a ciegas.
+            # pesimista: el puente queda MÁS por DEBAJO del memo (vb < vm) → candidato a la nota + bloqueo (abajo).
             if gap < -0.05 and (peor is None or gap < peor[0]):
                 peor = (gap, getattr(e, "nombre", "?"), vb, vm)
         if peor is not None:
+            # C3 (auditoría IA1+IA2, 2026-12-17): chequeo SIMÉTRICO de verdad. Antes un puente MÁS PESIMISTA que el
+            # memo solo AVISABA y entregaba la zona (RECORTE/SALIDA) como confiable → el PM podía actuar una zona
+            # ESPURIA (caso LMND/MKSI: la extracción perdió el FCF/flujo → puente deflactado). Ahora marca
+            # datos_conflicted igual que el caso optimista: EN_REVISION (no comprable) + auto-revalidación que
+            # reconcilia la extracción, y surfacea LAS DOS cifras (memo y puente). La zona queda INDETERMINADA
+            # (no actuar a ciegas) hasta reconciliar — el motivo exacto se ve en el re-deep.
+            ficha.datos_conflicted = True
+            ficha.estado = "EN_REVISION"
             ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
                 f"puente↔memo ('{peor[1]}'): el puente valúa {abs(peor[0]) * 100:.0f}% por DEBAJO del memo "
-                f"(${peor[2]:.2f} vs ${peor[3]:.2f}) — posible insumo perdido en la extracción (FCF/flujo/dilución); "
-                f"la zona puede ser espuria, revisá antes de actuar"]
+                f"(${peor[2]:.2f} vs ${peor[3]:.2f}) — la extracción perdió un insumo (FCF/flujo/dilución); "
+                f"zona INDETERMINADA (no actuar) hasta reconciliar"]
     return ficha
 
 

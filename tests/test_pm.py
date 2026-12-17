@@ -194,6 +194,9 @@ def test_render_pm_incluye_puente_economico():
     assert "qué exige el precio" in txt and "MOIC" in txt         # inverso (reverse burden) + probabilidad implícita
     assert "caro" in txt                                          # RGTI a 3.2B: ni con 100% bull alcanza 15%/a
     assert "CAGR por escenario" in txt
+    # C2 (auditoría IA1+IA2): el packet NO imprime el veredicto binario "se paga de más" (era un 2º motor de
+    # valuación que contradecía el E[V]/precio de la ficha y el PM lo loró como "nada le gana a la caja").
+    assert "se paga de más" not in txt
 
 
 def test_render_pm_sin_escenarios_no_rompe_ni_inventa():

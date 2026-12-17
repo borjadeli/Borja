@@ -277,7 +277,9 @@ def puente_economico(valor_hoy: float | None, escenarios: list["Escenario"], *, 
     base = next((e for e in vivos if e.nombre == "base"), vivos[0])
     bull = next((e for e in vivos if e.nombre == "bull"), None)
     resto = [e for e in vivos if e is not bull]
-    lineas = [f"PUENTE ECONÓMICO (hurdle {tasa:.0%}/año, dilución {dilucion_pct:.0%}):"]
+    lineas = [f"PUENTE ECONÓMICO — qué exige el precio + retorno por escenario (hurdle {tasa:.0%}/año, dilución "
+              f"{dilucion_pct:.0%}; aritmética sobre market cap — la valuación por acción con deuda/FCF/instrumentos "
+              f"es la de la FICHA, no este bloque):"]
     rb = metrica_requerida_por_precio(valor_hoy, base.multiplo_salida, base.anios, tasa=tasa,
                                       dilucion_pct=dilucion_pct, caja_neta_terminal=caja_neta_terminal,
                                       metrica_escenario=base.metrica_terminal)
@@ -291,5 +293,10 @@ def puente_economico(valor_hoy: float | None, escenarios: list["Escenario"], *, 
         tabla = " · ".join(f"{f['nombre']} {f['cagr_accionista']*100:+.0f}%/a (p{f['prob']*100:.0f})"
                            if f["cagr_accionista"] is not None else f"{f['nombre']} n/a" for f in ret.filas)
         lineas.append(f"  · CAGR por escenario: {tabla}")
-        lineas.append(f"  · VP esperado vs precio: ratio {ret.ratio_vp_precio} ({'atractivo' if ret.ratio_vp_precio >= 1 else 'se paga de más'})")
+        # C2 (auditoría IA1+IA2, 2026-12-17): NO imprimir el veredicto binario "ratio <1 → se paga de más". Era un
+        # SEGUNDO motor de valuación (aritmética sobre market cap, SIN deuda/FCF/instrumentos) que contradecía el
+        # E[V]/precio de la ficha (daba 0,76–0,91 vs 1,19–1,45) y el prompt PROHÍBE la frase → el PM la loró como
+        # "nada le gana a la caja". La valuación por acción (con deuda/FCF/instrumentos) es la de la FICHA; este
+        # bloque queda como LENTE de reverse-underwriting (qué exige el precio + CAGR por escenario), no un veredicto.
+        # El PM confronta el CAGR con el hurdle ÉL mismo (determinismo informa, PM juzga).
     return "\n".join(lineas)

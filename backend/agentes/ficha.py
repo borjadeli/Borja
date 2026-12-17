@@ -32,6 +32,10 @@ from datetime import date, timedelta
 # ips.yaml; estos son los defaults. piso None = sin piso (especulativa: la limita el tamaño, no el downside).
 # r9a #1 (calibración): hurdles bajados (el bear ya está en E[V] → sin doble-castigo); el piso es PÉRDIDA
 # ESPERADA (prob_bear × pérdida_bear ≤ piso), no peor-caso; especulativa exige V_bull ≥ 5×P en vez de piso.
+# #11 (auditoría IA1+IA2, 2026-12-17): estos hurdles son PROVISIONALES y están puestos A OJO — COMPRA exige
+# E[V]/precio ≈ 1,40x (core) / 1,52x (satélite) / 1,73x (watchlist) a 3 años, lo que empuja casi todo a RECORTE.
+# NO re-tunearlos a mano: CALIBRARLOS con la cartera SOMBRA cuando madure (≥20 decisiones) — medir qué hurdle
+# separa ganadores de perdedores, no elegirlo por intuición. Hasta entonces, tratá las zonas como orientativas.
 HURDLES_DEFAULT = {"core": 0.12, "satelite": 0.15, "especulativa": 0.20, "watchlist": 0.20}
 PISOS_DEFAULT = {"core": 0.35, "satelite": 0.50, "especulativa": None, "watchlist": None}
 HURDLE_MIN_DEFAULT = 0.08

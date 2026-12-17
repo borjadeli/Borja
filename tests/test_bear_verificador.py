@@ -210,6 +210,18 @@ def test_central_numerico_no_primario_pero_matchea_xbrl_ok():
     assert r.central_numerico_sin_verificar is False
 
 
+def test_metrica_equity_con_escenarios_ev_marca_nota():
+    # #9 (auditoría IA1+IA2): underwriting con métrica de EQUITY (FCFE por acción) pero escenarios por EV/EBITDA
+    # (caso LMND: aseguradora valuada por EV/EBITDA) → nota de base inconsistente (no gatea).
+    url = "https://www.sec.gov/Archives/edgar/data/1/000/x-10q.htm"
+    d = _dossier([_claim("c1", url, tipo="hecho")], soporte=["c1"])
+    d.underwriting = sc.Underwriting(metrica_obligatoria_nombre="stabilized_fcfe_per_share", status="INCOMPLETE")
+    d.escenarios = [sc.EscenarioValuacion(nombre="base", metrica_terminal=1e9, tipo_metrica="ebitda",
+                                          multiplo_salida=12.0, anios=3, prob=1.0)]
+    r = verificar(d, [url])
+    assert any("métrica obligatoria de EQUITY" in n for n in r.notas)
+
+
 def test_flags_supervivencia_detectadas():
     rf = sc.RedFlag(tipo="material weakness en controles internos", severidad="alta",
                     cita=sc.Evidence(claim="10-K", source_url="https://sec.gov/a",

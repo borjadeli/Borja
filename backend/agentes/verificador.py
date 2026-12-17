@@ -431,6 +431,17 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
                 notas.append(f"mid-cycle {uw.mid_cycle_tipo} ${mc / 1e6:,.0f}M SUPERA el récord histórico "
                              f"${rec / 1e6:,.0f}M de la serie — no es normalización sino expansión (revisar)")
 
+    # #9 (auditoría IA1+IA2): consistencia ARQUETIPO↔MÉTRICA↔ESCENARIOS. La métrica obligatoria del underwriting es
+    # a nivel EQUITY (FCFE / owner-FCF por acción, típico de aseguradoras/financieras) pero los escenarios valúan por
+    # EV/EBITDA (nivel enterprise). Para una financiera el EV/EBITDA no captura reservas/capital regulatorio/reaseguro
+    # → la base de valuación no condice con la métrica declarada (caso LMND). NOTA (informa al PM; no gatea).
+    nombre_m = (getattr(uw, "metrica_obligatoria_nombre", None) or "").lower() if uw is not None else ""
+    escs_ev = [e for e in (getattr(dossier, "escenarios", None) or []) if getattr(e, "tipo_metrica", None) in ("ebitda", "revenue")]
+    if ("fcfe" in nombre_m or "owner_fcf" in nombre_m) and escs_ev:
+        notas.append(f"underwriting declara métrica obligatoria de EQUITY ('{uw.metrica_obligatoria_nombre}') pero los "
+                     f"escenarios valúan por EV/{escs_ev[0].tipo_metrica} (enterprise) — base inconsistente con la "
+                     f"métrica (p.ej. una aseguradora no se valúa por EV/EBITDA); reconciliá antes de dimensionar")
+
     # ① (doc 100) — confirmaciones de filing no comprobables. Central → REVIEW (no FAIL: no probamos que esté mal,
     # solo que no se puede dar por confirmado); no-central → nota.
     if confirmed_sin_respaldo:

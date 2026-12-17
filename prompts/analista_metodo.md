@@ -75,6 +75,21 @@ no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
 - **Bear coherente para nombres apalancados:** modelá el estrés OPERATIVO y FINANCIERO JUNTOS (caída de demanda +
   descompresión de múltiplo + menor conversión de EBITDA a caja + refinanciación a tasa más alta). El
   `test_de_atraso` va CUANTIFICADO como un chequeo de liquidez bajo estrés, no como una frase.
+- **REFERENCIA EXTERNA de trayectoria (OBLIGATORIA).** Traé al menos una vara externa de lo que el mercado espera
+  —consenso de analistas, guía de la empresa, outlook del sector (p.ej. SEMI para WFE), backlog/RPO o proyección de
+  clientes— y **ubicá tu base CONTRA ella**. No la copiás al base; la usás para NOMBRAR la discrepancia: si tu base
+  es más bajista o más alcista que esa referencia, ESA es tu variant perception y tenés que ARGUMENTARLA con
+  evidencia (por qué el mercado se equivoca). Un base que contradice la guía/sector SIN justificar no es análisis.
+- **Bear de CÍCLICOS: UNA sola penalidad, no dos.** No pongas el VALLE del ciclo en el año terminal Y ADEMÁS un
+  múltiplo deprimido —eso castiga dos veces—; elegí uno: valle de métrica con múltiplo NORMALIZADO, o métrica
+  mid-cycle con múltiplo bajo. Distinguí normalizar el MARGEN de normalizar el TAMAÑO del mercado: un cíclico con
+  tendencia secular creciente (TAM, contenido/unidad, cuota, M&A) puede tener EBITDA terminal por ENCIMA del récord
+  aunque el margen revierta — no fuerces la reversión al promedio sin ese puente.
+- **FALSADOR que capture la RUPTURA de la tesis.** La vara tiene que (a) medirse con un dato PÚBLICO y de frecuencia
+  conocida (no un book-to-bill por segmento que nadie publica), (b) capturar el quiebre ECONÓMICO, no solo el
+  top-line: si las ventas pueden SUPERAR tu umbral mientras el margen/retorno se destruye, agregá la condición de
+  margen/unidad que sí lo mata, y (c) NO estar ya cumplida con los datos de HOY (verificá que la guía o el último
+  dato no la disparen al nacer — caso SHMD).
 
 ANÁLISIS DEL FUTURO (según el arquetipo). Para una tesis que DEPENDE de un hito: cuál es la primera INFLEXIÓN de
 VALOR verificable (≤24m), con camino FINANCIADO (caja+financiación comprometida, no ATM ni "acceso a capital") y

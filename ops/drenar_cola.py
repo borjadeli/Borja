@@ -67,7 +67,11 @@ def _deep_real(ticker: str, *, ciego: bool = False) -> dict:
     from backend.agentes.ficha_store import escribir_ficha_desde_dossier
     if verif.veredicto == "fail":     # FAIL → ROTA (r12 #5: ahora SÍ marca la ficha previa, no solo devuelve)
         escribir_ficha_desde_dossier(ticker, r.dossier, "fail")
-        return {"estado_ficha": "ROTA", "zona": None, "costo": costo, "veredicto": "fail", "modo": modo}
+        # Un FAIL NO debe perder su diagnóstico (auditoría/operador 2026-12-17): devolver los motivos + flags para que
+        # el caller sepa POR QUÉ falló (antes el camino de fail tiraba el dossier y el motivo quedaba invisible).
+        return {"estado_ficha": "ROTA", "zona": None, "costo": costo, "veredicto": "fail", "modo": modo,
+                "motivos": list(getattr(verif, "motivos", []) or []),
+                "flags": list(getattr(verif, "flags_supervivencia", []) or [])}
     cache.guardar(ticker, h, r.dossier, verif, hoy)   # persiste → el dossier llega al wake y es base del próximo delta
     datos = _datos_de_pack(ticker, as_of=hoy) or {}
     f = escribir_ficha_desde_dossier(ticker, r.dossier, verif.veredicto, datos=datos,

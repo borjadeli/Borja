@@ -174,9 +174,13 @@ class Falsador(BaseModel):
                                              # falsador_id; NO el texto libre de `afirmacion` (que el PM reescribe)
     vara_externa: VaraExterna | None = None
     # ESTRUCTURA (doc 85 F2) — para la regla de salida determinista. Si es verificable por máquina → tipo DURO.
-    metrica: str | None = None               # p.ej. "revenue_2027" | "aurora_online" | "going_concern"
+    metrica: str | None = None               # p.ej. "revenue" | "aurora_online" | "going_concern"
     operador: Literal["<", "<=", ">", ">=", "==", "!="] | None = None
     umbral: float | None = None
+    # re-audit IA1 ronda 3 (P0): el PERÍODO económico que el falsador pretende evaluar (ej. "2027" o "2027-12-31").
+    # Sin esto, un falsador de ventas FY2027 se confirmaba HOY sobre el último dato (FY2025) → falso positivo. Para
+    # métricas continuas (caja/liquidez) se deja None (se evalúa sobre el valor actual con su frescura).
+    periodo_objetivo: str | None = None
     tipo: Literal["DURO", "BLANDO"] = "BLANDO"
     consecuencia: Literal["SALIDA", "RECORTE_50", "REVISION"] = "REVISION"
 

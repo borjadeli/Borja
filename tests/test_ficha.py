@@ -345,23 +345,30 @@ def test_falsador_mecanico_dispara_por_dato():
     # IA2 §1 (re-audit): el falsador mecánico debe persistir `fuente` (tag) y su métrica estar en el pack → cuando el
     # dato cruza el umbral, confirmados_para_salida lo da CONFIRMED (antes nunca disparaba: fuente='evento' por default
     # → _es_numerico False → solo SUSPECTED al vencer). Un falsador sobre una métrica NO-pack se degrada a revisión.
+    from datetime import date
     from backend.agentes.falsadores import confirmados_para_salida
     class _F:
-        def __init__(self, afirmacion, metrica, umbral, tipo="DURO", id=None):
+        def __init__(self, afirmacion, metrica, umbral, tipo="DURO", id=None, periodo_objetivo=None,
+                     fecha_limite="2028-02-29"):
             self.afirmacion = afirmacion; self.metrica = metrica; self.operador = "<"; self.umbral = umbral
-            self.tipo = tipo; self.consecuencia = "REVISION"; self.fecha_limite = "2028-02-29"; self.id = id
-    mec = _F("Ventas FY2027 < $1.050M", "revenue", 1.05e9, id="F-REV")      # métrica EN el pack → mecánico
+            self.tipo = tipo; self.consecuencia = "REVISION"; self.fecha_limite = fecha_limite; self.id = id
+            self.periodo_objetivo = periodo_objetivo
+    mec = _F("Caja < $100M", "cash", 100e6, id="F-CASH")                     # CONTINUO (sin período) → se evalúa ya
     nopack = _F("Margen bruto no-GAAP < 13%", "gross_margin_nongaap", 0.13)  # NO en el pack → se degrada a revisión
+    fwd = _F("Ventas FY2027 < $1.050M", "revenue", 1.05e9, id="F-REV", periodo_objetivo="2027")  # FUTURO
     dossier = _Dossier(_Inv("satelite"),
                        [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
                        mec, dilucion_esperada_pct=0.0)
-    dossier.falsadores_secundarios = [nopack]
+    dossier.falsadores_secundarios = [nopack, fwd]
     f = backfill_desde_dossier("AAA", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
-    assert f.falsadores[0]["fuente"] == "xbrl:revenue" and f.falsadores[0]["clase"] == "mecanico"
+    assert f.falsadores[0]["fuente"] == "xbrl:cash" and f.falsadores[0]["clase"] == "mecanico"
     assert f.falsadores[1]["clase"] == "revision" and f.falsadores[1]["tipo"] == "BLANDO"   # no-pack degradado
-    # el mecánico DISPARA por dato: ventas reportadas $900M < $1.050M → CONFIRMED
-    out = confirmados_para_salida({"AAA": f}, valor_fn=lambda tk, m: 900e6 if m == "revenue" else None)
-    assert any(x["id"] == "F-REV" and x["estado"] == "CONFIRMED" for x in out.get("AAA", []))
+    # el CONTINUO dispara por dato (caja $90M < $100M) → CONFIRMED; el FUTURO (FY2027, hoy < fecha_limite) NO confirma
+    out = confirmados_para_salida({"AAA": f}, valor_fn=lambda tk, m: 90e6 if m == "cash" else 900e6,
+                                  hoy=date(2026, 12, 17))
+    ids = {x["id"]: x["estado"] for x in out.get("AAA", [])}
+    assert ids.get("F-CASH") == "CONFIRMED"           # continuo: se evalúa ya
+    assert "F-REV" not in ids                          # IA1 P0: período futuro no reportable → no confirma sobre FY2025
     # contraparte: dilución cuantificada (incluso 0.0 = "no hay dilución") se respeta → NO conflicted por dilución.
     dossier = _Dossier(_Inv("satelite"),
                        [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],

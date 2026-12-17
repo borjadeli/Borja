@@ -30,6 +30,8 @@ def _pack(feed_sh, xbrl_sh, precio=100.0):
         _Pt("shares_outstanding", feed_sh, _Src("Yahoo Finance")),
         _Pt("shares_outstanding", xbrl_sh, _Src("SEC XBRL (companyfacts)")),
         _Pt("precio", precio, _Src("Yahoo Finance")),
+        _Pt("liquidez", 5e8, _Src("SEC XBRL (companyfacts)")),      # pack completo (producción) → no gatilla el
+        _Pt("deuda_neta", 1e9, _Src("ev:v2")),                      # fallback de deuda (IA1 ronda 3)
     ])
 
 

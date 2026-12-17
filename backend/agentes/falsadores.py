@@ -29,6 +29,7 @@ class Falsador:
     fuente: str = "evento"            # xbrl_tag | campo | tipo_evento
     operador: str | None = None       # < <= > >= == !=  (None = hito/evento sin comparación numérica)
     umbral: float | None = None
+    periodo_objetivo: str | None = None  # IA1 ronda 3: período económico que evalúa (ej. "2027"); None = continuo
     fecha_limite: str | None = None   # YYYY-MM-DD (hito que debe cumplirse antes de esta fecha)
     tipo: str = "BLANDO"              # DURO | BLANDO
     consecuencia: str = "REVISION"    # SALIDA | RECORTE_50 | REVISION
@@ -88,6 +89,12 @@ def confirmados_para_salida(fichas: dict, *, valor_fn=None, hoy: date | None = N
         for raw in (getattr(f, "falsadores", None) or []):
             fal = raw if isinstance(raw, Falsador) else _desde_dict(raw)
             if fal is None or fal.tipo != "DURO":
+                continue
+            # IA1 ronda 3 (P0): un falsador con PERÍODO OBJETIVO (ej. ventas FY2027) NO debe confirmarse sobre el
+            # último dato disponible (que es de un período anterior, ej. FY2025). Hasta que ese período sea reportable
+            # (hoy ≥ fecha_limite = vencimiento del 10-K) queda PENDIENTE — ni se evalúa. Los continuos (caja/liquidez,
+            # periodo_objetivo=None) se evalúan sobre el valor actual con su frescura, como antes.
+            if getattr(fal, "periodo_objetivo", None) and fal.fecha_limite and hoy.isoformat() < fal.fecha_limite:
                 continue
             valor = valor_fn(tk, fal.metrica) if valor_fn else None
             estado = evaluar(fal, valor=valor, hoy=hoy)

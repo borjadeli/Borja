@@ -119,6 +119,10 @@ def _emitir_dossier_schema() -> dict:
                      "metrica": _S,
                      "operador": {"type": ["string", "null"], "enum": ["<", "<=", ">", ">=", "==", "!=", None]},
                      "umbral": {"type": ["number", "null"]},
+                     "periodo_objetivo": {"type": ["string", "null"],
+                         "description": "el PERÍODO que evalúa el falsador (ej. '2027' para ventas FY2027). Sin esto "
+                                        "se confirmaría hoy sobre el último dato (un año anterior). null = continuo "
+                                        "(caja/liquidez: se evalúa sobre el valor actual)."},
                      "tipo": {"type": "string", "enum": ["DURO", "BLANDO"]},
                      "consecuencia": {"type": "string", "enum": ["SALIDA", "RECORTE_50", "REVISION"]}})
     # ficha de invertibilidad temporal (doc 70 D2) — el análisis de FUTURO

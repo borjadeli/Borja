@@ -491,6 +491,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                 "afirmacion": getattr(f, "afirmacion", None), "metrica": metrica,
                 "fuente": f"xbrl:{metrica}" if mecanico else "evento",   # IA2 §1: sin esto _es_numerico=False siempre
                 "operador": getattr(f, "operador", None), "umbral": getattr(f, "umbral", None),
+                "periodo_objetivo": getattr(f, "periodo_objetivo", None),   # IA1 ronda 3: no confirmar antes del período
                 "fecha_limite": getattr(f, "fecha_limite", None),
                 # self-review + IA2 §1: el `tipo` persistido es DURO solo si es mecánico (métrica en el pack) → un
                 # secundario compuesto/no-pack marcado DURO se degrada y NO entra a la regla de salida.
@@ -530,7 +531,10 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         va = getattr(getattr(ficha, "puente", None), "valor_accion", None) or {}
         for e in (getattr(dossier, "escenarios", None) or []):
             vm, vb = getattr(e, "valor_accion_memo", None), va.get(getattr(e, "nombre", None))
-            if vm is not None and vb is not None and vm != 0 and abs(vb - vm) / abs(vm) > 0.05:
+            # IA1 ronda 3 (P1): denominador ROBUSTO (max de ambos, piso 1) → el caso valor-cero NO se elude
+            # (vm=0 vs vb=30 → 30/30=1,0 > 5%, divergente; importa en apalancadas/pre-revenue). vm=None sigue sin
+            # evaluar (opt-in, durante la migración; cuando el Analista emita siempre el campo, se endurece).
+            if vm is not None and vb is not None and abs(vb - vm) / max(abs(vm), abs(vb), 1.0) > 0.05:
                 ficha.datos_conflicted = True
                 ficha.estado = "EN_REVISION"
                 break

@@ -306,6 +306,21 @@ def test_dilucion_desconocida_con_instrumentos_marca_conflicted():
     assert f.datos_conflicted is True and f.estado == "EN_REVISION"
 
 
+def test_valor_accion_memo_divergente_marca_conflicted():
+    # IA2 §2 (re-audit): si el valor por acción que el Analista calculó difiere >5% del puente → conflicted (caza
+    # cualquier pérdida de extracción). Opt-in: solo si el Analista emitió valor_accion_memo.
+    escen = [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)]
+    d = _Dossier(_Inv("satelite"), escen, _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
+    f0 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    vb = f0.puente.valor_accion["base"]
+    escen[1].valor_accion_memo = vb * 1.3           # 30% off el puente → conflicted
+    f1 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert f1.datos_conflicted is True and f1.estado == "EN_REVISION"
+    escen[1].valor_accion_memo = vb                 # coincide → no conflicted
+    f2 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert f2.datos_conflicted is False
+
+
 def test_persiste_todos_los_falsadores():
     # IA1 (re-audit doc 101): el memo escribe 2-3 falsadores → la ficha los conserva todos, marcando mecánico
     # (DURO+triple → regla de salida) vs revisión (compuesto/cualitativo → despierta al PM).

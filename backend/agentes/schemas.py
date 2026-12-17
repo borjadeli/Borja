@@ -127,6 +127,10 @@ class EscenarioValuacion(BaseModel):
     distributions: float = 0.0               # dividendos + recompras (salida de caja TOTAL al accionista)
     buyback_shares: float = 0.0              # acciones RECOMPRADAS/retiradas (bajan el conteo; recompra barata = accretiva)
     dilucion_sbc: float | None = None        # dilución por SBC específica del escenario (None → usa dilucion_esperada_pct)
+    # re-audit IA2 §2: el valor por acción que el Analista calculó para ESTE escenario en COMPROMISOS. El harness lo
+    # compara contra el puente determinista de la ficha; si difieren >5% la extracción perdió un flujo (dilución del
+    # convertible, FCF, recompra) o los datos no cuadran (acciones/deuda) → la ficha se marca conflicted. None = legacy.
+    valor_accion_memo: float | None = None
 
 
 class Catalizador(BaseModel):

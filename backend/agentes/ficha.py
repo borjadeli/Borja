@@ -524,6 +524,16 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])
     if precio is not None:
         recalcular(ficha, precio=precio, deuda_neta=deuda_neta, acciones=acciones, **pol)
+        # IA2 §2 (re-audit): ¿el puente determinista reproduce el valor por acción que el Analista calculó en
+        # COMPROMISOS? Si difieren >5% en algún escenario, la extracción perdió un flujo (dilución/FCF/recompra) o los
+        # datos no cuadran (acciones/deuda) → conflicted (no una valuación limpia). Opt-in: solo si el Analista lo emitió.
+        va = getattr(getattr(ficha, "puente", None), "valor_accion", None) or {}
+        for e in (getattr(dossier, "escenarios", None) or []):
+            vm, vb = getattr(e, "valor_accion_memo", None), va.get(getattr(e, "nombre", None))
+            if vm is not None and vb is not None and vm != 0 and abs(vb - vm) / abs(vm) > 0.05:
+                ficha.datos_conflicted = True
+                ficha.estado = "EN_REVISION"
+                break
     return ficha
 
 

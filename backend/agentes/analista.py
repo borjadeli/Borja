@@ -35,7 +35,10 @@ def _persistir_memo_turno1(ticker: str, memo: str, incompleto: bool) -> None:
     try:
         _MEMO_DIR.mkdir(parents=True, exist_ok=True)
         marca = "INCOMPLETO" if incompleto else "ok"
-        (_MEMO_DIR / f"{ticker.upper()}_{date.today().isoformat()}.md").write_text(
+        # re-audit IA1+IA2: incluir un hash del contenido en el nombre → dos corridas del MISMO día no se pisan
+        # (habilita el experimento de varianza de 3 corridas); misma investigación → mismo archivo (idempotente).
+        h = hashlib.md5(memo.encode("utf-8")).hexdigest()[:8]
+        (_MEMO_DIR / f"{ticker.upper()}_{date.today().isoformat()}_{h}.md").write_text(
             f"<!-- memo Turno 1 · {ticker.upper()} · {date.today().isoformat()} · extraccion={marca} -->\n{memo}",
             encoding="utf-8")
     except Exception:  # noqa: BLE001 — persistir el memo nunca debe romper el análisis
@@ -148,6 +151,10 @@ def _emitir_dossier_schema() -> dict:
         "distributions": {"type": "number"},               # dividendos + recompras (caja)
         "buyback_shares": {"type": "number"},              # acciones recompradas/retiradas (bajan el conteo)
         "dilucion_sbc": {"type": ["number", "null"]},      # dilución SBC del escenario (null → usa dilucion_esperada_pct)
+        "valor_accion_memo": {"type": ["number", "null"],
+            "description": "el valor por acción que calculaste para ESTE escenario en COMPROMISOS (el mismo número). "
+                           "El harness lo compara contra su puente; si difieren >5% marca la ficha (perdiste un flujo "
+                           "o los datos no cuadran). NO lo omitas si lo calculaste."},
     })
     # inventario de instrumentos de capital (doc 83 F2): el analista provee términos + cita; el código resuelve.
     instrumento = _obj({

@@ -647,6 +647,19 @@ def test_risk3_audita_la_caja_material(tmp_path):
     assert any("Auditor cuestiona la caja" in a for a in res.alertas)
 
 
+def test_risk3_audita_caja_alta_estable(tmp_path):
+    # IA1+IA2 (2026-12-17): una caja alta y ESTABLE antes nunca se auditaba (exigía ADEMÁS un cambio >10pp). Ahora
+    # con caja material (>umbral) el Auditor la revisa aunque NO se haya movido vs la decisión previa.
+    obj = AuditObjecion(tipo="concentracion", detalle="91% estable sin plan de despliegue", severidad="media")
+    orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
+    orq.procesar(_decision([], operar=False), cartera_actual={"OKLO": 0.09}, caja_actual=0.91,
+                 contexto=_ctx(), ciclo="2026-12-09", precios={"OKLO": 50.0})    # registra caja 0.91
+    res = orq.procesar(_decision([], operar=False), cartera_actual={"OKLO": 0.09}, caja_actual=0.91,
+                       contexto=_ctx(), ciclo="2026-12-10", precios={"OKLO": 50.0})   # misma caja, 0pp de cambio
+    assert res.auditoria is not None
+    assert any("Auditor cuestiona la caja" in a for a in res.alertas)
+
+
 def test_risk3_no_audita_caja_bajo_umbral(tmp_path):
     # caja 40% (<= umbral 50%) → el Auditor NO corre en el camino no-op (no se paga por un hold de caja chica).
     obj = AuditObjecion(tipo="concentracion", detalle="x", severidad="media")

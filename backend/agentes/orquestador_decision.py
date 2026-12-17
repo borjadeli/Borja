@@ -476,16 +476,16 @@ class OrquestadorDecision:
         return "\n\n" + render_sizing(an, g("sizing_modo", "sombra"), cap_bucket=cap_b, cap_cluster=cap_c)
 
     def _debe_auditar_caja(self, caja_actual: float) -> bool:
-        """Risk3: ¿el Auditor debe revisar esta decisión de caja? Sí si la caja supera el umbral del IPS Y cambió
-        >10pp vs la última decisión de cartera registrada (o no hay registro previo). Así no audita un hold de
-        caja estable día a día (acota el costo LLM) pero sí cada movimiento material hacia/dentro de mucha caja."""
+        """Risk3: ¿el Auditor debe revisar esta decisión de caja? Sí si la caja supera el umbral MATERIAL del IPS.
+        Antes exigía ADEMÁS un cambio >10pp vs la última decisión → una caja alta ESTABLE (p.ej. 91%) nunca
+        disparaba (hallazgo convergente IA1+IA2, 2026-12-17: 'una caja alta y estable nunca se audita'). Bajo la
+        directiva 'la caja se justifica IGUAL que una empresa', una caja material merece el mismo escrutinio que
+        una concentración en un nombre, se mueva o no. El costo se acota porque el PM no corre a diario sobre un
+        libro estable (el scheduler lo despierta por causa)."""
         if self.auditor is None:
             return False
         umbral = float(self.ips.cfg.get("caja_revision_umbral", 0.50))
-        if caja_actual <= umbral:
-            return False
-        prev = self.ledger.ultima_cartera() if self.ledger is not None else None
-        return prev is None or abs(caja_actual - prev.caja_final) > 0.10
+        return caja_actual > umbral
 
     def _registrar(self, res, decision, cartera, precios, hashes, verifs, ciclo, bull=None, zonas=None,
                    fals_dossier=None, contexto=None) -> None:

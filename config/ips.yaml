@@ -55,8 +55,9 @@ metodo_version: "r14-2026-12-10"
 caja_min: 0.0
 caja_max: 1.0                  # puede ir 100% a caja (disciplina sobre actividad)
 caja_revision_umbral: 0.50     # Risk3 (directiva 'la caja se justifica igual que una empresa'): si la caja propuesta
-#                                supera esto Y cambió >10pp vs la última decisión, el Auditor revisa la decisión de
-#                                caja (razon_timing). Selectivo: no audita un hold estable día a día (acota costo LLM).
+#                                supera esto, el Auditor revisa la decisión de caja (razon_timing) — se mueva o no.
+#                                Antes exigía ADEMÁS un cambio >10pp → una caja alta ESTABLE (91%) nunca se auditaba
+#                                (hallazgo IA1+IA2 2026-12-17). Costo acotado: el PM no corre a diario sobre un libro estable.
 max_ops_semana: 5              # RELAJADO 2026-12-11 (auditoría IA1⊕IA2): 2 era fricción con un PM que se despierta
                                # a diario → le impedía ejecutar su cartera deseada (caso ICHR). El anti-churn REAL
                                # es el turnover (rotación = min(Σaumentos,Σreducciones), que ya excluye el despliegue

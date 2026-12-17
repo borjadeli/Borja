@@ -64,6 +64,18 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
         acciones = feed_sh if conflicted else (xbrl_sh or feed_sh)
     if not acciones:
         return None
+    # Conciliación DUAL-CLASS (auditoría 2026-12-17, IA1+IA2): el feed suele reportar shares_outstanding de UNA
+    # sola clase (caso BELFB: Clase B 12,3M) mientras que market_cap refleja el TOTAL económico (A+B). Si
+    # market_cap/precio (las acciones que implica el propio feed) diverge >3% del conteo elegido, se usa ese total
+    # implícito → el EV y el valor/acción dejan de sobreestimar (bug del fix anterior, que dividía por solo la
+    # Clase B e inflaba el valor/acción ~17%). Solo aplica a USD con precio de feed real: para extranjeras el precio
+    # se DERIVA de market_cap/acciones más abajo, así que ahí la división sería circular y no dispara.
+    _mc = _val("market_cap")
+    _p0 = next((p for p in puntos if p.metric == "precio" and p.value is not None), None)
+    if (_mc and _p0 and _p0.value and getattr(_p0, "currency", "USD") in (None, "USD")):
+        _implied = _mc / _p0.value
+        if _implied > 0 and abs(_implied - acciones) / _implied > 0.03:
+            acciones = _implied          # total económico de todas las clases (reconciliado vía market_cap/precio)
     # re-audit IA1 §2 (P0): consumir la `deuda_neta` ÚNICA que emite el data pack (misma deuda total que el EV,
     # incluye la corriente). Fallback al cálculo viejo solo si el pack no la trae (datos incompletos / 2ª clase).
     liquidez = _val("liquidez")

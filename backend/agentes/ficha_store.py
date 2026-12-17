@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import date
 from pathlib import Path
 from typing import Callable
@@ -15,6 +16,11 @@ from typing import Callable
 from backend.agentes.ficha import Ficha, backfill_desde_dossier, evaluar_vigencia, recalcular
 
 _FICHAS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "fichas_v2.json"
+# Ubicación REAL de prod, CONGELADA al import (los tests monkeypatchean `_FICHAS_PATH`, no esta). El guard de
+# `guardar()` la usa para NO dejar que un test escriba/vacíe el store real — bug del 2026-12-16: un test de alto
+# nivel llamó `escribir_ficha_desde_dossier(store=None)` sin aislar el path y clobbereó data/fichas_v2.json ({}),
+# por eso el PM corrió con `fichas VIGENTES=[]` y no vio la ficha nueva de ICHR.
+_PROD_FICHAS_PATH = _FICHAS_PATH
 
 
 class StoreFichas:
@@ -29,6 +35,11 @@ class StoreFichas:
                 self._f = {}
 
     def guardar(self) -> None:
+        if os.environ.get("PYTEST_CURRENT_TEST") and self.path.resolve() == _PROD_FICHAS_PATH.resolve():
+            raise RuntimeError(
+                "StoreFichas intentó ESCRIBIR el store de PROD (data/fichas_v2.json) bajo pytest. Aislá el path: "
+                "pasá `store=`/`path=` con tmp_path, o confiá en el fixture autouse `_aislar_store_fichas` "
+                "(tests/conftest.py). Guard del bug 2026-12-16 (clobber del store → PM sin fichas).")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps({tk: f.to_dict() for tk, f in self._f.items()},
                                         ensure_ascii=False, indent=2), encoding="utf-8")
@@ -44,6 +55,7 @@ class StoreFichas:
 
 
 def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos: dict | None = None,
+                                 notas: list[str] | None = None,
                                  store: "StoreFichas | None" = None) -> Ficha | None:
     """UN solo camino de creación de ficha (r12 #5), para la cola Y el comité semanal. PASS/REVIEW → backfill +
     set; FAIL → ficha ROTA (si existía una previa, para NO comprometer capital con una tesis que no pasó).
@@ -72,6 +84,8 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
                                # la marca EN_REVISION ante cualquier filing (incluido el 10-Q que el dossier acaba de leer).
                                conocido_hasta=datos.get("conocido_hasta"),
                                datos_conflicted=conflicted)
+    # observaciones del Verificador que NO gatean (procedencia no ideal, etc.) → viajan al PM como contexto.
+    f.notas_verificador = list(notas or [])
     store.set(f)
     store.guardar()
     return f

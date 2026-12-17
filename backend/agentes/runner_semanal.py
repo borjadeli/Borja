@@ -152,7 +152,8 @@ class RunnerSemanal:
                 vered = d.verif.veredicto
                 escribir_ficha_desde_dossier(
                     d.ticker, d.dossier, vered,
-                    datos=(self.datos_fn(d.ticker, as_of=hoy) if vered != "fail" else None))
+                    datos=(self.datos_fn(d.ticker, as_of=hoy) if vered != "fail" else None),
+                    notas=list(getattr(d.verif, "notas", []) or []))
                 n += 1
             except Exception as e:  # noqa: BLE001 — una ficha que falla no tumba el ciclo
                 _log.warning("no pude escribir ficha de %s: %s", getattr(d, "ticker", "?"), e)

@@ -70,7 +70,8 @@ def _deep_real(ticker: str, *, ciego: bool = False) -> dict:
         return {"estado_ficha": "ROTA", "zona": None, "costo": costo, "veredicto": "fail", "modo": modo}
     cache.guardar(ticker, h, r.dossier, verif, hoy)   # persiste → el dossier llega al wake y es base del próximo delta
     datos = _datos_de_pack(ticker, as_of=hoy) or {}
-    f = escribir_ficha_desde_dossier(ticker, r.dossier, verif.veredicto, datos=datos)   # UN solo camino
+    f = escribir_ficha_desde_dossier(ticker, r.dossier, verif.veredicto, datos=datos,
+                                     notas=list(getattr(verif, "notas", []) or []))   # UN solo camino
     zona = f.latido.zona if (f and f.latido) else None
     return {"estado_ficha": f.estado, "zona": zona, "costo": costo, "veredicto": verif.veredicto, "modo": modo}
 

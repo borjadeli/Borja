@@ -32,6 +32,7 @@ class ResumenPosicion:
     fecha_deep: str | None = None       # cuándo se investigó la tesis (edad de la ficha — la IA: el PM debe verla)
     variant: dict | None = None         # D5 (doc 95 §5): dónde el análisis difiere del consenso
     contexto_sectorial_legacy: bool = False   # doc 99: tesis anterior al marco sectorial → contexto sector/competencia con cautela
+    notas_verificador: list[str] = field(default_factory=list)   # observaciones que NO gatean (procedencia no ideal, etc.) → contexto para el PM
 
 
 @dataclass
@@ -72,7 +73,8 @@ def _resumen_de_ficha(f, *, peso: float) -> ResumenPosicion:
         falsador=fals.get("afirmacion"), falsador_estado=fals.get("estado"),
         tesis=(f.tesis_resumen or "")[:240], fecha_deep=getattr(f, "fecha_deep", None),
         variant=getattr(f, "variant", None),
-        contexto_sectorial_legacy=bool(getattr(f, "contexto_sectorial_legacy", False)))
+        contexto_sectorial_legacy=bool(getattr(f, "contexto_sectorial_legacy", False)),
+        notas_verificador=list(getattr(f, "notas_verificador", []) or []))
 
 
 def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: float, equity: float,
@@ -265,6 +267,8 @@ def render_packet(pack: PaquetePM) -> str:
         lv = _linea_variant(r)
         if lv:
             L.append(lv)
+        for nota in (r.notas_verificador or []):
+            L.append(f"    ⓘ obs. Verificador: {nota}")
     if pack.banca_en_zona:
         L.append("\nBANCA EN ZONA DE COMPRA (candidatas a entrada, tesis vigente — con tesis, pérdida bear y falsador):")
         for r in pack.banca_en_zona:
@@ -280,6 +284,8 @@ def render_packet(pack: PaquetePM) -> str:
                 L.append(lv)
             if r.falsador:
                 L.append(f"    falsador: {r.falsador}")
+            for nota in (r.notas_verificador or []):
+                L.append(f"    ⓘ obs. Verificador: {nota}")
     if pack.radar:
         L.append("\nRADAR (fichas VIGENTE fuera de zona de compra — cuánto falta para entrar, ordenado por cercanía):")
         for r in pack.radar:
@@ -289,6 +295,8 @@ def render_packet(pack: PaquetePM) -> str:
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
                      + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
+            for nota in (r.notas_verificador or []):
+                L.append(f"    ⓘ obs. Verificador: {nota}")
     if pack.oportunidades_top:
         L.append("\nOPORTUNIDADES NUEVAS (sin ficha, abajo del corte de auto-deep) — si alguna te interesa, "
                  "SOLICITAR_DEEP (no se puede comprar sin ficha):")

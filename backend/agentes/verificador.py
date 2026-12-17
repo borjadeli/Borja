@@ -307,8 +307,13 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
                 gaps_no_central += 1
                 notas.append(f"no-central {c.claim_id} sin procedencia")
         elif no_primaria and es_central:
-            hay_review = True
-            motivos.append(f"central {c.claim_id}: fuente NO primaria ({clase}) — no es un hecho verificado")
+            # Directiva operador (2026-12-17): una fuente NO IDEAL (press release / IR / medios) para un central
+            # NO bloquea — la URL es trazable (llegamos acá solo si proc_url es True) y el número NO contradice el
+            # XBRL. Antes degradaba a REVIEW, lo que le RECORTABA el tamaño al PM sin decirle por qué. Ahora pasa con
+            # OBSERVACIÓN: el PM lo analiza con esa procedencia y decide. Las guardas DURAS siguen intactas: una cita
+            # INVENTADA/parafraseada (cita_es_literal, abajo) baja a REVIEW, y una CONTRADICCIÓN con XBRL es FAIL.
+            notas.append(f"central {c.claim_id}: fuente NO primaria ({clase}) — cifra trazable pero NO del cuerpo del "
+                         f"filing; tratala como estimación con esa procedencia, no como hecho confirmado por XBRL")
 
         # 1d — vigencia: un DATO FINANCIERO central (lleva `ref_metrica`) cuya fuente es ANTERIOR al último
         # filing periódico y NO se pudo contrastar contra XBRL está desactualizado → REVIEW. Solo aplica a

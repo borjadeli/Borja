@@ -169,13 +169,17 @@ def test_tasa_alta_de_gaps_no_centrales_baja_a_review():
     assert r.veredicto == "review" and any("tasa alta" in m for m in r.motivos)
 
 
-def test_review_si_central_de_fuente_no_primaria():
-    # la clase la deriva la URL, NO la etiqueta del Analista: un press release (globenewswire) como central,
-    # aunque el LLM lo marque confirmed_by_filing, cae a REVIEW (no es fuente primaria regulatoria).
+def test_central_de_fuente_no_primaria_pasa_con_observacion():
+    # Directiva operador (2026-12-17): un central citado de una fuente NO IDEAL pero TRAZABLE (press release /
+    # globenewswire) ya NO bloquea — la cifra es real, solo que no es el cuerpo del filing. Pasa con OBSERVACIÓN
+    # (nota, no motivo de REVIEW): el PM la analiza con ese contexto y decide. Las guardas de cita INVENTADA y de
+    # CONTRADICCIÓN con XBRL siguen duras.
     url = "https://www.globenewswire.com/news/x"
     d = _dossier([_claim("c1", url, tipo="hecho", verif="confirmed_by_filing")], soporte=["c1"])
     r = verificar(d, [url])
-    assert r.veredicto == "review" and any("no primaria" in m.lower() for m in r.motivos)
+    assert r.veredicto == "pass"
+    assert any("no primaria" in n.lower() for n in r.notas)
+    assert not any("no primaria" in m.lower() for m in r.motivos)
 
 
 def test_flags_supervivencia_detectadas():

@@ -32,7 +32,10 @@ y **tu track record es información para calibrar, no una instrucción** (si tu 
 achicá tus apuestas altas; con pocas empresas es ruido). Y una cuarta: el veredicto **PASS/REVIEW del dossier NO
 certifica individualmente las cifras comparativas sectoriales** (cuota, márgenes vs pares, valuación del sector) —
 son estimaciones con su fecha/fuente en la prosa, a veces con "vigencia no comprobada"; tratalas como tales, no
-como hechos verificados.
+como hechos verificados. Las **observaciones del Verificador** (marcadas `ⓘ`) son CONTEXTO, no un veto ni un
+motivo para achicar de oficio: una cifra citada de un press release/IR en vez del cuerpo del 10-Q es trazable y
+real —solo que su procedencia no es la primaria regulatoria—, así que ponderala con ese contexto y decidí vos;
+no la descartes ni recortes el tamaño solo por la etiqueta de la fuente.
 
 ## 3. Primero: revisá lo que ya tenés (las ventas van antes que las compras)
 Antes de mirar una sola compra, recorré el estado y tus tenencias:

@@ -129,6 +129,37 @@ def _render_dossiers(dossiers: list[tuple[Dossier, VerificationReport]],
                 f"  · funded: {inv.milestone_funding_coverage} | estrés: {inv.stress_funding_gap}\n"
                 f"  · qué exige el precio (cualitativo): {inv.price_implied_requirements}\n"
                 f"  · test de atraso: {inv.test_de_atraso}")
+        # doc 101 — bloque UNDERWRITING estructurado del método nuevo: arquetipo + métrica obligatoria (banda) +
+        # mid-cycle normalizado + mecanismo de pérdida permanente. El PM lo necesita para sizar bajo el arquetipo.
+        uw = getattr(d, "underwriting", None)
+        uw_txt = ""
+        if uw is not None:
+            p = []
+            if uw.arquetipo_confirmado:
+                p.append(f"arquetipo {uw.arquetipo_confirmado}")
+            if uw.metrica_obligatoria_nombre:
+                banda = (f" [{uw.metrica_obligatoria_bajo}–{uw.metrica_obligatoria_alto}]"
+                         if (uw.metrica_obligatoria_bajo is not None or uw.metrica_obligatoria_alto is not None) else "")
+                p.append(f"métrica obligatoria {uw.metrica_obligatoria_nombre}{banda}")
+            if uw.mid_cycle_metrica_usd:
+                p.append(f"mid-cycle {uw.mid_cycle_tipo or ''} ${uw.mid_cycle_metrica_usd / 1e6:,.0f}M")
+            if uw.permanent_loss_mechanism:
+                p.append(f"pérdida permanente si: {uw.permanent_loss_mechanism}")
+            incompleto = " ⚠ underwriting INCOMPLETE (no sizar grande sobre esto)" if uw.status != "COMPLETE" else ""
+            if p or incompleto:
+                uw_txt = "\n- Underwriting: " + " · ".join(p) + incompleto
+        # falsador COMPUESTO: además del principal, los secundarios (doc 101 §3.3) — el PM ve el cuadro completo.
+        fs = getattr(d, "falsadores_secundarios", None) or []
+        fals2_txt = ("\n- Falsadores secundarios: "
+                     + "; ".join(f"{f.afirmacion} (límite {f.fecha_limite})" for f in fs)) if fs else ""
+        # checkpoint ~12m (doc 98): la proyección explícita que habilita calibrar el año 1 (no solo el terminal).
+        chk = getattr(d, "checkpoint_12m", None)
+        chk_txt = (f"\n- Checkpoint 12m: {chk.tipo_metrica} ${chk.valor / 1e6:,.0f}M "
+                   f"al {chk.period_end or '~12m'}") if (chk is not None and chk.valor is not None) else ""
+        # observaciones del Verificador que NO gatean (procedencia no ideal, etc.) → CONTEXTO para el PM: una cifra
+        # citada de press release/IR en vez del cuerpo del filing llega igual, marcada, y el PM decide (operador 2026-12-17).
+        notas_txt = ("\n- ⓘ Observaciones del Verificador (no bloquean — contexto): "
+                     + "; ".join(v.notas) if getattr(v, "notas", None) else "")
         out.append(
             f"### {d.ticker}  [{v.veredicto.upper()}]  (convicción analista {d.conviccion_0_1:.2f})"
             f"{marca_legacy}\n"
@@ -137,7 +168,7 @@ def _render_dossiers(dossiers: list[tuple[Dossier, VerificationReport]],
             f"- Bull: {d.bull.tesis}\n- Bear: {d.bear.tesis}\n"
             f"- Falsador del analista: {d.falsador.afirmacion} (límite {d.falsador.fecha_limite})\n"
             f"- Red flags: {', '.join(f'{r.tipo}[{r.severidad}]' for r in d.red_flags) or 'ninguna'}"
-            f"{inv_txt}{_puente_txt(d, ctxs.get(d.ticker))}")
+            f"{uw_txt}{fals2_txt}{chk_txt}{inv_txt}{_puente_txt(d, ctxs.get(d.ticker))}{notas_txt}")
     return "\n\n".join(out)
 
 

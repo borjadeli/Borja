@@ -209,6 +209,29 @@ def test_render_pm_sin_market_cap_no_puentea():
     assert "PUENTE ECONÓMICO" not in txt                           # sin valor_hoy no se fabrica
 
 
+def test_render_pm_surfacea_underwriting_falsadores2_checkpoint_y_notas():
+    # doc 101 / adaptación del PM (2026-12-17): el método nuevo del Analista emite underwriting (mid-cycle +
+    # pérdida permanente), falsadores secundarios (compuesto) y checkpoint 12m. El PM DEBE verlos. Y las
+    # observaciones del Verificador (fuente no ideal) llegan como contexto, no bloquean.
+    from backend.agentes.pm import _render_dossiers
+    from backend.agentes.schemas import Underwriting, Checkpoint12m
+    d = _dossier("ICHR")
+    d.underwriting = Underwriting(arquetipo_confirmado="ciclica", metrica_obligatoria_nombre="EV/EBITDA mid-cycle",
+                                  metrica_obligatoria_bajo=8.1, metrica_obligatoria_alto=17.0,
+                                  permanent_loss_mechanism="digestión WFE prolongada", mid_cycle_metrica_usd=96e6,
+                                  mid_cycle_tipo="ebitda", status="INCOMPLETE")
+    d.falsadores_secundarios = [Falsador(afirmacion="margen bruto < 13% 2T seguidos", fecha_limite="2027-12-31",
+                                         que_lo_mataria="compresión estructural")]
+    d.checkpoint_12m = Checkpoint12m(tipo_metrica="ebitda", valor=120e6, period_end="2027-09-30")
+    v = _verif("ICHR")
+    v.notas = ["central C9: fuente NO primaria (company_statement) — cifra trazable pero NO del cuerpo del filing"]
+    txt = _render_dossiers([(d, v)], {"ICHR": ContextoTicker(sector="semis", cuello="wfe", market_cap=1e9, adv_usd=5e6)})
+    assert "Underwriting" in txt and "mid-cycle" in txt and "INCOMPLETE" in txt
+    assert "Falsadores secundarios" in txt and "margen bruto < 13%" in txt
+    assert "Checkpoint 12m" in txt
+    assert "Observaciones del Verificador" in txt and "no primaria" in txt.lower()
+
+
 def test_prompt_version_se_deriva_del_prompt():
     # r13 §3: la versión del método se deriva del contenido del prompt (hash) → no queda vieja a mano.
     from backend.agentes.pm import PROMPT_VERSION

@@ -116,6 +116,8 @@ class Ficha:
     datos_conflicted: bool = False      # r9: banderas CONFLICTED (acciones feed≠XBRL, etc.) → NO comprable sin re-verificar
     extraccion_incompleta: bool = False  # doc 101 P0.3: el memo del Turno 1 se truncó/no cerró → los campos
                                         # estructurados pueden no reflejar el análisis completo; cae en datos_conflicted
+    notas_verificador: list[str] = field(default_factory=list)   # observaciones del Verificador que NO gatean
+                                        # (procedencia no ideal, etc.) → viajan al PM como CONTEXTO; el PM decide (operador 2026-12-17)
     contexto_sectorial_legacy: bool = False   # doc 99: dossier anterior al marco sectorial (posición en 'cuello', NO en
                                         # sector/cadena de valor) → el PM lo trata con cautela y puede pedir re-deep
     # reloj RÁPIDO (del código) — None hasta recalcular

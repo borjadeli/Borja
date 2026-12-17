@@ -85,3 +85,37 @@ falsadores (3): Ingresos FY2027<1050M [DURO/mecanico/principal] | Margen no-GAAP
 - Pendientes de diseño (NO urgentes): verificar centrales contra el doc SEC vía EDGAR (IA2 §2) · distinguir
   earnings-release de PR promocional en `clase_por_url` · tags alternativos de D&A (#23) · override que vence con
   filing posterior · términos del convertible accesibles.
+
+---
+
+# E. Segunda ronda IA1+IA2 (2026-12-17) — 6 fixes A→F + control positivo
+
+Ambas IAs **cerraron el diseño del Analista**. Se aplicó la unión de hallazgos (suite **1532 verde**):
+
+| | Fix | Quién |
+|---|---|---|
+| **A** | **Falsadores disparan por dato**: `_fals_dict` persiste `fuente=xbrl:<metrica>` + "mecánico" = métrica EN el pack + operador + umbral. Antes `fuente` no se persistía → `_es_numerico` siempre False → el umbral nunca se miraba (mecanismo de salida inerte). | IA2 §1 |
+| **B** | **Deuda neta ÚNICA**: `fuente_valuacion` emite `deuda_total`/`deuda_neta` deterministas (misma deuda que el EV); `backfill_fichas` las consume (no recalcula con solo long_term_debt). | IA1 §2 |
+| **C** | **TTM con guardas + DERIVED**: solo si fy.end≈ytd.start−1d y YTD previo a ±15d de un año antes; se emite DERIVED (no ORIGINAL/CONFIRMED) con linaje de accn; `filed` como desempate. | IA1+IA2 |
+| **D** | **Goteo rechaza ticker mismatch** (`ingestar()` raise, no solo el CLI). | IA1 §3 |
+| **E** | **Chequeo valor-por-acción memo↔puente**: `EscenarioValuacion.valor_accion_memo`; difiere >5% del puente → conflicted (caza CUALQUIER pérdida de extracción, no solo convertibles). | IA2 §2 |
+| **F** | **Memo filename con hash** → dos corridas del mismo día no se pisan (habilita el experimento de varianza). | IA1+IA2 |
+
+**Deliberadamente NO agrandado** (IA2 lo declaró débil): el mid-cycle check (#7 de la ronda 1) — queda como advisory.
+
+## Control positivo SINTÉTICO (IA2 §5, variante "resultado matemático conocido") — **PASA**
+Ficha sintética barata y limpia (escenarios → bear $40 / base $74 / bull $110; precio $20):
+```
+estado=VIGENTE · zona=COMPRA · conflicted=False
+COMPRABLE (candado pleno) = True · ADMISIBLE DURO = True
+```
+**El sistema SÍ puede decir "comprá"** cuando un nombre es barato y limpio → el candado NO es una pared (responde la
+preocupación central de IA2 a nivel CÓDIGO, $0). **Falta la variante 2** (empresa real barata) + **correr el PM real**
+(que Opus elija) — ambas necesitan crédito.
+
+## Lo que queda (necesita crédito, NO es código)
+- Control positivo con **empresa real barata** (criterio de inversión, no código).
+- **Correr el PM** sobre los memos (la validación que ambas IAs piden) + **varianza** (3 corridas mismo prompt).
+- El `max_uses 6→10` y el Turno 2 de Sonnet siguen sin confirmarse con un deep pago.
+
+**Veredicto de ambas IAs:** cerrar el Analista, **empezar paper**, **mover el foco al PM y la construcción de cartera**.

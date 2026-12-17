@@ -401,6 +401,14 @@ def _variant_a_dict(v) -> dict | None:
     return d
 
 
+# re-audit IA2 §1: métricas de falsador que `valor_fn` (poller) puede resolver desde el pack XBRL → un falsador
+# DURO sobre una de estas (con operador+umbral) es "mecánico" (dispara por dato); una métrica fuera de acá
+# (margen no-GAAP, hito cualitativo) NO es mecánica → no entra a la regla de salida automática.
+_METRICAS_FALSADOR_PACK = {"revenue", "revenue_q", "cash", "liquidez", "operating_income_loss", "gross_profit",
+                           "fcf", "long_term_debt", "debt_current", "deuda_neta", "shares_outstanding",
+                           "cash_runway_months", "market_cap", "enterprise_value"}
+
+
 def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones: float, precio: float | None,
                            cuello: str | None = None, nivel: str = "BANCA", cobertura: str = "FULL",
                            visto_hasta: str | None = None, conocido_hasta: str | None = None,
@@ -471,16 +479,21 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     # "revision" (compuesto/cualitativo → DESPIERTA al PM, no auto-ejecuta). `principal` marca el falsador central.
     def _fals_dict(f, principal: bool) -> dict:
         tipo = getattr(f, "tipo", "BLANDO") or "BLANDO"
-        mecanico = (tipo == "DURO" and bool(getattr(f, "metrica", None))
+        metrica = getattr(f, "metrica", None) or (getattr(f, "afirmacion", "") or "")[:60]
+        # re-audit IA2 §1: "mecánico" = la métrica EXISTE en el pack (la puede resolver `valor_fn`) + operador +
+        # umbral. Antes bastaba "DURO + triple", así un falsador sobre una métrica que NO está en el pack (ej. margen
+        # bruto no-GAAP) quedaba mecánico y despertaría al PM todos los días en SUSPECTED. `fuente` se PERSISTE (un
+        # tag XBRL) para que `_es_numerico` corra y el umbral se MIRE (sin fuente, `_es_numerico` siempre daba False
+        # y el falsador nunca disparaba por dato).
+        mecanico = (tipo == "DURO" and metrica in _METRICAS_FALSADOR_PACK
                     and getattr(f, "operador", None) is not None and getattr(f, "umbral", None) is not None)
-        return {"id": (getattr(f, "afirmacion", None) or "falsador")[:40],
-                "afirmacion": getattr(f, "afirmacion", None),
-                "metrica": getattr(f, "metrica", None) or (getattr(f, "afirmacion", "") or "")[:60],
+        return {"id": getattr(f, "id", None) or (getattr(f, "afirmacion", None) or "falsador")[:40],  # id ESTABLE (IA1 §6)
+                "afirmacion": getattr(f, "afirmacion", None), "metrica": metrica,
+                "fuente": f"xbrl:{metrica}" if mecanico else "evento",   # IA2 §1: sin esto _es_numerico=False siempre
                 "operador": getattr(f, "operador", None), "umbral": getattr(f, "umbral", None),
                 "fecha_limite": getattr(f, "fecha_limite", None),
-                # self-review: `confirmados_para_salida` filtra por tipo=="DURO", NO por clase. Un secundario compuesto
-                # marcado DURO por el extractor NO pasa por la degradación del Verificador (que solo toca el primario)
-                # → acá se degrada el `tipo` persistido: DURO solo si es mecánico (triple completo). Cierra el hueco.
+                # self-review + IA2 §1: el `tipo` persistido es DURO solo si es mecánico (métrica en el pack) → un
+                # secundario compuesto/no-pack marcado DURO se degrada y NO entra a la regla de salida.
                 "tipo": "DURO" if mecanico else "BLANDO",
                 "consecuencia": getattr(f, "consecuencia", "REVISION") or "REVISION",
                 "clase": "mecanico" if mecanico else "revision", "principal": principal, "estado": "OK"}

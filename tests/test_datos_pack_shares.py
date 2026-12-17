@@ -51,6 +51,24 @@ def test_divergencia_de_split_normal_usa_feed(monkeypatch):
     assert d["datos_conflicted"] is True
 
 
+def test_dual_class_market_cap_precio_marca_conflicted(monkeypatch):
+    # Dual-class (BELFB): feed/XBRL reportan UNA clase (~12,3M) pero market_cap refleja el TOTAL (A+B). El total
+    # implícito (market_cap/precio = 14,4M) diverge >3% → se usa, PERO queda conflicted: es una aproximación, no la
+    # reconciliación real por clase (auditoría IA1+IA2 2026-12-17: señal de reconciliación, no sustitución silenciosa).
+    pack = _Pack([
+        _Pt("shares_outstanding", 12_300_000, _Src("Yahoo Finance")),
+        _Pt("shares_outstanding", 12_300_000, _Src("SEC XBRL (companyfacts)")),
+        _Pt("precio", 210.0, _Src("Yahoo Finance")),
+        _Pt("market_cap", 3_024_000_000.0, _Src("Yahoo Finance")),
+        _Pt("liquidez", 5e8, _Src("SEC XBRL (companyfacts)")),
+        _Pt("deuda_neta", 1e9, _Src("ev:v2")),
+    ])
+    monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: pack)
+    d = bf._datos_de_pack("BELFB", as_of=date.today())
+    assert abs(d["acciones"] - 14_400_000) < 1           # total implícito A+B (no solo la Clase B)
+    assert d["datos_conflicted"] is True                 # flag de reconciliación, no sustitución silenciosa
+
+
 def test_sin_divergencia_usa_xbrl_limpio(monkeypatch):
     monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: _pack(100_000_000, 100_000_000))
     d = bf._datos_de_pack("AAA", as_of=date.today())

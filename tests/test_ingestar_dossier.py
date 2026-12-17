@@ -70,6 +70,42 @@ def test_ingesta_fail_marca_rota(monkeypatch):
     assert res["estado_ficha"] == "ROTA" and escrito["vered"] == "fail"
 
 
+def test_fixB_pasa_citas_nativas_al_verificador(monkeypatch):
+    # Fix B (paridad goteo↔BORJA): _verificar_contra_pack reenvía las citas NATIVAS al Verificador (chequeo literal P1.2).
+    from datetime import date
+    cap = {}
+    monkeypatch.setattr(ing, "verificar", lambda dossier, fuentes, **kw: cap.update(kw) or
+                        sc.VerificationReport(meta=_META, ticker="OKLO", checks=[], veredicto="pass"))
+    citas = [{"url": "https://sec.gov/a", "cited_text": "revenue was $100M"}]
+    ing._verificar_contra_pack(_dossier(), ["https://sec.gov/a"], _Pack(), date.today(), citas)
+    assert cap.get("citas_nativas") == citas
+
+
+def test_fixB_sin_citas_marca_cobertura_parcial(monkeypatch):
+    # Fix B: sin citas nativas el goteo verifica MENOS que BORJA → la ficha lo dice honestamente (no finge paridad).
+    import backend.agentes.ficha_store as fs
+    import ops.backfill_fichas as bf
+    monkeypatch.setattr(ing.dp, "ensamblar", lambda tk, as_of=None: _Pack())
+    monkeypatch.setattr(ing, "_verificar_contra_pack",
+                        lambda *a, **k: sc.VerificationReport(meta=_META, ticker="OKLO", checks=[], veredicto="pass"))
+    monkeypatch.setattr(ing, "hash_pack", lambda p: "h")
+
+    class _Cache:
+        def __init__(self, *a): pass
+        def guardar(self, *a, **k): pass
+    monkeypatch.setattr(ing, "CacheDossiers", _Cache)
+    monkeypatch.setattr(bf, "_datos_de_pack", lambda tk, as_of=None: {})
+    cap = {}
+    monkeypatch.setattr(fs, "escribir_ficha_desde_dossier",
+                        lambda tk, dossier, vered, **k: cap.update(notas=k.get("notas")) or None)
+    ing.ingestar("OKLO", _dossier(), ["https://sec.gov/a"], citas=None, persistir=True)
+    assert any("cobertura de verificación PARCIAL" in n for n in (cap["notas"] or []))
+    cap.clear()
+    ing.ingestar("OKLO", _dossier(), ["https://sec.gov/a"],
+                 citas=[{"url": "https://sec.gov/a", "cited_text": "x"}], persistir=True)
+    assert not any("cobertura de verificación PARCIAL" in n for n in (cap["notas"] or []))
+
+
 def test_main_rechaza_ticker_que_no_coincide(tmp_path, capsys):
     p = tmp_path / "d.json"
     p.write_text(json.dumps(_dossier("OKLO").model_dump(mode="json")), encoding="utf-8")

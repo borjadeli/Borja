@@ -179,6 +179,25 @@ class OrquestadorDecision:
                 objs = [o for o in (res.auditoria.objeciones if res.auditoria else [])
                         if o.severidad in ("media", "alta")]
                 res.alertas += [f"Auditor cuestiona la caja ({o.severidad}): {o.detalle}" for o in objs]
+                # A9 (auditoría IA1+IA2 2026-12-17): asimetría cerrada. Antes la rama de operar devolvía las objeciones
+                # media+ al PM pero la de INACCIÓN no → el PM recibía una objeción material a su caja sin tener que
+                # responderla. Ahora una objeción ALTA a la caja MATERIAL le vuelve UNA vez (bounded, +1 llamada): el
+                # PM puede MANTENER la caja (por escrito) o decidir DEPLOYAR (pasa por el MISMO gate, con `verifs`).
+                if any(o.severidad == "alta" for o in objs) and reevaluar_auditor_fn is not None:
+                    nueva = reevaluar_auditor_fn(res.auditoria.objeciones)
+                    if nueva is not None and nueva.operar_ahora:
+                        res = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable,
+                                         pipeline_fresco, admis_duro, clase_tk, verifs)
+                        res.reevaluado_por_auditor = True
+                        res.auditoria = self._auditar(res, nueva, cartera, caja_actual, contexto, memo_macro, verifs,
+                                                      factores=factores_por_ticker, clasif=clasif_por_ticker,
+                                                      precios=precios, filings_nuevos=filings_nuevos)
+                        self._registrar(res, nueva, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker,
+                                        zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
+                        return res
+                    if nueva is not None:
+                        res.reevaluado_por_auditor = True
+                        res.alertas.append("PM reevaluó tras la objeción ALTA del Auditor y MANTIENE la caja (por escrito)")
             self._registrar(res, decision, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
             return res
 

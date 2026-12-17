@@ -75,7 +75,12 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     if (_mc and _p0 and _p0.value and getattr(_p0, "currency", "USD") in (None, "USD")):
         _implied = _mc / _p0.value
         if _implied > 0 and abs(_implied - acciones) / _implied > 0.03:
-            acciones = _implied          # total económico de todas las clases (reconciliado vía market_cap/precio)
+            acciones = _implied          # total económico implícito (evita sobreestimar el EV/valor-por-acción)
+            # Re-audit dual-class (IA1+IA2, 2026-12-17): market_cap/precio es una APROXIMACIÓN del total, NO la
+            # reconciliación real por clase (sumar dei:EntityCommonStockSharesOutstanding de cada clase). Que diverja
+            # >3% es una SEÑAL de que el conteo no está reconciliado → conflicted (EN_REVISION, no comprable) hasta
+            # confirmar las clases, en vez de sustituir en silencio y presentar la ficha como limpia.
+            conflicted = True
     # re-audit IA1 §2 (P0): consumir la `deuda_neta` ÚNICA que emite el data pack (misma deuda total que el EV,
     # incluye la corriente). Fallback al cálculo viejo solo si el pack no la trae (datos incompletos / 2ª clase).
     liquidez = _val("liquidez")

@@ -34,14 +34,21 @@ def _fuentes_de(dossier: Dossier, archivo: str | None) -> list[str]:
     return sorted(urls)
 
 
-def _verificar_contra_pack(dossier: Dossier, fuentes: list[str], pack, hoy: date):
+def _verificar_contra_pack(dossier: Dossier, fuentes: list[str], pack, hoy: date,
+                           citas: list[dict] | None = None):
     from backend.agentes.data_pack import ultimo_filing_periodico
+    # Fix B (auditoría IA1+IA2 2026-12-17): PARIDAD goteo↔BORJA. El pipeline real pasa `citas_nativas` (de
+    # web_search) al Verificador para el chequeo literal P1.2; el goteo debe pasar las SUYAS (los fragmentos reales
+    # que trajo la investigación) para verificar IGUAL. Sin citas → el chequeo literal queda permisivo (se marca).
     return verificar(dossier, fuentes, pack={p.metric: p for p in pack.puntos},
-                     ultimo_filing_periodico=ultimo_filing_periodico(pack.puntos), hoy=hoy)
+                     ultimo_filing_periodico=ultimo_filing_periodico(pack.puntos), hoy=hoy,
+                     citas_nativas=citas)
 
 
-def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, persistir: bool = True) -> dict:
-    """Mismo camino que `_deep_real` salvo que el dossier viene dado (no se llama al Analista pago)."""
+def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, citas: list[dict] | None = None,
+             persistir: bool = True) -> dict:
+    """Mismo camino que `_deep_real` salvo que el dossier viene dado (no se llama al Analista pago). `citas` = las
+    citas NATIVAS [{url, cited_text}] de la investigación real → PARIDAD con BORJA en el chequeo literal (Fix B)."""
     from backend.agentes.ficha_store import escribir_ficha_desde_dossier
     from ops.backfill_fichas import _datos_de_pack
 
@@ -52,7 +59,7 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, persistir: bo
                          f"(se abortó para no asignar los escenarios de una empresa a otra)")
     hoy = date.today()
     pack = dp.ensamblar(ticker, as_of=hoy)
-    verif = _verificar_contra_pack(dossier, fuentes, pack, hoy)
+    verif = _verificar_contra_pack(dossier, fuentes, pack, hoy, citas)
     out = {"ticker": ticker.upper(), "veredicto": verif.veredicto,
            "motivos": list(verif.motivos), "flags": list(verif.flags_supervivencia)}
     if not persistir:
@@ -62,8 +69,14 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, persistir: bo
         return {**out, "estado_ficha": "ROTA", "zona": None}
     CacheDossiers(_CACHE_PATH).guardar(ticker, hash_pack(pack), dossier, verif, hoy)
     datos = _datos_de_pack(ticker, as_of=hoy) or {}
+    # Fix B: sin citas nativas el goteo verifica MENOS que BORJA (el chequeo literal P1.2 no corre) → se marca
+    # HONESTAMENTE la cobertura parcial en la ficha, en vez de fingir la misma garantía de autenticidad.
+    notas = list(getattr(verif, "notas", []) or [])
+    if not citas:
+        notas.append("cobertura de verificación PARCIAL (goteo sin citas nativas): el chequeo literal de citas "
+                     "(P1.2) no corrió → una cita fabricada no se habría cazado. Para paridad con BORJA, ingerir con --citas.")
     f = escribir_ficha_desde_dossier(ticker, dossier, verif.veredicto, datos=datos,
-                                     notas=list(getattr(verif, "notas", []) or []),
+                                     notas=notas,
                                      central_sin_verificar=bool(getattr(verif, "central_numerico_sin_verificar", False)))
     return {**out, "estado_ficha": (f.estado if f else None),
             "zona": (f.latido.zona if (f and f.latido) else None),
@@ -90,6 +103,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--fuentes", default=None, help="archivo con URLs (una por línea), procedencia extra")
     ap.add_argument("--memo", default=None, help="archivo con el MEMO en prosa (doc 101): el análisis profundo que "
                     "el PM lee con leer_memo. Si el JSON no trae `memo`, se toma de acá (flujo goteo).")
+    ap.add_argument("--citas", default=None, help="archivo JSON con las citas NATIVAS [{url, cited_text}] que trajo "
+                    "la investigación real (Fix B): habilita el chequeo literal del Verificador (P1.2) = PARIDAD con "
+                    "BORJA. Sin esto, la ficha se marca con cobertura de verificación parcial.")
     ap.add_argument("--comparar", action="store_true", help="A/B vs el cacheado, SIN persistir")
     a = ap.parse_args(argv)
 
@@ -109,11 +125,16 @@ def main(argv: list[str]) -> int:
         print(f"⚠️  el ticker del dossier ({dossier.ticker}) ≠ argumento ({a.ticker})")
         return 1
     fuentes = _fuentes_de(dossier, a.fuentes)
+    citas = None
+    if a.citas:
+        with open(a.citas, encoding="utf-8") as fh:
+            citas = json.load(fh)
     print(f"ingesta {a.ticker.upper()}: {len(dossier.claims)} claims · {len(fuentes)} fuentes · "
+          f"citas_nativas={len(citas) if citas else 0} · "
           f"underwriting={dossier.underwriting.status if dossier.underwriting else 'legacy'} · "
           f"memo={'sí ('+str(len(dossier.memo))+' chars)' if dossier.memo else 'no'}")
 
-    res = ingestar(a.ticker, dossier, fuentes, persistir=not a.comparar)
+    res = ingestar(a.ticker, dossier, fuentes, citas=citas, persistir=not a.comparar)
     if a.comparar:
         _comparar(a.ticker, res)
         print("\n(--comparar: NO se persistió nada)")

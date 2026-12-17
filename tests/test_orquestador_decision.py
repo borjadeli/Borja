@@ -224,6 +224,40 @@ def test_objecion_baja_NO_vuelve_al_pm(tmp_path):
     assert res.pesos_finales.get("OKLO") == 0.1         # la decisión original, intacta
 
 
+def test_a9_objecion_alta_a_la_caja_en_inaccion_vuelve_al_pm(tmp_path):
+    # A9 (auditoría IA1+IA2 2026-12-17): asimetría cerrada — una objeción ALTA a la caja MATERIAL en la rama de
+    # INACCIÓN le vuelve al PM una vez. Acá el PM MANTIENE la caja (por escrito) → reevaluado, nada ejecutado.
+    obj = AuditObjecion(tipo="coherencia", detalle="caja 91% sin justificar", severidad="alta")
+    orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
+    llamado = {"n": 0}
+
+    def _reeval(objs):
+        llamado["n"] += 1
+        return _decision([], operar=False)       # el PM mantiene la caja
+
+    res = orq.procesar(_decision([], operar=False), cartera_actual={}, caja_actual=0.91,
+                       contexto=_ctx(), ciclo="c", reevaluar_auditor_fn=_reeval)
+    assert llamado["n"] == 1 and res.reevaluado_por_auditor is True
+    assert any("MANTIENE la caja" in a for a in res.alertas)
+    assert res.caja_final == 0.91                # nada ejecutado
+
+
+def test_a9_objecion_media_a_la_caja_NO_vuelve_al_pm(tmp_path):
+    # A9: en inacción, SOLO una objeción ALTA dispara la reconsideración (una media se loguea pero no gasta otra
+    # llamada al PM — se acota el costo).
+    obj = AuditObjecion(tipo="coherencia", detalle="caja alta, menor", severidad="media")
+    orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
+    llamado = {"n": 0}
+
+    def _reeval(objs):
+        llamado["n"] += 1
+        return _decision([], operar=False)
+
+    res = orq.procesar(_decision([], operar=False), cartera_actual={}, caja_actual=0.91,
+                       contexto=_ctx(), ciclo="c", reevaluar_auditor_fn=_reeval)
+    assert llamado["n"] == 0 and res.reevaluado_por_auditor is False
+
+
 def test_f1_dead_mans_switch_bloquea_todo(tmp_path):
     # doc 85: si el pipeline no corrió (poller muerto), fail-closed → NINGUNA compra, aunque la ficha sea comprable.
     res = _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,

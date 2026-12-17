@@ -34,7 +34,18 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     # (El caso IESC: XBRL 19,9M pre-split vs feed 42,4M → la ficha daba falso COMPRA al duplicar el valor/acción.)
     shares = [p for p in puntos if p.metric == "shares_outstanding" and p.value]
     feed_sh = next((p.value for p in shares if "xbrl" not in (p.source.name or "").lower()), None)
-    xbrl_sh = next((p.value for p in shares if "xbrl" in (p.source.name or "").lower()), None)
+    xbrl_sh_pt = next((p for p in shares if "xbrl" in (p.source.name or "").lower()), None)
+    xbrl_sh = xbrl_sh_pt.value if xbrl_sh_pt else None
+    # Un tag XBRL de acciones AÑEJO (known_at > ~450d) NO valida las acciones de hoy: el `dei:EntityCommonStock
+    # SharesOutstanding` se actualiza en CADA 10-Q, así que un valor de hace años es un tag mal elegido (caso BELFB:
+    # 2,17M fechado 2011-08-09 vs ~12,3M reales, por su estructura dual-class A/B). Se DESCARTA para no dejar que el
+    # "feed_error_extremo" prefiera basura vieja sobre el feed actual y marque un conflicted espurio (operador 2026-12-17).
+    if xbrl_sh_pt is not None and getattr(xbrl_sh_pt, "known_at", None):
+        try:
+            if (as_of - date.fromisoformat(str(xbrl_sh_pt.known_at)[:10])).days > 450:
+                xbrl_sh = None
+        except (ValueError, TypeError):
+            pass
     conflicted = bool(feed_sh and xbrl_sh and abs(feed_sh - xbrl_sh) / max(feed_sh, xbrl_sh) > 0.25)
     # DIVERGENCIA EXTREMA (>3x): un split normal no mueve las acciones 3-8x → casi seguro es ERROR DE FEED
     # (caso SNDK: feed 1.14B vs XBRL 142M = 8x). Preferir XBRL (auditado) para no valuar 8x mal; sigue conflicted

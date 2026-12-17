@@ -117,6 +117,19 @@ def test_ev_no_doble_cuenta_cuando_lp_es_tag_total():
     assert ev.value == pytest.approx(13_229e6 + 3_850e6 - 676e6, rel=0.001)   # NO suma los 1,4B corrientes
 
 
+def test_deuda_neta_unica_incluye_corriente_igual_que_ev():
+    # IA1 §2 (re-audit): la deuda_neta determinista del pack incluye la corriente (misma deuda total que el EV) →
+    # la ficha deja de usar long_term_debt − liquidez (que omitía la corriente).
+    q3 = dict(period_end=date(2026, 9, 30), known_at=ULTIMO_FILING)
+    puntos = [_dp("market_cap", 10_000_000_000, **q3), _dp("liquidez", 500_000_000, **q3),
+              _dp("long_term_debt", 2_000_000_000, xbrl_tag="LongTermDebtNoncurrent", **q3),
+              _dp("debt_current", 300_000_000, **q3)]
+    out = {p.metric: p for p in fuente_valuacion("X", HOY, puntos)}
+    assert out["deuda_total"].value == pytest.approx(2_300_000_000, rel=0.001)     # LP 2000 + corriente 300
+    assert out["deuda_neta"].value == pytest.approx(1_800_000_000, rel=0.001)       # − liquidez 500
+    assert out["enterprise_value"].value == pytest.approx(10_000e6 + 2_300e6 - 500e6, rel=0.001)  # misma deuda
+
+
 def test_mid_cycle_sobre_record_se_marca():
     # IA2 (re-audit doc 101): un mid-cycle normalizado por ENCIMA del récord histórico de la serie → NOTA (es
     # expansión, no normalización — error clase doc 100 en el campo guardado).

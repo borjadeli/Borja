@@ -533,6 +533,15 @@ def fuente_valuacion(ticker: str, as_of: date, puntos: list[DataPoint]) -> list[
     # del tag NONCURRENT (que inequívocamente la excluye); si vino de un tag total, ya está adentro.
     lp_noncurrent = debt is None or getattr(debt, "xbrl_tag", None) in _DEUDA_LP_NONCURRENT
     debt_v = debt_lp_v + (debt_cur_v if lp_noncurrent else 0.0)   # deuda TOTAL
+    # re-audit IA1 §2 (P0): UNA sola deuda total/neta determinista → el EV, la ficha y las calculadoras consumen
+    # ESTO (no recalculan con solo long_term_debt). Antes backfill_fichas hacía deuda_neta = long_term_debt −
+    # liquidez, omitiendo la corriente → ficha ≠ EV (material en nombres con deuda corriente grande, ej. MKSI $1,4B).
+    emit("deuda_total", round(debt_v, 0), "USD", "deuda_total:v1", [debt, debt_cur],
+         note=(f"LP {debt_lp_v:,.0f} + corriente {(debt_cur_v if lp_noncurrent else 0.0):,.0f}" if debt is not None
+               else "solo corriente (sin deuda LP en XBRL)"))
+    if liq_v is not None:
+        emit("deuda_neta", round(debt_v - liq_v, 0), "USD", "deuda_neta:v1", [debt, debt_cur, liq],
+             note=f"deuda total {debt_v:,.0f} − liquidez {liq_v:,.0f} (misma deuda que el EV)")
     ev = None
     if mc_v is not None and liq_v is not None:
         ev = mc_v + debt_v - liq_v

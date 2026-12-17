@@ -53,9 +53,12 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
         acciones = feed_sh if conflicted else (xbrl_sh or feed_sh)
     if not acciones:
         return None
+    # re-audit IA1 §2 (P0): consumir la `deuda_neta` ÚNICA que emite el data pack (misma deuda total que el EV,
+    # incluye la corriente). Fallback al cálculo viejo solo si el pack no la trae (datos incompletos / 2ª clase).
     liquidez = _val("liquidez")
-    deuda_lp = _val("long_term_debt") or 0.0
-    deuda_neta = deuda_lp - (liquidez or 0.0)
+    deuda_neta = _val("deuda_neta")
+    if deuda_neta is None:
+        deuda_neta = (_val("long_term_debt") or 0.0) - (liquidez or 0.0)
     # PRECIO EN USD para el puente: el feed deja el precio por acción en MONEDA LOCAL (extranjeras), pero el
     # puente/zona razona en USD (deuda/caja/market_cap ya son USD). Si se comparaba el precio local (p.ej. HKD 83
     # de ASMPT) contra un target por acción en USD (~$14), la zona daba SALIDA ESPURIA. Para no-USD se usa el

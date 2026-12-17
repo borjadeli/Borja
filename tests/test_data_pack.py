@@ -198,6 +198,8 @@ def test_ytd_toma_el_acumulado_no_el_trimestre():
     pts = {p.metric: p for p in dp.fuente_xbrl("X", date(2026, 12, 1),
                                                companyfacts_fn=lambda _c: _facts_pnl_dual(), cik_fn=lambda _t: "0")}
     assert pts["operating_income_loss_ytd"].value == 90 and "9 meses" in pts["operating_income_loss_ytd"].note
+    # sin 9M del año previo en los facts → el TTM NO se calcula (guarda de períodos comparables, IA2 §3)
+    assert "operating_income_loss_ttm" not in pts
 
 
 def test_cash_flow_ytd_y_ttm():
@@ -207,6 +209,8 @@ def test_cash_flow_ytd_y_ttm():
                                                companyfacts_fn=lambda _c: _facts_cashflow(), cik_fn=lambda _t: "0")}
     assert pts["cash_used_ops_ytd"].value == 588 and "9 meses" in pts["cash_used_ops_ytd"].note
     assert pts["cash_used_ops_ttm"].value == 688            # 400 FY − 300 YTD prev + 588 YTD actual
+    from backend.agentes.provenance import DataKind
+    assert pts["cash_used_ops_ttm"].kind == DataKind.DERIVED   # es un cálculo, no un número reportado (IA2 §3)
 
 
 def test_xbrl_de_un_filing_es_confirmed_filing():

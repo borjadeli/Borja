@@ -269,7 +269,9 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
         # MÁS LARGA (= el acumulado YTD, no el trimestre).
         cands_ytd = [e for e in ents if _d(e.get("filed")) and _d(e.get("end")) and _d(e.get("start"))
                      and _d(e["filed"]) <= as_of]
-        ytd = max(cands_ytd, key=lambda e: (_d(e["end"]), (_d(e["end"]) - _d(e["start"])).days)) if cands_ytd else None
+        # `filed` como desempate (IA1/IA2): ante reexpresiones, preferir la última versión del mismo período.
+        ytd = max(cands_ytd, key=lambda e: (_d(e["end"]), (_d(e["end"]) - _d(e["start"])).days, _d(e["filed"]))) \
+            if cands_ytd else None
         s_ytd = _d(ytd.get("start")) if ytd else None
         e_ytd = _d(ytd.get("end")) if ytd else None
         if ytd and s_ytd and e_ytd:
@@ -277,17 +279,27 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
             if meses < 11:                                     # no duplicar el FY (ya emitido arriba)
                 emit(f"{metric}_ytd", ytd, unit, "YTD",
                      nota_extra=f"acumulado {meses} meses (el cash flow en un 10-Q es YTD, NO trimestral)")
+                # TTM = FY completo − YTD del año previo + YTD actual. SOLO si los períodos son REALMENTE comparables
+                # (IA2 §3): el FY debe ser el ejercicio ANTERIOR (fy.end ≈ ytd.start−1d) y el YTD previo caer a ±15d de
+                # un año antes. Si no, NO se calcula (no mezclar años). Se emite como DERIVED (no ORIGINAL/CONFIRMED:
+                # es un cálculo, no un número reportado — no debe "confirmar" un claim como si lo dijera el filing).
                 fy = _pit(ents, as_of, anual=True)
                 mismos = [x for x in ents if _d(x.get("start")) and _d(x.get("end"))
                           and abs((_d(x["end"]) - _d(x["start"])).days - (e_ytd - s_ytd).days) <= 20]
                 ytd_prev = _pit_cercano(mismos, as_of, e_ytd - _tdelta(days=365))
-                if fy and fy.get("val") is not None and ytd_prev and ytd_prev.get("val") is not None:
+                fy_ok = (fy and _d(fy.get("end")) and fy.get("val") is not None
+                         and abs((_d(fy["end"]) - (s_ytd - _tdelta(days=1))).days) <= 15)
+                prev_ok = (ytd_prev and _d(ytd_prev.get("end")) and ytd_prev.get("val") is not None
+                           and abs((_d(ytd_prev["end"]) - (e_ytd - _tdelta(days=365))).days) <= 15)
+                if fy_ok and prev_ok:
                     ttm = float(fy["val"]) - float(ytd_prev["val"]) + float(ytd["val"])
-                    emit(f"{metric}_ttm",
-                         {"val": ttm, "end": ytd.get("end"), "filed": ytd.get("filed"), "accn": ytd.get("accn"),
-                          "form": ytd.get("form")}, unit, "TTM",
-                         nota_extra=(f"TTM = FY {float(fy['val']) / 1e6:,.0f}M − YTD previo "
-                                     f"{float(ytd_prev['val']) / 1e6:,.0f}M + YTD actual {float(ytd['val']) / 1e6:,.0f}M"))
+                    out.append(DataPoint(
+                        entity=tk, metric=f"{metric}_ttm", value=round(ttm, 0), unit=unit, currency="USD",
+                        kind=DataKind.DERIVED, source=Source(name="derivado:ttm", document_type="derived"),
+                        known_at=_d(ytd.get("filed")), period_type="TTM",
+                        note=(f"TTM (DERIVADO, no reportado) = FY {float(fy['val']) / 1e6:,.0f}M − YTD previo "
+                              f"{float(ytd_prev['val']) / 1e6:,.0f}M + YTD actual {float(ytd['val']) / 1e6:,.0f}M | "
+                              f"linaje accn: fy={fy.get('accn')} prev={ytd_prev.get('accn')} ytd={ytd.get('accn')}")))
     if rev_fn is not None:                            # revenue concatena tags (ASC 606); solo en modo real
         rev = rev_fn(facts)
         cur_fy = _pit(rev, as_of, anual=True)

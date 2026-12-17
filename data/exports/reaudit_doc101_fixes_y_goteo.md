@@ -119,3 +119,34 @@ preocupación central de IA2 a nivel CÓDIGO, $0). **Falta la variante 2** (empr
 - El `max_uses 6→10` y el Turno 2 de Sonnet siguen sin confirmarse con un deep pago.
 
 **Veredicto de ambas IAs:** cerrar el Analista, **empezar paper**, **mover el foco al PM y la construcción de cartera**.
+
+---
+
+# F. Ronda 3 IA1+IA2 (2026-12-17) — LOCK del Analista + correcciones finales
+
+**IA1 aprobó el LOCK arquitectónico** (scores 8.5-9.5). **IA2 coincidió en cerrar y pasar al PM**, con una condición:
+arreglar el fix A (seguía dando falso CONFIRMED al nacer). Correcciones finales aplicadas (commits tras `5b4ddd2`):
+
+- **A robusto (IA2 P0):** un falsador de FLUJO (ventas/op income/gross profit/fcf) solo es mecánico si trae
+  `periodo_objetivo`; si no → revisión (no auto-dispara). Antes, ventas FY2027 se comparaban contra el último FY
+  reportado (FY2025) → falso CONFIRMED el día 1. + `Falsador.periodo_objetivo` + gate en `confirmados_para_salida`
+  (pospone hasta que el período sea reportable). + test negativo.
+- **E asimetría (IA1+IA2):** conflicted SOLO si el puente sale MÁS optimista que el memo (valuación inflada = el
+  riesgo); si el puente es más conservador → gap seguro, no bloquea (evita el sistema demasiado restrictivo).
+  + denominador robusto (caso valor-cero) + pedir el valor SIN dividendos.
+- **B (IA2):** el fallback de deuda usa `deuda_total` (incluye la corriente), no `long_term_debt`; marca conflicted
+  si falta un insumo material.
+
+## Control positivo COMPLETO (vía `_gate`, no solo el candado) — **PASA**
+```
+ficha sintética barata+limpia → VIGENTE/COMPRA/comprable=True
+PM compra 5% → OrquestadorDecision.procesar (FAIL/clase/IPS/admisibilidad) → pesos_finales={'CTRL': 0.05}, 0 alertas
+→ ABRIÓ la posición al 5%
+```
+**El sistema puede ABRIR una posición** cuando el nombre es barato, limpio y admisible — no solo marcarla comprable.
+Responde la objeción de IA2 ($0, sin LLM).
+
+## Estado: ANALISTA CERRADO. Próximo frente = el PM.
+Falta solo (crédito): **1 deep pago** como prueba de aceptación (confirma max_uses:10, Turno 2 Sonnet, que se emita
+`valor_accion_memo` y los falsadores con período) + **correr el PM real** + **varianza** (3 extracciones del mismo
+memo congelado → ¿cambia la cartera?, la más barata de medir, sin deeps nuevos — IA1/IA2).

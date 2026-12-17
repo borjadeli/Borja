@@ -407,6 +407,11 @@ def _variant_a_dict(v) -> dict | None:
 _METRICAS_FALSADOR_PACK = {"revenue", "revenue_q", "cash", "liquidez", "operating_income_loss", "gross_profit",
                            "fcf", "long_term_debt", "debt_current", "deuda_neta", "shares_outstanding",
                            "cash_runway_months", "market_cap", "enterprise_value"}
+# re-audit IA2 ronda 3: métricas de FLUJO (período-dependientes). Un falsador de flujo (ventas FY2027 < X) se
+# compararía contra el último FY REPORTADO (FY2025) y daría un falso CONFIRMED al nacer. Por eso un falsador de
+# flujo SOLO es mecánico si trae `periodo_objetivo` (así `confirmados_para_salida` lo pospone hasta que el período
+# sea reportable). Sin período → cae a REVISIÓN (no auto-dispara). Los SALDOS (cash/deuda/shares) son "actuales" → ok.
+_METRICAS_FALSADOR_FLUJO = {"revenue", "revenue_q", "operating_income_loss", "gross_profit", "fcf"}
 
 
 def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones: float, precio: float | None,
@@ -485,8 +490,12 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         # bruto no-GAAP) quedaba mecánico y despertaría al PM todos los días en SUSPECTED. `fuente` se PERSISTE (un
         # tag XBRL) para que `_es_numerico` corra y el umbral se MIRE (sin fuente, `_es_numerico` siempre daba False
         # y el falsador nunca disparaba por dato).
+        # IA2 ronda 3: un falsador de FLUJO solo es mecánico si trae periodo_objetivo (si no, se compararía contra
+        # el último FY reportado → falso CONFIRMED al nacer). Los saldos no lo necesitan.
+        _po = getattr(f, "periodo_objetivo", None)
         mecanico = (tipo == "DURO" and metrica in _METRICAS_FALSADOR_PACK
-                    and getattr(f, "operador", None) is not None and getattr(f, "umbral", None) is not None)
+                    and getattr(f, "operador", None) is not None and getattr(f, "umbral", None) is not None
+                    and (metrica not in _METRICAS_FALSADOR_FLUJO or bool(_po)))
         return {"id": getattr(f, "id", None) or (getattr(f, "afirmacion", None) or "falsador")[:40],  # id ESTABLE (IA1 §6)
                 "afirmacion": getattr(f, "afirmacion", None), "metrica": metrica,
                 "fuente": f"xbrl:{metrica}" if mecanico else "evento",   # IA2 §1: sin esto _es_numerico=False siempre
@@ -531,10 +540,12 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         va = getattr(getattr(ficha, "puente", None), "valor_accion", None) or {}
         for e in (getattr(dossier, "escenarios", None) or []):
             vm, vb = getattr(e, "valor_accion_memo", None), va.get(getattr(e, "nombre", None))
-            # IA1 ronda 3 (P1): denominador ROBUSTO (max de ambos, piso 1) → el caso valor-cero NO se elude
-            # (vm=0 vs vb=30 → 30/30=1,0 > 5%, divergente; importa en apalancadas/pre-revenue). vm=None sigue sin
-            # evaluar (opt-in, durante la migración; cuando el Analista emita siempre el campo, se endurece).
-            if vm is not None and vb is not None and abs(vb - vm) / max(abs(vm), abs(vb), 1.0) > 0.05:
+            # IA1 ronda 3: denominador ROBUSTO (max, piso 1) → el caso valor-cero NO se elude (vm=0 vs vb=30).
+            # IA2 ronda 3 (ASIMETRÍA): bloquear (conflicted = candado DURO) SOLO cuando el puente sale MÁS OPTIMISTA
+            # que el memo (vb > vm): ese es el riesgo (valuación inflada — caso MKSI bull $416,5 vs $396). Si el puente
+            # es MÁS conservador (vb < vm), es un gap pero del lado seguro → no se bloquea (evita el sistema demasiado
+            # restrictivo que marcó IA1). vm=None sigue sin evaluar (opt-in durante la migración).
+            if vm is not None and vb is not None and (vb - vm) / max(abs(vm), abs(vb), 1.0) > 0.05:
                 ficha.datos_conflicted = True
                 ficha.estado = "EN_REVISION"
                 break

@@ -156,9 +156,9 @@ def _emitir_dossier_schema() -> dict:
         "buyback_shares": {"type": "number"},              # acciones recompradas/retiradas (bajan el conteo)
         "dilucion_sbc": {"type": ["number", "null"]},      # dilución SBC del escenario (null → usa dilucion_esperada_pct)
         "valor_accion_memo": {"type": ["number", "null"],
-            "description": "el valor por acción que calculaste para ESTE escenario en COMPROMISOS (el mismo número). "
-                           "El harness lo compara contra su puente; si difieren >5% marca la ficha (perdiste un flujo "
-                           "o los datos no cuadran). NO lo omitas si lo calculaste."},
+            "description": "el valor por acción (equity terminal, SIN sumar dividendos cobrados — el puente los "
+                           "descuenta como distribución) que calculaste para ESTE escenario. El harness lo compara "
+                           "contra su puente; si el puente sale >5% MÁS OPTIMISTA marca la ficha. NO lo omitas."},
     })
     # inventario de instrumentos de capital (doc 83 F2): el analista provee términos + cita; el código resuelve.
     instrumento = _obj({

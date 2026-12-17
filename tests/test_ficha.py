@@ -313,9 +313,12 @@ def test_valor_accion_memo_divergente_marca_conflicted():
     d = _Dossier(_Inv("satelite"), escen, _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
     f0 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     vb = f0.puente.valor_accion["base"]
-    escen[1].valor_accion_memo = vb * 1.3           # 30% off el puente → conflicted
+    escen[1].valor_accion_memo = vb * 0.7           # memo MÁS BAJO → el puente sale más optimista → conflicted (IA2 r3)
     f1 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert f1.datos_conflicted is True and f1.estado == "EN_REVISION"
+    escen[1].valor_accion_memo = vb * 1.3           # memo MÁS ALTO (puente conservador) → NO bloquea, solo gap seguro
+    fc = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    assert fc.datos_conflicted is False
     escen[1].valor_accion_memo = vb                 # coincide → no conflicted
     f2 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
     assert f2.datos_conflicted is False
@@ -325,11 +328,11 @@ def test_persiste_todos_los_falsadores():
     # IA1 (re-audit doc 101): el memo escribe 2-3 falsadores → la ficha los conserva todos, marcando mecánico
     # (DURO+triple → regla de salida) vs revisión (compuesto/cualitativo → despierta al PM).
     class _F:
-        def __init__(self, afirmacion, tipo, metrica=None, operador=None, umbral=None):
+        def __init__(self, afirmacion, tipo, metrica=None, operador=None, umbral=None, periodo_objetivo=None):
             self.afirmacion = afirmacion; self.tipo = tipo; self.metrica = metrica
-            self.operador = operador; self.umbral = umbral
+            self.operador = operador; self.umbral = umbral; self.periodo_objetivo = periodo_objetivo
             self.consecuencia = "REVISION"; self.fecha_limite = "2028-02-29"
-    principal = _F("ventas FY27 < 1050M", "DURO", "revenue", "<", 1.05e9)   # triple completo → mecánico
+    principal = _F("ventas FY27 < 1050M", "DURO", "revenue", "<", 1.05e9, "2027")  # flujo CON período → mecánico
     sec = _F("margen bruto FY27 < 13%", "BLANDO")                           # cualitativo → revisión
     dossier = _Dossier(_Inv("satelite"),
                        [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
@@ -353,22 +356,26 @@ def test_falsador_mecanico_dispara_por_dato():
             self.afirmacion = afirmacion; self.metrica = metrica; self.operador = "<"; self.umbral = umbral
             self.tipo = tipo; self.consecuencia = "REVISION"; self.fecha_limite = fecha_limite; self.id = id
             self.periodo_objetivo = periodo_objetivo
-    mec = _F("Caja < $100M", "cash", 100e6, id="F-CASH")                     # CONTINUO (sin período) → se evalúa ya
-    nopack = _F("Margen bruto no-GAAP < 13%", "gross_margin_nongaap", 0.13)  # NO en el pack → se degrada a revisión
-    fwd = _F("Ventas FY2027 < $1.050M", "revenue", 1.05e9, id="F-REV", periodo_objetivo="2027")  # FUTURO
+    mec = _F("Caja < $100M", "cash", 100e6, id="F-CASH")                     # SALDO (continuo) → mecánico, se evalúa ya
+    nopack = _F("Margen bruto no-GAAP < 13%", "gross_margin_nongaap", 0.13)  # NO en el pack → revisión
+    fwd = _F("Ventas FY2027 < $1.050M", "revenue", 1.05e9, id="F-REV", periodo_objetivo="2027")  # flujo CON período
+    flow_np = _F("Ventas < $1.000M", "revenue", 1e9, id="F-NOPER")           # flujo SIN período → revisión (IA2 r3)
     dossier = _Dossier(_Inv("satelite"),
                        [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
                        mec, dilucion_esperada_pct=0.0)
-    dossier.falsadores_secundarios = [nopack, fwd]
+    dossier.falsadores_secundarios = [nopack, fwd, flow_np]
     f = backfill_desde_dossier("AAA", dossier, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    cl = {x["id"] or x["afirmacion"][:10]: x["clase"] for x in f.falsadores}
     assert f.falsadores[0]["fuente"] == "xbrl:cash" and f.falsadores[0]["clase"] == "mecanico"
-    assert f.falsadores[1]["clase"] == "revision" and f.falsadores[1]["tipo"] == "BLANDO"   # no-pack degradado
-    # el CONTINUO dispara por dato (caja $90M < $100M) → CONFIRMED; el FUTURO (FY2027, hoy < fecha_limite) NO confirma
+    assert cl["F-REV"] == "mecanico"                   # flujo CON período → mecánico (se pospondrá)
+    assert cl["F-NOPER"] == "revision"                 # IA2 r3: flujo SIN período → NO mecánico (no falso CONFIRMED)
+    assert f.falsadores[1]["clase"] == "revision"      # no-pack degradado
+    # el SALDO dispara (caja $90M < $100M) → CONFIRMED; el flujo FY2027 (hoy < fecha_limite) NO; el flujo sin período
+    # (ventas FY2025 $900M < $1.000M) tampoco entra a la regla de salida (es revisión).
     out = confirmados_para_salida({"AAA": f}, valor_fn=lambda tk, m: 90e6 if m == "cash" else 900e6,
                                   hoy=date(2026, 12, 17))
     ids = {x["id"]: x["estado"] for x in out.get("AAA", [])}
-    assert ids.get("F-CASH") == "CONFIRMED"           # continuo: se evalúa ya
-    assert "F-REV" not in ids                          # IA1 P0: período futuro no reportable → no confirma sobre FY2025
+    assert ids.get("F-CASH") == "CONFIRMED" and "F-REV" not in ids and "F-NOPER" not in ids
     # contraparte: dilución cuantificada (incluso 0.0 = "no hay dilución") se respeta → NO conflicted por dilución.
     dossier = _Dossier(_Inv("satelite"),
                        [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],

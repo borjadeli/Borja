@@ -58,12 +58,15 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     liquidez = _val("liquidez")
     deuda_neta = _val("deuda_neta")
     if deuda_neta is None:
-        # re-audit IA1 ronda 3 (P1): sin la deuda_neta del pack, el fallback usa long_term_debt − liquidez; si falta
-        # un insumo MATERIAL (deuda LP o liquidez) se sustituiría por 0 → NO es una valuación limpia → conflicted.
-        ltd = _val("long_term_debt")
-        deuda_neta = (ltd or 0.0) - (liquidez or 0.0)
-        if ltd is None or liquidez is None:
+        # re-audit IA2 ronda 3: el fallback usa `deuda_total` (incluye la corriente, misma deuda que el EV), NO
+        # long_term_debt (que la omite y reintroduce el bug de B). Último recurso: long_term_debt. Si falta un insumo
+        # MATERIAL (deuda o liquidez) se sustituiría por 0 → NO es valuación limpia → conflicted (IA1 ronda 3).
+        deuda = _val("deuda_total")
+        if deuda is None:
+            deuda = _val("long_term_debt")
+        if deuda is None or liquidez is None:
             conflicted = True
+        deuda_neta = (deuda or 0.0) - (liquidez or 0.0)
     # PRECIO EN USD para el puente: el feed deja el precio por acción en MONEDA LOCAL (extranjeras), pero el
     # puente/zona razona en USD (deuda/caja/market_cap ya son USD). Si se comparaba el precio local (p.ej. HKD 83
     # de ASMPT) contra un target por acción en USD (~$14), la zona daba SALIDA ESPURIA. Para no-USD se usa el

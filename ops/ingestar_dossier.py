@@ -45,6 +45,11 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, persistir: bo
     from backend.agentes.ficha_store import escribir_ficha_desde_dossier
     from ops.backfill_fichas import _datos_de_pack
 
+    # re-audit IA1 §3: RECHAZAR si el dossier es de otra empresa (no solo en el CLI). El pack se arma para `ticker`
+    # pero los escenarios/claims son del dossier → mezclar tickers le asignaría a una empresa la tesis de otra.
+    if (getattr(dossier, "ticker", "") or "").upper() != ticker.upper():
+        raise ValueError(f"ticker mismatch: dossier={dossier.ticker!r} ≠ ingesta={ticker!r} "
+                         f"(se abortó para no asignar los escenarios de una empresa a otra)")
     hoy = date.today()
     pack = dp.ensamblar(ticker, as_of=hoy)
     verif = _verificar_contra_pack(dossier, fuentes, pack, hoy)

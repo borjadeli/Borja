@@ -50,6 +50,13 @@ def test_ingesta_no_persiste_en_modo_comparar(monkeypatch):
     assert res["veredicto"] == "pass" and "verif" in res and "estado_ficha" not in res
 
 
+def test_ingestar_rechaza_ticker_mismatch():
+    # IA1 §3 (re-audit): ingestar() aborta si el dossier es de otra empresa (no asignar escenarios ajenos).
+    import pytest
+    with pytest.raises(ValueError, match="ticker mismatch"):
+        ing.ingestar("MKSI", _dossier("OKLO"), [], persistir=True)
+
+
 def test_ingesta_fail_marca_rota(monkeypatch):
     monkeypatch.setattr(ing.dp, "ensamblar", lambda tk, as_of=None: _Pack())
     vr = sc.VerificationReport(meta=_META, ticker="OKLO", checks=[], veredicto="fail",

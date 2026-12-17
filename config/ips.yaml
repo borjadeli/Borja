@@ -130,7 +130,7 @@ turnover_max_semana: 0.25      # rotación máxima semanal (suma de |Δpeso|) �
 # (doc 80 §H: entrada FUERA de zona COMPRA = permitida + MARCADA + la revisa el Auditor + se mide aparte; el PM
 #  sizea LIBRE bajo el IPS, sin cap especial de zona. El cap de 3% se sacó: era determinismo de más y contradecía
 #  §H + la directiva del operador — forzaba recortes que el PM no quería.)
-presupuesto_usd_mes: 150.0    # 40→100 (2026-11-16) → 150 (2026-12-14): el operador sube el tope para reabrir research
+presupuesto_usd_mes: 200.0    # 40→100 (2026-11-16) → 150 (2026-12-14) → 200 (2026-12-17): el operador amplía para la validación (deeps pagos de la re-auditoría)
                               #   (estaba a 98.5/100, research agotado a 85) y poder cerrar el goteo de deeps + el mes
 reserva_comite_semanal_usd: 25.0   # F3 (2ª IA): colchón del mes que el drenaje diario NO toca, para que el comité
                                    #   semanal (deep por evento de TENENCIAS) no quede sin sobre y caiga en modo corte

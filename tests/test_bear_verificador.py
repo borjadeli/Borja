@@ -182,6 +182,34 @@ def test_central_de_fuente_no_primaria_pasa_con_observacion():
     assert not any("no primaria" in m.lower() for m in r.motivos)
 
 
+def test_central_numerico_no_primario_sin_xbrl_marca_no_verificable():
+    # Refinamiento IA2 (2026-12-17): un HECHO CENTRAL NUMÉRICO (ingresos/caja/…) de fuente NO primaria y SIN
+    # contraste XBRL no es verificable → marca central_numerico_sin_verificar (la ficha no sale VIGENTE). Caso SHMD.
+    url = "https://www.globenewswire.com/news/x"
+    c = sc.Claim(claim_id="c1", contenido="Ingresos FY2025 €110M", tipo="hecho", source_url=url,
+                 cited_text="revenue 110 million euros", source_date="2026-01-01", known_at="2026-01-01",
+                 materiality="central", verification="confirmed_by_filing",
+                 ref_metrica="revenue", valor_num=110.0, escala="M", periodo="FY")
+    r = verificar(_dossier([c], soporte=["c1"]), [url])        # sin pack → sin contraste XBRL
+    assert r.central_numerico_sin_verificar is True
+
+
+def test_central_numerico_no_primario_pero_matchea_xbrl_ok():
+    # Si el MISMO central no-primario SÍ cuadra con nuestro XBRL (±2%) → verificado por XBRL → NO marca el flag
+    # (la URL es irrelevante cuando el número cuadra con nuestro filing). No sobre-bloquea.
+    url = "https://www.globenewswire.com/news/x"
+    c = sc.Claim(claim_id="c1", contenido="Caja $369,2M", tipo="hecho", source_url=url,
+                 cited_text="cash 369.2", source_date="2026-11-05", known_at="2026-11-05",
+                 materiality="central", verification="confirmed_by_filing",
+                 ref_metrica="cash", valor_num=369.2, escala="M", periodo="instant")
+    class _DP:
+        def __init__(self, v):
+            self.value = v; self.known_at = "2026-11-05"; self.note = ""; self.source = None
+            self.period_type = "instant"; self.scale = 1.0; self.unit = "USD"
+    r = verificar(_dossier([c], soporte=["c1"]), [url], pack={"cash": _DP(369_200_000.0)})
+    assert r.central_numerico_sin_verificar is False
+
+
 def test_flags_supervivencia_detectadas():
     rf = sc.RedFlag(tipo="material weakness en controles internos", severidad="alta",
                     cita=sc.Evidence(claim="10-K", source_url="https://sec.gov/a",

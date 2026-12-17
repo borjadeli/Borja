@@ -55,7 +55,7 @@ class StoreFichas:
 
 
 def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos: dict | None = None,
-                                 notas: list[str] | None = None,
+                                 notas: list[str] | None = None, central_sin_verificar: bool = False,
                                  store: "StoreFichas | None" = None) -> Ficha | None:
     """UN solo camino de creación de ficha (r12 #5), para la cola Y el comité semanal. PASS/REVIEW → backfill +
     set; FAIL → ficha ROTA (si existía una previa, para NO comprometer capital con una tesis que no pasó).
@@ -87,6 +87,16 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
     # observaciones que NO gatean → viajan al PM como contexto. EXTIENDE (no reemplaza): el backfill puede haber
     # dejado notas (p.ej. puente↔memo pesimista, auditoría IA2) que deben sobrevivir junto a las del Verificador.
     f.notas_verificador = list(getattr(f, "notas_verificador", None) or []) + list(notas or [])
+    # Refinamiento IA2 (2026-12-17): un HECHO CENTRAL NUMÉRICO de fuente no-primaria sin contraste XBRL no es
+    # verificable → la ficha NO sale VIGENTE (caso SHMD). No bloquea el veredicto (pasa con observación), pero
+    # no se la trata como comprable hasta reconciliar contra fuente primaria.
+    if central_sin_verificar:
+        f.datos_conflicted = True
+        if f.estado == "VIGENTE":
+            f.estado = "EN_REVISION"
+        f.notas_verificador = f.notas_verificador + [
+            "dato CENTRAL numérico de fuente no-primaria sin contraste XBRL → no verificable; ficha no VIGENTE "
+            "hasta reconciliar contra fuente primaria (auditoría IA2)"]
     store.set(f)
     store.guardar()
     return f

@@ -63,7 +63,8 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, persistir: bo
     CacheDossiers(_CACHE_PATH).guardar(ticker, hash_pack(pack), dossier, verif, hoy)
     datos = _datos_de_pack(ticker, as_of=hoy) or {}
     f = escribir_ficha_desde_dossier(ticker, dossier, verif.veredicto, datos=datos,
-                                     notas=list(getattr(verif, "notas", []) or []))   # UN solo camino de ficha
+                                     notas=list(getattr(verif, "notas", []) or []),
+                                     central_sin_verificar=bool(getattr(verif, "central_numerico_sin_verificar", False)))
     return {**out, "estado_ficha": (f.estado if f else None),
             "zona": (f.latido.zona if (f and f.latido) else None),
             "datos_conflicted": (f.datos_conflicted if f else None)}

@@ -369,6 +369,10 @@ class VerificationReport(BaseModel):
     flags_supervivencia: list[str] = Field(default_factory=list)   # going-concern / material weakness / restatement
     motivos: list[str] = Field(default_factory=list)               # por qué el veredicto (gates duros)
     notas: list[str] = Field(default_factory=list)                 # gaps no-materiales (PASS con notas, doc 64 B1)
+    # Refinamiento del fix de cita (auditoría IA2 2026-12-17): una fuente no-primaria NO bloquea, PERO un HECHO
+    # CENTRAL NUMÉRICO (ingresos/caja/deuda/acciones con valor_num) de fuente no-primaria y SIN contraste XBRL no es
+    # verificable → la ficha NO debe salir VIGENTE (caso SHMD). No cambia el veredicto; marca la ficha conflicted.
+    central_numerico_sin_verificar: bool = False
 
 
 # --------------------------------------------------------------------------- 7. PM

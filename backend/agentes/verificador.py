@@ -215,6 +215,8 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
     gaps_no_central = 0           # no-centrales sin procedencia (doc 64 B1: tasa, no cada uno)
     confirmed_sin_respaldo: list[tuple[str, bool]] = []   # ① (doc 100): (claim_id, es_central) de números que
                                                           # se declaran 'confirmed_by_filing' pero no se pueden comprobar
+    central_num_sin_verif = False   # IA2 2026-12-17: hecho central NUMÉRICO de fuente no-primaria sin contraste XBRL
+                                    # → no verificable → la ficha NO sale VIGENTE (no bloquea el veredicto; marca conflicted)
 
     # Un dossier sin claims centrales, o con centrales COLGANTES (ids que no existen en `claims`), no tiene
     # respaldo verificable para su tesis → FAIL (antes daba PASS; auditoría P1 §2-B / bug IA 1).
@@ -314,6 +316,11 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
             # INVENTADA/parafraseada (cita_es_literal, abajo) baja a REVIEW, y una CONTRADICCIÓN con XBRL es FAIL.
             notas.append(f"central {c.claim_id}: fuente NO primaria ({clase}) — cifra trazable pero NO del cuerpo del "
                          f"filing; tratala como estimación con esa procedencia, no como hecho confirmado por XBRL")
+            # Refinamiento IA2: si ese central lleva un NÚMERO (ingresos/caja/deuda/acciones) y no se pudo contrastar
+            # contra XBRL, es un hecho central no verificable → la ficha no debe salir VIGENTE (caso SHMD: ingresos
+            # FY de una fuente secundaria/errada). Sigue sin bloquear el veredicto (pasa con observación).
+            if c.valor_num is not None:
+                central_num_sin_verif = True
 
         # 1d — vigencia: un DATO FINANCIERO central (lleva `ref_metrica`) cuya fuente es ANTERIOR al último
         # filing periódico y NO se pudo contrastar contra XBRL está desactualizado → REVIEW. Solo aplica a
@@ -431,6 +438,7 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         no_centrales = [cid for cid, ce in confirmed_sin_respaldo if not ce]
         if centrales:
             hay_review = True
+            central_num_sin_verif = True   # IA2: central numérico no verificable → la ficha tampoco sale VIGENTE
             motivos.append(f"números centrales marcados 'confirmed_by_filing' sin respaldo comprobable (ni "
                            f"XBRL ni fuente primaria): {centrales} — confirmación no verificable")
         if no_centrales:
@@ -461,4 +469,5 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
                 veredicto = override
 
     return VerificationReport(meta=meta, ticker=dossier.ticker, checks=checks,
-                              veredicto=veredicto, flags_supervivencia=flags, motivos=motivos, notas=notas)
+                              veredicto=veredicto, flags_supervivencia=flags, motivos=motivos, notas=notas,
+                              central_numerico_sin_verificar=central_num_sin_verif)

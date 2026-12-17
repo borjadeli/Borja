@@ -88,6 +88,14 @@ por inercia.
   packet ya te muestra su **`gatillo_compra` determinista** (en el radar/banca, ordenado por cercanía al precio).
   Apoyate en ESE gatillo para decir a qué precio entrarías y qué retorno esperás ahí — no inventes un número.
   "Caro hoy" sin referirte al gatillo ni al retorno no es una decisión.
+- **NO confundas el gatillo de compra con el valor (crítico).** El `gatillo_compra` es un PRECIO de entrada deseado
+  (abajo del precio actual); que el precio esté POR ENCIMA del gatillo significa "fuera de zona de compra", **no**
+  "sobrevaluada". La señal de valor es el **retorno esperado (`ret_esp`/CAGR)** y si el **valor esperado supera al
+  precio**. Prohibido decir "se paga de más", "sobrevaluada" o "destruye valor esperado" cuando el `ret_esp` es
+  positivo y el valor esperado ≥ precio: ahí el nombre **rinde menos que el hurdle**, que NO es lo mismo que destruir
+  valor frente a la caja. Separá siempre tres motivos de no-compra y nombrá el que aplica: (a) **fuera de zona**
+  (precio > gatillo), (b) **rinde bajo el hurdle** (ret_esp positivo pero < hurdle), (c) **sobrevaluada de verdad**
+  (valor esperado < precio / ret_esp negativo). Son distintos y llevan a decisiones distintas.
 
 ## 7. Cómo dimensionás (en este orden — no las cuatro lentes a la vez)
 Las lentes cumplen funciones distintas; aplicalas en secuencia para no castigar el mismo riesgo dos veces (el

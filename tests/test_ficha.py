@@ -206,10 +206,11 @@ def test_resolver_bull_todo_convierte_sube_acciones_baja_deuda():
     v, det = resolver_instrumentos(bull, deuda_neta=1.0e9, acciones=178e6, dilucion_total=0.0, instrumentos=_MP_INSTR)
     assert set(det["convertidos"]) == {"conv2030", "pref_dod", "warr_dod"}
     assert abs(det["deuda_convertida"] - 862.8e6) < 1 and det["claims_senior"] == 0.0
-    # acciones nuevas: conv 39.68M (V>cap 31.06 → capped call NO cubre) + pref 13.32M + warr 11.2M = 64.2M
-    assert abs(det["acciones_nuevas"] - 64.2e6) < 1e5
-    # equity = 20B − 1.0B + 0.8628B(conv vuelve) + warr_cash(30.03×11.2M=336.3M) = 20.199B / (178+64.2)M = $83.4
-    assert abs(v - (20.1991e9 / 242.2e6)) < 0.5
+    # acciones nuevas (auditoría IA1 2026-12-18, capped call progresivo): conv RESIDUAL = 39.68M×(V−31.06)/V ≈ 27.86M
+    # (NO 39.68M enteras: el cap tapa hasta $31.06) + pref 13.32M + warr 11.2M ≈ 52.38M
+    assert abs(det["acciones_nuevas"] - 52.38e6) < 1e5
+    # equity = 20B − 1.0B + 0.8628B(conv vuelve) + warr_cash(30.03×11.2M=336.3M) = 20.199B / (178+52.38)M = $87.68
+    assert abs(v - (20.1991e9 / 230.38e6)) < 0.5
 
 
 def test_resolver_mandatory_convierte_aunque_OTM():
@@ -237,6 +238,18 @@ def test_resolver_capped_call_neutraliza_dilucion_bajo_el_cap():
     # si V cae en la ventana [21.74, 31.06], _shares_efectivas = 0 (hedge cubre) → no diluye
     if 21.74 <= v <= 31.06:
         assert det["acciones_nuevas"] == 0.0
+
+
+def test_capped_call_dilucion_progresiva_arriba_del_cap():
+    # Auditoría IA1 (2026-12-18): arriba del cap la dilución del capped call es PROGRESIVA, no de golpe. Caso MKSI:
+    # a $300, residual ≈ 9.07M×(300−237.42)/300 ≈ 1.89M acciones, NO 9.07M. (Antes el motor devolvía la totalidad.)
+    from backend.agentes.ficha import Instrumento, _shares_efectivas
+    conv = Instrumento("conv", "convertible", principal=1.4e9, conversion_price=154.27,
+                       potential_shares=9.07e6, en_deuda_xbrl=True, hedge_cap=237.42)
+    assert _shares_efectivas(conv, 200.0) == 0.0                         # bajo el cap → cubierto
+    r300 = _shares_efectivas(conv, 300.0)
+    assert abs(r300 - 9.07e6 * (300 - 237.42) / 300) < 1                 # fórmula progresiva
+    assert abs(r300 - 1.89e6) < 5e4 and r300 < conv.potential_shares     # ~1.89M, nunca la totalidad
 
 
 def test_puente_usa_instrumentos_si_los_hay():

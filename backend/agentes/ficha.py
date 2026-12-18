@@ -256,9 +256,14 @@ class Instrumento:
 
 
 def _shares_efectivas(j: Instrumento, v: float) -> float:
-    """Acciones nuevas al convertir, netas del capped call: si hay hedge_cap y V ≤ cap, la dilución está cubierta."""
-    if j.hedge_cap is not None and v <= j.hedge_cap:
-        return 0.0
+    """Acciones nuevas al convertir, netas del capped call. Auditoría IA1 (2026-12-18): arriba del cap la dilución
+    NO aparece de golpe. El capped call cubre hasta `hedge_cap`; por ENCIMA, el residual económico es PROGRESIVO =
+    potential_shares × (V − cap)/V (el payoff incremental del call sobre el exceso). Antes devolvía potential_shares
+    ENTERO arriba del cap → sobre-diluía (caso MKSI: 9,07M en vez de ~1,9M a $300)."""
+    if j.hedge_cap is not None:
+        if v <= j.hedge_cap:
+            return 0.0
+        return j.potential_shares * (v - j.hedge_cap) / v
     return j.potential_shares
 
 

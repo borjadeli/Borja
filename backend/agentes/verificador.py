@@ -408,6 +408,17 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         elif estado_cal == "nota" and motivo_cal:
             notas.append(f"calibración bull (D3): {motivo_cal}")
 
+    # Probabilidades DEFAULT sin tasa base (auditoría IA1+IA2 2026-12-18): 3 de 4 memos usaron 25/50/25 (o 30/45/25)
+    # con una frase de "tasa base" que no mueve nada. Si la banda es exactamente un default simétrico Y ningún
+    # escenario declara `ancla_tasa_base`, marcar que las probabilidades no están fundamentadas (NOTA, no bloquea:
+    # el PM las pondera igual, pero sabe que son juicio, no frecuencia empírica).
+    _probs = sorted((e.prob for e in (dossier.escenarios or []) if e.prob is not None))
+    _DEFAULTS = ([0.25, 0.25, 0.50], [0.25, 0.30, 0.45])   # 25/50/25 · 30/45/25 (ordenados)
+    _sin_ancla = not any(getattr(e, "ancla_tasa_base", None) for e in (dossier.escenarios or []))
+    if _sin_ancla and any(all(abs(a - b) < 1e-6 for a, b in zip(_probs, d)) for d in _DEFAULTS if len(_probs) == len(d)):
+        notas.append("probabilidades DEFAULT (25/50/25 o 30/45/25) sin ancla de tasa base — son juicio, no "
+                     "frecuencia empírica; anclá a una tasa base (ciclos del sector / hit-rate de guías) o declaralo")
+
     # B6 parte 2 (triangulación 2026-12-09): un DELTA que no hizo NINGUNA búsqueda web no pudo re-verificar la
     # frescura (8-K/noticias nuevas) → no puede certificar PASS. Degrada a REVIEW (no FAIL: la tesis previa sigue,
     # pero sin confirmar lo nuevo). Caza el caso EME/ICHR: deltas que salían PASS arrastrando el deep anterior.

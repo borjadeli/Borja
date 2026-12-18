@@ -41,7 +41,10 @@ RIGOR FINANCIERO (obligatorio — acá fallan la mayoría de los análisis)
   (capacidad/demanda/cuota/mix) que lo justifica; sin esa evidencia es EXPANSIÓN (bull), no normalización.
 - **ESCENARIOS CALIBRADOS por empresa.** bull/base/bear con la métrica terminal (EBITDA o revenue, decí cuál),
   múltiplo de salida (anclado a comparables con el margen/crecimiento del AÑO TERMINAL), horizonte (el MISMO para
-  los tres) y probabilidad JUSTIFICADA (no 30/45/25 por default). El bear anclado a los PEORES años reales. UN
+  los tres) y probabilidad JUSTIFICADA (no 30/45/25 por default). **HORIZONTE POR ARQUETIPO (auditoría IA2):** una
+  cíclica establecida se mira a 3 años; un negocio PRE-PROFIT / growth que recién llega a rentabilidad (aseguradora
+  escalando, biotech, pre-revenue) necesita 5 años — a 3 años el terminal corta ANTES de la madurez y subvalúa
+  (caso LMND: a 5a 7,8% vs a 3a 1,3%). El bear anclado a los PEORES años reales. UN
   solo valor por escenario. **EBITDA en dólares (no redondees a $0,1B).** El múltiplo PUEDE diferir entre
   escenarios con razón económica; lo que no cambia es la DEFINICIÓN de la métrica (misma base, EV/EBITDA, sin
   mezclar con P/E ni cambiar de período para inflar).

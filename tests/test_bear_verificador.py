@@ -532,3 +532,17 @@ def test_d2_vara_incompleta_sin_fuente_es_review():
     r = verificar(_doss_fals(sc.Falsador(afirmacion="a", fecha_limite="2027-06-30", que_lo_mataria="x",
                                          vara_externa=v)), FUENTES)
     assert r.veredicto == "review" and any("infalsable" in m for m in r.motivos)
+
+
+def test_probabilidades_default_sin_ancla_marca_nota():
+    # Auditoría IA1+IA2 (2026-12-18): 25/50/25 (o 30/45/25) sin ancla de tasa base → NOTA (no bloquea): son juicio,
+    # no frecuencia empírica. Con ancla declarada en algún escenario, NO marca.
+    _e = lambda nombre, prob, ancla=None: sc.EscenarioValuacion(nombre=nombre, metrica_terminal=1e8,
+        tipo_metrica="ebitda", multiplo_salida=10, anios=3, prob=prob, ancla_tasa_base=ancla)
+    base = dict(meta=_META, ticker="X", negocio_y_posicion_cuello="n", claims=[_claim("c1", "https://sec.gov/a")],
+                tesis_claims_soporte=["c1"], valuacion_que_exige_el_precio="v", bull=_ESC, bear=_ESC, falsador=_FALS,
+                conviccion_0_1=0.4)
+    d_def = sc.Dossier(**base, escenarios=[_e("bull", 0.25), _e("base", 0.50), _e("bear", 0.25)])
+    assert any("DEFAULT" in n for n in verificar(d_def, FUENTES).notas)
+    d_anc = sc.Dossier(**base, escenarios=[_e("bull", 0.25, ancla="hit-rate guias 0.3"), _e("base", 0.50), _e("bear", 0.25)])
+    assert not any("DEFAULT" in n for n in verificar(d_anc, FUENTES).notas)

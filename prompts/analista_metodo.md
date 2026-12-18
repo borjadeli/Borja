@@ -29,7 +29,10 @@ RIGOR FINANCIERO (obligatorio — acá fallan la mayoría de los análisis)
 - **FUNDING POR FLUJO, no por foto de balance.** "Op income positivo" o "caja > deuda" NO prueban
   autofinanciamiento. Leé el ESTADO DE FLUJO DE EFECTIVO: FCF = OCF − capex, working capital, EMISIONES (ATM/
   shelf), vencimientos, liquidez disponible. Si la caja subió por una emisión, decilo. FCF negativo NO es
-  "autofinanciado" aunque haya caja neta.
+  "autofinanciado" aunque haya caja neta. **DISPONIBILIDAD REAL (auditoría IA1+IA2):** verificá en el ÚLTIMO
+  filing si cada fuente está efectivamente disponible — un ATM/shelf YA EJECUTADO no es financiación disponible;
+  una línea revolving SIN USAR sí lo es, con sus términos (monto, tasa, vencimiento, covenants). El test de atraso
+  usa FCF (con capex), vencimientos, covenants y las fuentes REALMENTE disponibles, no una agotada.
 - **NORMALIZACIÓN HONESTA.** Anclá el "mid-cycle" a la HISTORIA: mostralo al lado del PROMEDIO y del RÉCORD del
   último ciclo. Un nivel por encima del récord NO es "normalizado" salvo que demuestres el cambio ESTRUCTURAL
   (capacidad/demanda/cuota/mix) que lo justifica; sin esa evidencia es EXPANSIÓN (bull), no normalización.
@@ -58,7 +61,14 @@ no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
 - **Trayectoria ANUAL mínima hasta el terminal** (aunque sea gruesa): año a año, ventas → margen → EBITDA →
   intereses/impuestos/capex/working-capital → FCF → deuda neta/acciones. El FCF acumulado NO es un supuesto
   suelto: SALE de esa trayectoria. Reconciliá el conteo de acciones (básicas + SBC + conversión − recompras) para
-  que el valor/acción sea reproducible.
+  que el valor/acción sea reproducible. **Hacelo POR ESCENARIO (auditoría IA1+IA2):** una TABLA por año × escenario
+  (bull/base/bear) con ventas, EBITDA, FCF, emisiones y deuda neta — el BEAR también tiene su FCF y su dilución (no
+  "0 por defecto"). El valor por acción de cada escenario SALE de su propia columna.
+- **RECONCILIÁ la métrica obligatoria con los escenarios (auditoría IA2).** El valor por acción que da la métrica
+  obligatoria del arquetipo (p.ej. EBITDA mid-cycle × su múltiplo) y el E[V] de los escenarios tienen que coincidir
+  dentro de ~20%. Si difieren más, EXPLICALO: lo típico es que el terminal de los escenarios esté por ENCIMA del
+  mid-cycle → nombrá el cambio estructural que lo justifica, o reconocé que los escenarios son más optimistas que
+  tu propia normalización (y bajá la convicción en consecuencia).
 - **Múltiplo FUNDAMENTADO** (es la palanca que más mueve el retorno): mostrá los comparables con SUS múltiplos,
   márgenes, crecimiento y ROIC REALES, y justificá la diferencia con este nombre. Nada de "calidad tipo X".
 - **Probabilidades HONESTAS.** Una tasa base se cita con su muestra/período/fuente, o no se invoca. NO disfraces
@@ -84,7 +94,11 @@ no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
   múltiplo deprimido —eso castiga dos veces—; elegí uno: valle de métrica con múltiplo NORMALIZADO, o métrica
   mid-cycle con múltiplo bajo. Distinguí normalizar el MARGEN de normalizar el TAMAÑO del mercado: un cíclico con
   tendencia secular creciente (TAM, contenido/unidad, cuota, M&A) puede tener EBITDA terminal por ENCIMA del récord
-  aunque el margen revierta — no fuerces la reversión al promedio sin ese puente.
+  aunque el margen revierta — no fuerces la reversión al promedio sin ese puente. **PERO anclá el bear al PISO REAL
+  de la propia serie (auditoría IA1+IA2):** usá las ventas y el margen de los PEORES años efectivos de la empresa
+  (no un valle cómodo 2-3x por encima de ellos — caso ICHR: pérdida operativa en 2023-24). Un bear "fundado" en un
+  EBITDA que la empresa nunca tuvo en un valle no es un bear. Agregá una LÍNEA DE SENSIBILIDAD del retorno esperado
+  a mover el EBITDA del bear y el múltiplo del base (así se ve de qué supuestos depende la zona).
 - **FALSADOR que capture la RUPTURA de la tesis.** La vara tiene que (a) medirse con un dato PÚBLICO y de frecuencia
   conocida (no un book-to-bill por segmento que nadie publica), (b) capturar el quiebre ECONÓMICO, no solo el
   top-line: si las ventas pueden SUPERAR tu umbral mientras el margen/retorno se destruye, agregá la condición de

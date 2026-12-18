@@ -57,6 +57,37 @@ PRECIOS: dict[str, dict[str, float]] = {
 }
 WEB_SEARCH_USD = 0.01
 
+# Esfuerzo (`output_config.effort`) por agente. Defaults de la API: Opus 5.5 y Haiku 5.5 = `medium`, Sonnet 5.5 = `high`.
+# Política (2026-12-18): lo que INVESTIGA y DECIDE en Opus (Analista, PM, opus_solo = el control "Opus+web solo",
+# que debe correr igual que el PM para que la comparación sea justa) → `high`: es el trabajo sensible a inteligencia
+# (doc 49: el valor es Opus razonando) y el default de Opus 5.5 es un escalón más bajo. El resto queda EXPLÍCITO en
+# su nivel actual, para que un cambio de default de la API no lo mueva en silencio. Subir a `xhigh`/`max` solo con
+# medición (más thinking = más costo y más riesgo de truncar contra max_tokens; el thinking cuenta en max_tokens).
+EFFORT_POR_AGENTE: dict[str, str] = {
+    "analista": "high",           # Opus T1 (memo) + T2 extracción en Sonnet (= su default)
+    "pm": "high",
+    "opus_solo": "high",
+    "auditor": "high",            # Sonnet (= default)
+    "bear": "high",               # Sonnet (= default)
+    "discovery": "high",          # Sonnet + web (= default)
+    "curador": "high",            # Sonnet + web (= default)
+    "verificador-ciego": "high",  # Sonnet (= default)
+    "triage": "medium",           # Haiku (= default)
+    "parser-contratos": "medium",
+    "gate-contexto": "medium",
+    "evaluador-eventos": "medium",
+}
+
+
+def effort_para(nombre: str, model: str) -> str | None:
+    """Esfuerzo de un agente: el de la tabla; un agente Opus 5.x fuera de la tabla → `high` (misma política);
+    cualquier otro → None (no se manda: default del modelo; Haiku 4.5 y Sonnet 4.5 RECHAZAN `effort`)."""
+    if nombre in EFFORT_POR_AGENTE:
+        return EFFORT_POR_AGENTE[nombre]
+    if model.startswith("claude-opus-5"):
+        return "high"
+    return None
+
 
 def _u(usage, attr: str) -> int:
     return int(getattr(usage, attr, 0) or 0)
@@ -137,11 +168,17 @@ class Agente:
     — riesgo reasoning_extraction). La `meta` NO la produce el LLM; se computa del `usage` real.
     """
 
-    def __init__(self, nombre: str, prompt_version: str, model: str, *, cliente: Any | None = None):
+    def __init__(self, nombre: str, prompt_version: str, model: str, *, cliente: Any | None = None,
+                 effort: str | None = None):
         self.nombre = nombre
         self.prompt_version = prompt_version
         self.model = model
         self._cliente = cliente
+        self.effort = effort or effort_para(nombre, model)   # ver EFFORT_POR_AGENTE
+
+    def _kw_effort(self) -> dict:
+        """`output_config={"effort": ...}` si el agente tiene esfuerzo; {} si no (default del modelo)."""
+        return {"output_config": {"effort": self.effort}} if self.effort else {}
 
     def _cli(self) -> Any:
         if self._cliente is not None:
@@ -156,7 +193,8 @@ class Agente:
         resp = self._cli().messages.create(
             model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
             messages=[{"role": "user", "content": user}],
-            output_config={"format": {"type": "json_schema", "schema": payload_schema}},
+            output_config={"format": {"type": "json_schema", "schema": payload_schema},
+                           **({"effort": self.effort} if self.effort else {})},
         )
         meta = construir_meta(self.nombre, self.prompt_version, resp)
         self._log_costo(meta)
@@ -185,7 +223,7 @@ class Agente:
             if self._cliente is None:        # backstop en CADA vuelta del loop agéntico (varias llamadas)
                 _gate_presupuesto(self.nombre)
             resp = cli.messages.create(model=mdl, max_tokens=max_tokens, system=_sys_cache(system),
-                                       messages=messages, tools=_tools_cache(tools))
+                                       messages=messages, tools=_tools_cache(tools), **self._kw_effort())
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
@@ -230,7 +268,7 @@ class Agente:
             if self._cliente is None:        # backstop en cada vuelta del loop (varias llamadas)
                 _gate_presupuesto(self.nombre)
             resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
-                                       messages=messages, tools=_tools_cache(tools))
+                                       messages=messages, tools=_tools_cache(tools), **self._kw_effort())
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
@@ -278,7 +316,7 @@ class Agente:
             if self._cliente is None:        # backstop en cada vuelta
                 _gate_presupuesto(self.nombre)
             resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
-                                       messages=messages, tools=_tools_cache(tools))
+                                       messages=messages, tools=_tools_cache(tools), **self._kw_effort())
             u = resp.usage
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
             acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)

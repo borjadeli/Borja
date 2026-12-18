@@ -7,7 +7,9 @@ Responsabilidades:
 - Modo dry-run para tests sin gasto real.
 - Retry automático en errores transitorios.
 
-Modelo por default: claude-opus-4-7 (configurable vía ANTHROPIC_MODEL).
+Modelo por default: claude-opus-5-5 (configurable vía ANTHROPIC_MODEL).
+Sin `temperature`: el SDK (2.x) manda anthropic-version 2026-10-21, que rechaza (400) temperature/top_p/top_k
+en TODOS los modelos. El parámetro queda en las firmas por compatibilidad con los callers, pero se ignora.
 """
 from __future__ import annotations
 
@@ -26,14 +28,38 @@ from backend.utils import get_logger, utcnow
 log = get_logger(__name__)
 
 
-# Precios por millón de tokens (Opus 4.7, actualizar cuando cambie).
-# Mantener sincronizado con docs.anthropic.com/pricing.
+# Precios por millón de tokens (verificados 2026-12-18). Mantener sincronizado con la tabla de
+# backend/agentes/base.py (PRECIOS) y con platform.claude.com/docs pricing.
 PRICING_PER_M = {
+    "claude-opus-5-5": {
+        "input": 4.0,
+        "output": 20.0,
+        "cache_write_5m": 5.0,
+        "cache_read": 0.20,
+    },
+    "claude-sonnet-5-5": {
+        "input": 2.0,
+        "output": 10.0,
+        "cache_write_5m": 2.5,
+        "cache_read": 0.10,
+    },
+    "claude-haiku-5-5": {
+        "input": 0.10,
+        "output": 0.50,
+        "cache_write_5m": 0.125,
+        "cache_read": 0.01,
+    },
+    "claude-opus-4-8": {
+        "input": 5.0,
+        "output": 25.0,
+        "cache_write_5m": 6.25,
+        "cache_read": 0.50,
+    },
     "claude-opus-4-7": {
-        "input": 15.0,
-        "output": 75.0,
-        "cache_write_5m": 18.75,
-        "cache_read": 1.50,
+        "input": 5.0,
+        "output": 25.0,
+        "cache_write_5m": 6.25,
+        "cache_read": 0.50,
     },
     "claude-sonnet-4-6": {
         "input": 3.0,
@@ -101,7 +127,7 @@ def _calculate_cost(model: str, usage: dict) -> float:
     prices = PRICING_PER_M.get(model)
     if not prices:
         # default a Opus si el modelo no está en la tabla
-        prices = PRICING_PER_M["claude-opus-4-7"]
+        prices = PRICING_PER_M["claude-opus-5-5"]
     cost = 0.0
     cost += (usage.get("input_tokens", 0) / 1_000_000) * prices["input"]
     cost += (usage.get("output_tokens", 0) / 1_000_000) * prices["output"]
@@ -169,17 +195,14 @@ def call_llm_json(
             "cache_control": {"type": "ephemeral"},
         }]
 
-    # Opus 4.7 no acepta `temperature` (deprecated en modelos con extended thinking).
-    # Omitimos el parámetro si el modelo es Opus 4.7+; temperature=0.3 quedó como
-    # vestigio de iteraciones previas pero el prompt ya fuerza determinismo.
+    # NO se manda `temperature`: con anthropic-version 2026-10-21 (el del SDK 2.x) es un 400 en todos los
+    # modelos, y los 4.7+/5.x ya aceptaban solo el default. El argumento se ignora (ver docstring del módulo).
     create_kwargs = dict(
         model=model,
         max_tokens=max_tokens,
         system=system_param,
         messages=[{"role": "user", "content": user_message}],
     )
-    if not model.startswith("claude-opus-4"):   # Opus 4.x deprecó `temperature`
-        create_kwargs["temperature"] = temperature
 
     from backend.agentes.presupuesto import verificar_tope_o_abortar  # backstop global (review IA1 #4.5)
     verificar_tope_o_abortar("llm.legacy")
@@ -361,7 +384,7 @@ def call_llm_json_with_web_search(
     if allowed_domains:
         tool_def["allowed_domains"] = allowed_domains
 
-    # Opus 4.7 no acepta `temperature` — omitir para ese modelo.
+    # Sin `temperature` (400 con anthropic-version 2026-10-21, ver docstring del módulo).
     create_kwargs = dict(
         model=model,
         max_tokens=max_tokens,
@@ -369,8 +392,6 @@ def call_llm_json_with_web_search(
         tools=[tool_def],
         messages=[{"role": "user", "content": user_message}],
     )
-    if not model.startswith("claude-opus-4"):   # Opus 4.x deprecó `temperature`
-        create_kwargs["temperature"] = temperature
 
     from backend.agentes.presupuesto import verificar_tope_o_abortar  # backstop global (review IA1 #4.5)
     verificar_tope_o_abortar("llm.legacy")

@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     )
 
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-opus-4-7"
+    anthropic_model: str = "claude-opus-5-5"
 
     edgar_user_agent: str = "BORJA Investment System contact@i-314.com"
 

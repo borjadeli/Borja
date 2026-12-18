@@ -97,7 +97,10 @@ Suite: **~972 tests verdes.** (El framing v1 "el determinismo decide" quedó inv
   familia **5.5** — `claude-opus-5-5` ($4/$20, Analista/PM/Auditor/Macro), `claude-sonnet-5-5` ($2/$10,
   Bear/Verificador/Curator), `claude-haiku-5-5` ($0.10/$0.50, Triage); `claude-fable-5-1` ($10/$50, máx
   capacidad). Palancas de costo: Batch API −50% + prompt caching (lecturas al 5% en Opus/Sonnet 5.5).
-  ⚠️ El SDK instalado (0.39.0) es viejo para 5.5 → upgrade en Fase 3.
+  SDK instalado 2.3.0 (manda anthropic-version 2026-10-21 → `temperature` es un 400 en todo modelo: no se manda).
+  Esfuerzo (`output_config.effort`) por agente en `backend/agentes/base.py::EFFORT_POR_AGENTE`: Opus que
+  investiga/decide (Analista, PM, opus_solo) en `high` (el default de Opus 5.5 es `medium`); Sonnet `high`, Haiku
+  `medium` (sus defaults, explícitos). Default del wrapper legacy (`ANTHROPIC_MODEL` en `.env`): `claude-opus-5-5`.
 - **Correr:** `uvicorn backend.main:app`. Tests: `.venv/bin/python -m pytest` (colección acotada a `tests/`).
 - **Deploy:** systemd `borja.service` (uvicorn :4151) → Cloudflare Tunnel → borja.i-314.com. **Esta consola
   está sandboxeada**: no ve ni reinicia el proceso del host. Cambios en rutas/jobs Python requieren reiniciar

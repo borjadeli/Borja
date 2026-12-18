@@ -61,7 +61,7 @@ class OpusSolo:
         self.ag = agente
 
     def elegir(self, tickers: list[str], *, caps_texto: str = "", peso_max: float = 0.20,
-               max_web: int = 6, max_tokens: int = 6144,
+               max_web: int = 6, max_tokens: int = 16384,   # 6144→16384: con effort high (thinking cuenta en max_tokens)
                cartera_previa: dict | None = None) -> ResultadoOpusSolo:
         """`max_web` = presupuesto de búsquedas, para PARIDAD con el comité (r3 #3): el caller lo setea
         proporcional a lo que gastó el comité (~9 búsquedas por nombre analizado).

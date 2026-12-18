@@ -50,6 +50,9 @@ GRACIA = timedelta(hours=72)
 TOOLS_PERMITIDAS = ["Bash", "Read", "Edit", "Write", "WebSearch", "WebFetch", "Agent", "ToolSearch", "SendMessage"]
 # Tercera capa (además de jaula + prompt): ni una página web con prompt-injection logra un push desatendido.
 TOOLS_PROHIBIDAS = ["Bash(git push:*)"]
+# Modelo explícito: el alias "opus" de ~/.claude/settings.json resuelve a claude-opus-4-8 en la jaula (visto en los
+# smokes del 2026-12-18) → sin esto los deeps desatendidos correrían en 4.8, contra "todo Opus en 5.5".
+MODELO = "claude-opus-5-5"
 
 
 def _asegurar_home() -> None:
@@ -66,6 +69,7 @@ def construir_argv(prompt: str, *, effort: str) -> list[str]:
                    "--permission-mode", "acceptEdits",
                    "--allowedTools", *TOOLS_PERMITIDAS,
                    "--disallowedTools", *TOOLS_PROHIBIDAS,
+                   "--model", MODELO,
                    "--effort", effort,
                    "--output-format", "stream-json", "--verbose"]
 

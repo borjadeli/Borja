@@ -13,6 +13,7 @@ def test_argv_usa_la_jaula_de_la_consola_y_flags_sin_pantalla(monkeypatch):
     assert argv[argv.index("-p") + 1] == "hacé X"
     assert argv[argv.index("--permission-mode") + 1] == "acceptEdits"
     assert argv[argv.index("--effort") + 1] == "xhigh"
+    assert argv[argv.index("--model") + 1] == "claude-opus-5-5"              # no el alias "opus" (→ 4.8 en la jaula)
     assert "Bash" in argv and "WebFetch" in argv
 
 

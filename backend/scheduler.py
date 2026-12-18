@@ -8,6 +8,8 @@ Schedule vigente (tras DESTETE v2 Fase 1, 2026-10-26 — el paper v3 quedó CONG
 - Backup SQLite:       cron 4:00 UTC
 - paper_snapshot:      cron L-V 16:45 ET (MtM + equity del libro congelado, $0)
 - paper_mtm_intraday:  cron L-V 9-16h :00/:30 (MtM en vivo del libro congelado, $0)
+- claude_agenda:       cada 10' UTC — lanza desacoplado las corridas de Claude Code sin pantalla agendadas en
+                       data/claude_programado/agenda.json (ops.claude_programado; usa el plan, $0 API de BORJA)
 
 DESACTIVADOS en Fase 1 (reaparecen con el comité PM-IA en Fase 4): paper_ciclo (operaba el
 libro v3), paper_reextraccion y paper_pm (gasto LLM recurrente del v3). Ver init_docs/52 §7.
@@ -131,6 +133,16 @@ def register_jobs(scheduler: BackgroundScheduler) -> None:
         func=_safe_run(_ingerir_rss_discovery, "ingesta_rss"),
         trigger=CronTrigger(hour=7, minute=0, timezone="America/New_York"),
         id="ingesta_rss", replace_existing=True,
+    )
+
+    # AGENDA DE CLAUDE PROGRAMADO: el operador solo tiene la consola (sin shell en el host) y la consola muere a las 4h
+    # idle / con cada reinicio → las tareas diferidas de Claude Code ("seguí los deeps el 21/12") las dispara este tick.
+    # Lanza DESACOPLADO (Popen) y vuelve en ms: NO ocupa el único worker 8h. Agenda vacía = no hace nada (+ latido).
+    from ops.claude_programado import revisar_agenda
+    scheduler.add_job(
+        func=_safe_run(revisar_agenda, "claude_agenda"),
+        trigger=CronTrigger(minute="*/10", timezone="UTC"),
+        id="claude_agenda", replace_existing=True,
     )
 
     _jobs_registered = True

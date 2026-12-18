@@ -228,6 +228,7 @@ class InstrumentoCapital(BaseModel):
     strike: float | None = None              # warrant: precio de ejercicio (entra caja)
     hedge_cap: float | None = None           # capped call: tope hasta el que se neutraliza la dilución
     mandatory: bool = False                  # mandatory convertible: convierte SÍ o SÍ a T (nunca queda senior)
+    liquidacion_efectivo: bool = False       # principal CASH-SETTLED (MKSI): se paga en efectivo, no vuelve al equity
     cita: str | None = None                  # accession/URL del filing
 
 

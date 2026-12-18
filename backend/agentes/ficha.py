@@ -245,6 +245,9 @@ class Instrumento:
     strike: float | None = None         # warrant: precio de ejercicio (entra caja al ejercer)
     hedge_cap: float | None = None      # capped call: hasta este precio la dilución del convertible se neutraliza
     mandatory: bool = False             # preferida/nota MANDATORY: convierte SÍ o SÍ a T (nunca queda senior), aunque OTM
+    liquidacion_efectivo: bool = False  # convertible con principal CASH-SETTLED (caso MKSI): al convertir el principal
+                                        # se paga en EFECTIVO, NO vuelve al equity; solo el exceso se liquida en acciones
+                                        # (auditoría IA1+IA2 2026-12-18) → no se resta de la deuda al convertir.
     cita: str | None = None             # accession/filing (procedencia obligatoria)
 
     def umbral(self) -> float | None:
@@ -290,8 +293,10 @@ def resolver_instrumentos(e: EscenarioF, *, deuda_neta: float, acciones: float, 
                 sc += s
                 if j.tipo == "warrant":
                     wcash += (j.strike or 0.0) * s
-                elif j.en_deuda_xbrl:
-                    dc += j.principal
+                elif j.en_deuda_xbrl and not j.liquidacion_efectivo:
+                    dc += j.principal          # convierte y estaba en deuda → vuelve al equity
+                # liquidacion_efectivo: el principal se paga en CASH (no vuelve al equity) → queda en deuda_neta
+                # (equity más bajo por el principal); solo el exceso diluye vía `sc` (auditoría IA1+IA2 MKSI).
             elif j.tipo != "warrant" and not j.en_deuda_xbrl:   # no convierte y no está en deuda → senior al común
                 senior += max(j.principal, j.liq_preference)
         equity, acc_T = _equity_y_acciones(e, deuda_neta=deuda_neta, acciones=acciones,
@@ -482,7 +487,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         potential_shares=getattr(i, "potential_shares", 0.0) or 0.0, en_deuda_xbrl=bool(getattr(i, "en_deuda_xbrl", False)),
         liq_preference=getattr(i, "liq_preference", 0.0) or 0.0, strike=getattr(i, "strike", None),
         hedge_cap=getattr(i, "hedge_cap", None), mandatory=bool(getattr(i, "mandatory", False)),
-        cita=getattr(i, "cita", None))
+        liquidacion_efectivo=bool(getattr(i, "liquidacion_efectivo", False)), cita=getattr(i, "cita", None))
         for n, i in enumerate(getattr(dossier, "instrumentos", None) or [])]
     # Reconciliación de deuda (doc 83): si el Analista inventarió term_debt materialmente MAYOR que la deuda del
     # pack (XBRL crudo, que pudo quedar viejo/mal — caso VST: motor $13,4B vs real $21B) → usar la verificada

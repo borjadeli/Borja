@@ -252,6 +252,21 @@ def test_capped_call_dilucion_progresiva_arriba_del_cap():
     assert abs(r300 - 1.89e6) < 5e4 and r300 < conv.potential_shares     # ~1.89M, nunca la totalidad
 
 
+def test_convertible_cash_settled_no_suma_principal_al_equity():
+    # Auditoría IA1+IA2 (2026-12-18): un convertible con principal CASH-SETTLED (MKSI) paga el principal en EFECTIVO
+    # → NO vuelve al equity al convertir (queda en deuda_neta) → equity más bajo que un share-settled.
+    from backend.agentes.ficha import EscenarioF, Instrumento, resolver_instrumentos
+    esc = EscenarioF("base", 2.1e9, 11.0, 3, 0.5)                        # EV $23.1B → V arriba de la conversión
+    com = dict(tipo="convertible", principal=1.4e9, conversion_price=154.32, potential_shares=9.07e6,
+               en_deuda_xbrl=True, hedge_cap=237.42)
+    v_share, ds = resolver_instrumentos(esc, deuda_neta=3.17e9, acciones=67.6e6, dilucion_total=0.0,
+                                        instrumentos=[Instrumento("c", **com)])
+    v_cash, dc = resolver_instrumentos(esc, deuda_neta=3.17e9, acciones=67.6e6, dilucion_total=0.0,
+                                       instrumentos=[Instrumento("c", liquidacion_efectivo=True, **com)])
+    assert ds["deuda_convertida"] == 1.4e9 and dc["deuda_convertida"] == 0.0   # share-settled vuelve; cash no
+    assert v_cash < v_share                                               # cash-settled → equity más bajo
+
+
 def test_puente_usa_instrumentos_si_los_hay():
     escen = [EscenarioF("bear", 300e6, 6.0, 4, 0.3), EscenarioF("base", 600e6, 10.0, 4, 0.4),
              EscenarioF("bull", 2.0e9, 10.0, 4, 0.3)]

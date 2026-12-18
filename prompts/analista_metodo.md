@@ -110,7 +110,10 @@ no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
   a mover el EBITDA del bear y el múltiplo del base (así se ve de qué supuestos depende la zona). **Y cruzá el bear
   contra la PEOR VALUACIÓN REAL de la empresa en un piso de ciclo (auditoría IA2):** si tu precio bear implica un
   múltiplo de ventas (EV/ventas) MÁS BAJO que el peor que el mercado le puso efectivamente, probablemente castigás
-  de más — el valle de valuación tiene piso en lo que el mercado ya pagó en el peor momento, no en cero.
+  de más — el valle de valuación tiene piso en lo que el mercado ya pagó en el peor momento, no en cero. **Calculá
+  ese múltiplo con la métrica (ventas o EBITDA TTM) DE LA FECHA DEL MÍNIMO, no la de hoy** (auditoría IA2, crítico):
+  si usás el EBITDA de hoy contra el precio mínimo de hace meses, el múltiplo del valle sale SOBREESTIMADO y el bear
+  castiga doble (caso MKSI: "8,8x a $157,61" usa EBITDA FY26; con el TTM de esa fecha el múltiplo real fue ~14x).
 - **FALSADOR que capture la RUPTURA de la tesis.** La vara tiene que (a) medirse con un dato PÚBLICO y de frecuencia
   conocida (no un book-to-bill por segmento que nadie publica), (b) capturar el quiebre ECONÓMICO, no solo el
   top-line: si las ventas pueden SUPERAR tu umbral mientras el margen/retorno se destruye, agregá la condición de

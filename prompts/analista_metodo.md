@@ -32,7 +32,10 @@ RIGOR FINANCIERO (obligatorio — acá fallan la mayoría de los análisis)
   "autofinanciado" aunque haya caja neta. **DISPONIBILIDAD REAL (auditoría IA1+IA2):** verificá en el ÚLTIMO
   filing si cada fuente está efectivamente disponible — un ATM/shelf YA EJECUTADO no es financiación disponible;
   una línea revolving SIN USAR sí lo es, con sus términos (monto, tasa, vencimiento, covenants). El test de atraso
-  usa FCF (con capex), vencimientos, covenants y las fuentes REALMENTE disponibles, no una agotada.
+  usa FCF (con capex), vencimientos, covenants y las fuentes REALMENTE disponibles, no una agotada. **En empresas
+  ENDEUDADAS (auditoría IA2, crítico p.ej. MKSI): meté los COVENANTS en el test** — una línea sin usar puede NO
+  estar disponible en el bear JUSTO cuando hace falta (el covenant se rompe en el valle) — y el cronograma de
+  AMORTIZACIONES (que puede crecer en el tiempo). Formulalo como capacidad TEÓRICA de cobertura, no supervivencia garantizada.
 - **NORMALIZACIÓN HONESTA.** Anclá el "mid-cycle" a la HISTORIA: mostralo al lado del PROMEDIO y del RÉCORD del
   último ciclo. Un nivel por encima del récord NO es "normalizado" salvo que demuestres el cambio ESTRUCTURAL
   (capacidad/demanda/cuota/mix) que lo justifica; sin esa evidencia es EXPANSIÓN (bull), no normalización.
@@ -71,8 +74,11 @@ no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
   tu propia normalización (y bajá la convicción en consecuencia).
 - **Múltiplo FUNDAMENTADO** (es la palanca que más mueve el retorno): mostrá los comparables con SUS múltiplos,
   márgenes, crecimiento y ROIC REALES, y justificá la diferencia con este nombre. Nada de "calidad tipo X".
-- **Probabilidades HONESTAS.** Una tasa base se cita con su muestra/período/fuente, o no se invoca. NO disfraces
-  un juicio subjetivo de frecuencia empírica: si no tenés la muestra, decí "juicio propio, confianza baja/media".
+- **Probabilidades HONESTAS (con TASA BASE — auditoría IA1+IA2).** Anclá CADA probabilidad de escenario a una
+  tasa base EXPLÍCITA (frecuencia histórica de ciclos del sector, hit-rate de guías de la empresa, base rate de
+  expansión/reversión de márgenes, con su muestra/período/fuente) — O declará "juicio propio, confianza baja/
+  media". NO uses 25/50/25 por default sin fundamento: el Verificador marca el bull sin ancla, y es el agregado
+  que todavía no se está cumpliendo. NO disfraces un juicio subjetivo de frecuencia empírica.
 - **Retorno — las DOS métricas.** El CAGR del VALOR ESPERADO ≠ el promedio ponderado de los CAGR por escenario.
   Publicá AMBAS + la distribución + la pérdida permanente del bear (lo que importa para power-law).
 - **NO construyas sobre inferencias.** Si no verificaste algo (trayectoria de precio, términos de un instrumento),
@@ -98,7 +104,10 @@ no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
   de la propia serie (auditoría IA1+IA2):** usá las ventas y el margen de los PEORES años efectivos de la empresa
   (no un valle cómodo 2-3x por encima de ellos — caso ICHR: pérdida operativa en 2023-24). Un bear "fundado" en un
   EBITDA que la empresa nunca tuvo en un valle no es un bear. Agregá una LÍNEA DE SENSIBILIDAD del retorno esperado
-  a mover el EBITDA del bear y el múltiplo del base (así se ve de qué supuestos depende la zona).
+  a mover el EBITDA del bear y el múltiplo del base (así se ve de qué supuestos depende la zona). **Y cruzá el bear
+  contra la PEOR VALUACIÓN REAL de la empresa en un piso de ciclo (auditoría IA2):** si tu precio bear implica un
+  múltiplo de ventas (EV/ventas) MÁS BAJO que el peor que el mercado le puso efectivamente, probablemente castigás
+  de más — el valle de valuación tiene piso en lo que el mercado ya pagó en el peor momento, no en cero.
 - **FALSADOR que capture la RUPTURA de la tesis.** La vara tiene que (a) medirse con un dato PÚBLICO y de frecuencia
   conocida (no un book-to-bill por segmento que nadie publica), (b) capturar el quiebre ECONÓMICO, no solo el
   top-line: si las ventas pueden SUPERAR tu umbral mientras el margen/retorno se destruye, agregá la condición de

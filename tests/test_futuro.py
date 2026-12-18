@@ -191,3 +191,15 @@ def test_prob_implicita_mal_escalada_es_unknown():
     bear = Escenario("bear", 40, 2.0, 6, 0.55)
     r = probabilidad_implicita_bull(4.7e9, bull, [base, bear], anios=6, caja_neta_terminal=300.0)
     assert r.estado == "UNKNOWN" and r.p_bull is None
+
+
+def test_retorno_por_escenario_puente_ev_a_equity():
+    # C2-bis (auditoría IA2, 2026-12-18): el retorno del ACCIONISTA es sobre el EQUITY, no el EV. Con net debt el
+    # equity terminal < EV → CAGR menor; con net cash, mayor. Antes dividía EV_terminal/market_cap (mezcla de
+    # niveles) e inflaba el retorno en nombres apalancados (contradecía la ficha en MKSI/LMND).
+    from backend.agentes.futuro import Escenario, retorno_por_escenario
+    e = [Escenario(nombre="base", metrica_terminal=100e6, multiplo_salida=10.0, anios=3, prob=1.0)]  # EV terminal 1000M
+    base = retorno_por_escenario(1000e6, e, caja_neta_terminal=0.0).filas[0]["cagr_accionista"]
+    con_deuda = retorno_por_escenario(1000e6, e, caja_neta_terminal=-400e6).filas[0]["cagr_accionista"]
+    con_caja = retorno_por_escenario(1000e6, e, caja_neta_terminal=200e6).filas[0]["cagr_accionista"]
+    assert con_deuda < base < con_caja

@@ -129,7 +129,8 @@ class RetornoEscenarios:
 
 
 def retorno_por_escenario(valor_hoy: float | None, escenarios: list[Escenario], *,
-                          tasa: float = 0.15, dilucion_pct: float = 0.0) -> RetornoEscenarios:
+                          tasa: float = 0.15, dilucion_pct: float = 0.0,
+                          caja_neta_terminal: float = 0.0) -> RetornoEscenarios:
     """Lleva los escenarios del Analista al PRECIO DE HOY (doc 73 D1). `valor_hoy` = EV o market cap (al MISMO
     nivel que el múltiplo). Por escenario: `valor_terminal = métrica × múltiplo`; CAGR del accionista (por
     acción, ajustado por dilución) y VP descontado a `tasa`. Devuelve el VP ESPERADO ponderado por probabilidad
@@ -148,9 +149,13 @@ def retorno_por_escenario(valor_hoy: float | None, escenarios: list[Escenario], 
     filas: list[dict] = []
     vp_esperado = 0.0
     for e in vivos:
-        valor_terminal = e.metrica_terminal * e.multiplo_salida
-        vp = (valor_terminal / factor_dil) / ((1.0 + tasa) ** e.anios)     # VP por-acción-equivalente (USD)
-        ratio = (valor_terminal / valor_hoy) / factor_dil                  # múltiplo de capital por acción
+        valor_terminal = e.metrica_terminal * e.multiplo_salida            # EV terminal (métrica × múltiplo)
+        # C2-bis (auditoría IA2, 2026-12-18): el retorno del ACCIONISTA es sobre el EQUITY, no el EV. Antes se
+        # dividía EV_terminal / market_cap (mezcla de niveles) → inflaba el retorno en nombres APALANCADOS (MKSI/
+        # LMND) y contradecía la ficha. Puente EV→equity con la caja neta terminal (net cash suma, net debt resta).
+        equity_terminal = valor_terminal + caja_neta_terminal
+        vp = (equity_terminal / factor_dil) / ((1.0 + tasa) ** e.anios)    # VP del equity por-acción-equivalente (USD)
+        ratio = (equity_terminal / valor_hoy) / factor_dil                 # múltiplo de capital por acción (equity)
         cagr = ratio ** (1.0 / e.anios) - 1.0 if ratio > 0 else None
         p = max(0.0, e.prob) / suma_prob
         vp_esperado += p * vp
@@ -288,7 +293,8 @@ def puente_economico(valor_hoy: float | None, escenarios: list["Escenario"], *, 
         pi = probabilidad_implicita_bull(valor_hoy, bull, resto, tasa=tasa, anios=bull.anios,
                                          dilucion_pct=dilucion_pct, caja_neta_terminal=caja_neta_terminal)
         lineas.append(f"  · {pi.detalle}")
-    ret = retorno_por_escenario(valor_hoy, vivos, tasa=tasa, dilucion_pct=dilucion_pct)
+    ret = retorno_por_escenario(valor_hoy, vivos, tasa=tasa, dilucion_pct=dilucion_pct,
+                                caja_neta_terminal=caja_neta_terminal)
     if ret.estado == "COMPUTED":
         tabla = " · ".join(f"{f['nombre']} {f['cagr_accionista']*100:+.0f}%/a (p{f['prob']*100:.0f})"
                            if f["cagr_accionista"] is not None else f"{f['nombre']} n/a" for f in ret.filas)

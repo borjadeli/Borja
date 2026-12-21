@@ -160,14 +160,24 @@ def _build_argv(claude_bin: str, cwd: str) -> list[str]:
     # monta, bwrap aborta con `execvp <claude>: No such file or directory`. Se exponen
     # read-only SÓLO: el path invocado, el destino real del symlink, y —si cuelga del home—
     # su árbol de instalación (detección de versión/assets). No abre ninguna otra ruta.
+    # bwrap ≥0.12 (update de seguridad Debian del 2026-12-21, CVE de escape por symlinks) se NIEGA a montar
+    # sobre un destino que es symlink: `/usr/bin/claude → ../lib/node_modules/...` (install npm global) ya es
+    # visible por el --ro-bind de /usr, y re-montarlo abortaba la jaula entera ("Can't mount on symlink
+    # destination"). Lo que ya cuelga de un árbol montado NO se vuelve a montar: no abre nada nuevo.
     claude_real = os.path.realpath(claude_bin)
     ro_extra = [claude_bin, claude_real]
     inst_dir = os.path.dirname(claude_real)
     if inst_dir.startswith(os.path.realpath(home) + os.sep):
         ro_extra.append(inst_dir)
+    montados = [os.path.realpath(t) for t in ("/usr", "/etc", root, os.path.join(home, ".claude"))]
+
+    def _ya_visible(p: str) -> bool:
+        padre = os.path.realpath(os.path.dirname(p))           # /bin/claude → /usr/bin (merged-usr)
+        return any(padre == t or padre.startswith(t.rstrip(os.sep) + os.sep) for t in montados)
+
     seen_ro: set[str] = set()
     for p in ro_extra:
-        if p and p != "/" and p not in seen_ro:
+        if p and p != "/" and p not in seen_ro and not _ya_visible(p):
             seen_ro.add(p)
             argv += ["--ro-bind-try", p, p]
     for p in filter(None, (x.strip() for x in os.environ.get("CONSOLA_JAIL_RO", "").split(","))):

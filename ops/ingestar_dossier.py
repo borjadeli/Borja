@@ -65,6 +65,19 @@ def _cerrar_en_cola(ticker: str, res: dict, queue=None) -> list[str]:
         return []
 
 
+def _normalizar_version_goteo(dossier: Dossier) -> None:
+    """Un dossier del GOTEO (meta.model='flat') se arma con el input del Turno 1 que captura el código de producción
+    (`goteo.capturar_input_t1`) y el prompt vigente del Analista → ES del marco sectorial. Bug 2026-12-21: la plantilla
+    del goteo estampaba `metodo_2026-12`, que `es_marco_sectorial` no reconoce → los 10 deeps frescos de las tandas 1 y
+    2 le llegaban al PM como "metodología ANTERIOR, tratá su contexto de sector con cautela". Se estampa la versión
+    real (`analista_v1_flat-<hash del prompt vigente>`), la convención de doc 99."""
+    from backend.agentes.analista import PROMPT_VERSION, es_marco_sectorial
+    meta = getattr(dossier, "meta", None)
+    if meta is None or (getattr(meta, "model", "") or "") != "flat" or es_marco_sectorial(meta.prompt_version):
+        return
+    meta.prompt_version = "analista_v1_flat-" + PROMPT_VERSION.rsplit("-", 1)[-1]
+
+
 def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, citas: list[dict] | None = None,
              persistir: bool = True) -> dict:
     """Mismo camino que `_deep_real` salvo que el dossier viene dado (no se llama al Analista pago). `citas` = las
@@ -77,6 +90,7 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, citas: list[d
     if (getattr(dossier, "ticker", "") or "").upper() != ticker.upper():
         raise ValueError(f"ticker mismatch: dossier={dossier.ticker!r} ≠ ingesta={ticker!r} "
                          f"(se abortó para no asignar los escenarios de una empresa a otra)")
+    _normalizar_version_goteo(dossier)
     hoy = date.today()
     pack = dp.ensamblar(ticker, as_of=hoy)
     verif = _verificar_contra_pack(dossier, fuentes, pack, hoy, citas)

@@ -123,3 +123,18 @@ def test_main_adjunta_memo_de_archivo(tmp_path, monkeypatch):
                         capturado.update(memo=dossier.memo) or {"veredicto": "pass", "motivos": []})
     ing.main(["OKLO", str(p), "--memo", str(m)])
     assert capturado["memo"] and capturado["memo"].startswith("Análisis profundo de OKLO")
+
+
+def test_goteo_estampa_la_version_del_marco_sectorial():
+    """Bug 2026-12-21: la plantilla del goteo estampaba `metodo_2026-12` → los deeps frescos le llegaban al PM como
+    'contexto sectorial LEGACY'. La ingesta estampa la versión real del prompt vigente (solo a dossiers flat)."""
+    from backend.agentes.analista import PROMPT_VERSION, es_marco_sectorial
+    d = _dossier()
+    d.meta = d.meta.model_copy(update={"prompt_version": "metodo_2026-12"})
+    ing._normalizar_version_goteo(d)
+    assert d.meta.prompt_version == "analista_v1_flat-" + PROMPT_VERSION.rsplit("-", 1)[-1]
+    assert es_marco_sectorial(d.meta.prompt_version)
+    pago = _dossier()
+    pago.meta = sc.AgentMeta(agent="analista", prompt_version="analista_v1", model="claude-opus-5-5")
+    ing._normalizar_version_goteo(pago)                     # un deep pago NO se toca (su versión es la que es)
+    assert pago.meta.prompt_version == "analista_v1"

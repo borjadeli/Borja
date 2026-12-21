@@ -221,3 +221,66 @@ def test_portada_descarta_contexto_de_otra_entidad():
 
 def test_portada_sin_inline_xbrl_devuelve_vacio():
     assert edgar._parse_portada_acciones("<html><body>10-Q sin inline XBRL</body></html>") == []
+
+
+# --------------------------------------------------------------------------- balance desde el inline XBRL
+# Auditoría tanda 2 (2026-12-21): deuda DIMENSIONAL (LMND/General Catalyst) y pasivos/compromisos en tags PROPIOS
+# (HIMS adquisiciones, IREN capex) que companyfacts no trae.
+def _ictx(cid, inst, *dims):
+    mems = "".join(f'<xbrldi:explicitMember dimension="{d}">{m}</xbrldi:explicitMember>' for d, m in dims)
+    seg = f"<xbrli:segment>{mems}</xbrli:segment>" if mems else ""
+    return (f'<xbrli:context id="{cid}"><xbrli:entity>{seg}</xbrli:entity>'
+            f'<xbrli:period><xbrli:instant>{inst}</xbrli:instant></xbrli:period></xbrli:context>')
+
+
+def _ifact(name, cid, txt, unit="usd", scale=6):
+    return f'<ix:nonFraction name="{name}" contextRef="{cid}" unitRef="{unit}" scale="{scale}">{txt}</ix:nonFraction>'
+
+
+_BAL = "2026-09-30"
+_DIA = "us-gaap:DebtInstrumentAxis"
+
+
+def _html_balance(*facts, extra_ctx=""):
+    base = (_ictx("b", _BAL) + _ictx("p", "2025-12-31") + extra_ctx
+            + _ifact("us-gaap:Assets", "b", "1,000") + _ifact("us-gaap:Liabilities", "b", "600")
+            + _ifact("us-gaap:Assets", "p", "900"))
+    return base + "".join(facts)
+
+
+def test_balance_inline_deuda_dimensional_suma_un_valor_por_instrumento():
+    # estilo HIMS: LongTermDebt solo por instrumento (2030 + 2032); LMND: un solo miembro (General Catalyst)
+    ctx = (_ictx("n30", _BAL, (_DIA, "x:Notes2030Member")) + _ictx("n32", _BAL, (_DIA, "x:Notes2032Member"))
+           + _ictx("n30t", _BAL, (_DIA, "x:Notes2030Member"), ("us-gaap:LongtermDebtTypeAxis", "us-gaap:ConvertibleDebtMember")))
+    html = _html_balance(_ifact("us-gaap:LongTermDebt", "n30", "977.2"), _ifact("us-gaap:LongTermDebt", "n32", "390.2"),
+                         _ifact("us-gaap:LongTermDebt", "n30t", "977.2"), extra_ctx=ctx)
+    b = edgar._parse_balance_inline(html)
+    assert b["fecha_balance"] == _BAL
+    assert round(b["deuda"]["LongTermDebt"]["valor"]) == 1_367_400_000      # 977,2 + 390,2 (sin contar dos veces 2030)
+    assert len(b["deuda"]["LongTermDebt"]["miembros"]) == 2
+
+
+def test_balance_inline_prefiere_el_valor_sin_dimension_y_usa_la_fecha_del_balance():
+    ctx = _ictx("d", _BAL, (_DIA, "x:TermLoanMember"))
+    html = _html_balance(_ifact("us-gaap:LongTermDebt", "b", "500"), _ifact("us-gaap:LongTermDebt", "d", "300"),
+                         _ifact("us-gaap:LongTermDebt", "p", "450"), extra_ctx=ctx)
+    assert edgar._parse_balance_inline(html)["deuda"]["LongTermDebt"] == {"valor": 500e6, "miembros": None}
+
+
+def test_balance_inline_clasifica_tags_propios_y_filtra_lo_que_no_es_saldo():
+    html = _html_balance(
+        _ifact("hims:DeferredAcquisitionPayableCurrent", "b", "478.6"),
+        _ifact("hims:EarnOutConsiderationNoncurrent", "b", "84.1"),
+        _ifact("hims:EarnOutLiabilitiesFairValueDisclosureCurrent", "b", "23.6"),   # disclosure duplicada → afuera
+        _ifact("iren:CapitalExpenditureCommitments", "b", "18,947"),
+        _ifact("iren:LongTermDebtMaturityAfterYearFour", "b", "6,431"),             # cronograma → afuera
+        _ifact("mksi:ConvertibleDebtCappedCallsInitialPricePerShare", "b", "154.32", unit="usdPerShare", scale=0),
+        _ifact("hims:DeferredAcquisitionPayableCurrent", "p", "100"))               # comparativo viejo → afuera
+    b = edgar._parse_balance_inline(html)
+    assert sorted((p["nombre"], p["tipo"]) for p in b["pasivos_ext"]) == [
+        ("hims:DeferredAcquisitionPayableCurrent", "adquisicion"), ("hims:EarnOutConsiderationNoncurrent", "adquisicion")]
+    assert [c["nombre"] for c in b["compromisos"]] == ["iren:CapitalExpenditureCommitments"]
+
+
+def test_balance_inline_sin_xbrl_devuelve_vacio():
+    assert edgar._parse_balance_inline("<html>sin inline</html>") == {}

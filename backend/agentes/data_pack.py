@@ -183,7 +183,16 @@ _DEUDA_LP = ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLe
 # porción corriente en `_DEUDA_CORRIENTE`. Re-auditoría doc 101 (2026-12-16): estaba mal clasificado como total →
 # sub-contaba la deuda corriente en el EV de un nombre que reporta la deuda bajo ese tag. doc 101 P1.1: la decisión
 # es ESTRUCTURAL (DataPoint.xbrl_tag), no parseo del string de `note`.
-_DEUDA_LP_NONCURRENT = {"LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"}
+_DEUDA_LP_NONCURRENT = {"LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations",
+                        "ConvertibleDebtNoncurrent", "ConvertibleLongTermNotesPayable"}
+# convertibles cuando son TODA la deuda LP del emisor (HIMS). ConvertibleNotesPayable es total (incluye la corriente).
+_DEUDA_CONVERTIBLE = ["ConvertibleDebtNoncurrent", "ConvertibleLongTermNotesPayable", "ConvertibleNotesPayable"]
+# del balance inline (auditoría tanda 2): prioridad total → partes, igual criterio que companyfacts.
+_INLINE_DEUDA_LP = ("LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations",
+                    "ConvertibleNotesPayable", "ConvertibleDebtNoncurrent", "LineOfCredit", "SecuredDebt",
+                    "NotesPayable", "OtherLongTermDebt")
+_INLINE_DEUDA_CORRIENTE = ("DebtCurrent", "LongTermDebtCurrent", "ConvertibleDebtCurrent", "LinesOfCreditCurrent",
+                           "ShortTermBorrowings")
 # deuda CORRIENTE (vence <1 año: convertibles en corto, cuotas de préstamo, revolver). doc 100 P0.2/IA2: el EV
 # la OMITÍA (usaba solo _DEUDA_LP) → subestimaba la deuda de cualquier nombre con vencimientos en el año (MKSI:
 # $1.4B de convertibles en corto quedaban fuera del EV). `emit_primero` toma el tag más abarcativo disponible.
@@ -244,16 +253,19 @@ def _pit_cercano(entries: list[dict], as_of: date, objetivo: date) -> dict | Non
     return min(cand, key=lambda e: abs((_d(e["end"]) - objetivo).days)) if cand else None
 
 
-def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, portada_fn=None) -> list[DataPoint]:
+def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, portada_fn=None,
+                balance_fn=None) -> list[DataPoint]:
     """XBRL de SEC companyfacts como DataPoints ORIGINAL point-in-time (P1 paso 1, doc 59/60). Cada punto
     lleva `known_at`=fecha de filing (public), período y la accession en `note` (linaje). Toma SIEMPRE lo
     último disponible al `as_of` (arregla el freshness del smoke: usaba Q4-25 teniendo Q2-26)."""
     if companyfacts_fn is None or cik_fn is None:
-        from backend.services.edgar import _get_companyfacts, _revenue_concept, conteo_portada, get_cik
+        from backend.services.edgar import (_get_companyfacts, _revenue_concept, balance_inline, conteo_portada,
+                                            get_cik)
         cik_fn = cik_fn or get_cik
         companyfacts_fn = companyfacts_fn or _get_companyfacts
         rev_fn = _revenue_concept
         portada_fn = portada_fn or conteo_portada
+        balance_fn = balance_fn or balance_inline
     else:
         rev_fn = None
     cik = cik_fn(ticker)
@@ -431,7 +443,7 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, 
     emit("shares_outstanding_1y", _pit_cercano(sh, as_of, as_of - timedelta(days=365)), "shares", "instant")
     # Valores negociables (componentes crudos de liquidez) — primero-encontrado entre tags equivalentes. Se
     # emiten como ORIGINAL (un tag) para la lineage; la suma (liquidez) la deriva fuente_calculadoras. doc 72.
-    def emit_primero(metric: str, tags: list[str]) -> None:
+    def emit_primero(metric: str, tags: list[str], *, solo_fresco: bool = False) -> None:
         # Entre tags equivalentes: el PRIMER tag FRESCO (known_at dentro de ~400d del as_of) en orden de
         # prioridad. Si ninguno es fresco, cae al primer stale (no perdemos el dato, pero preferimos fresco).
         # Antes tomaba el primero-con-dato → un tag viejo tapaba uno fresco (p.ej. RXRX dejó de reportar
@@ -449,13 +461,31 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, 
                     return
                 if stale is None:
                     stale, stale_tag = e, t
-        if stale is not None:
+        if stale is not None and not solo_fresco:
             emit(metric, stale, "USD", "instant", tag=stale_tag)
     emit_primero("cash_and_sti", _LIQ_COMBINADO)
     emit_primero("short_term_investments", _MKT_SEC_CURRENT)
     emit_primero("long_term_investments", _MKT_SEC_NONCURRENT)
     emit_primero("long_term_debt", _DEUDA_LP)
     emit_primero("debt_current", _DEUDA_CORRIENTE)
+    # CONVERTIBLES (auditoría tanda 2, HIMS): un emisor cuya única deuda son convertibles los tagea como
+    # ConvertibleDebtNoncurrent / ConvertibleNotesPayable, fuera de _DEUDA_LP → el pack veía deuda $0 (EV $2,47B vs
+    # $4,5B real). Solo se emite si NO hay deuda LP vigente (si la hay, el convertible ya está adentro del total) →
+    # el hash del dossier cambia solo en los nombres cuya deuda estaba mal. Solo fresco: un convertible viejo pudo
+    # haberse cancelado.
+    _lp = next((p for p in out if p.metric == "long_term_debt"), None)
+    if _lp is None or _lp.known_at is None or (as_of - _lp.known_at).days > 400:
+        emit_primero("convertible_debt", _DEUDA_CONVERTIBLE, solo_fresco=True)
+        _cv = next((p for p in out if p.metric == "convertible_debt"), None)
+        if _cv is not None and not _cv.value:
+            out.remove(_cv)                  # un convertible en 0 no aporta deuda y solo cambiaría el hash
+    if balance_fn is not None:
+        try:
+            _bal = balance_fn(tk, as_of.isoformat())
+        except Exception:  # noqa: BLE001 — sin el inline queda lo de companyfacts
+            _bal = None
+        if _bal:
+            out.extend(_puntos_balance_inline(tk, as_of, _bal, out))
     emit("warrants_outstanding",                        # conteo de warrants vigentes (cuando está tageado)
          _pit(_extract_concept(facts, "ClassOfWarrantOrRightOutstanding", unit="shares"), as_of, anual=False),
          "shares", "instant")
@@ -464,6 +494,85 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, 
     emit("antidilutive_shares",
          _pit(_extract_concept(facts, "AntidilutiveSecuritiesExcludedFromComputationOfEarningsPerShareAmount",
                                unit="shares"), as_of, anual=False), "shares", "instant")
+    return out
+
+
+def _puntos_balance_inline(tk: str, as_of: date, bal: dict, previos: list[DataPoint]) -> list[DataPoint]:
+    """Puntos desde el balance inline XBRL del último periódico (auditoría tanda 2, IA1 P0.2 / IA2 #1 y 5a).
+    (1) DEUDA: si companyfacts no trae deuda LP de ese balance (no la tiene o es de un balance anterior) — caso LMND,
+    deuda con General Catalyst tageada con DebtInstrumentAxis, que companyfacts descarta — reemplaza long_term_debt
+    (y debt_current si también falta). ORIGINAL: es un hecho del filing.
+    (2) AVISOS (DERIVED → fuera del hash del dossier): pasivos en tags PROPIOS (adquisiciones/earn-outs/préstamos,
+    HIMS $733,8M), compromisos (capex de IREN $18,9B) y el SIC (aseguradoras: liquidez regulada). La clasificación
+    por nombre es heurística → se MUESTRAN, no se suman a la deuda: el Analista decide si son deuda económica."""
+    out: list[DataPoint] = []
+    pe, f_fil = _d(bal.get("fecha_balance")), _d(bal.get("fecha_filing"))
+    if pe is None:
+        return out
+    src = Source(name=f"SEC XBRL (inline del {bal.get('form')}, balance)", document_type=bal.get("form"),
+                 published_at=f_fil)
+    deuda = bal.get("deuda") or {}
+
+    def _viejo(metric: str) -> tuple[bool, DataPoint | None]:
+        prev = next((p for p in previos if p.metric == metric), None)
+        return (prev is None or prev.period_end is None or prev.period_end < pe), prev
+
+    def _reemplazar(metric: str, tags: tuple[str, ...]) -> bool:
+        # 1º un TOTAL sin dimensión (en orden de prioridad); si solo hay facts dimensionales, la suma MÁS GRANDE —
+        # una suma por instrumento puede ser PARCIAL (APLD: LongTermDebt solo tagea los convertibles $277M y las
+        # notas $6.264M están en LongTermDebtNoncurrent; MU: unos bonos $2.792M vs total sin dimensión $4.388M).
+        cands = [t for t in tags if t in deuda and deuda[t].get("valor")]
+        tag = next((t for t in cands if not deuda[t].get("miembros")), None)
+        if tag is None and cands:
+            tag = max(cands, key=lambda t: deuda[t]["valor"])
+        if tag is None:
+            return False
+        viejo, prev = _viejo(metric)
+        if not viejo:
+            return False
+        nuevo = float(deuda[tag]["valor"])
+        if prev is not None and prev.value is not None:
+            if abs(prev.value - nuevo) <= max(1e6, 0.005 * abs(prev.value)):
+                return False                 # mismo valor → se queda el de companyfacts (no cambia el hash por nada)
+            if deuda[tag].get("miembros") and nuevo < prev.value:
+                return False                 # una suma dimensional es un PISO: nunca BAJA una deuda total previa (HROW)
+        if prev is not None:
+            previos.remove(prev)
+        mie = deuda[tag].get("miembros")
+        out.append(DataPoint(entity=tk, metric=metric, value=float(deuda[tag]["valor"]), unit="USD", currency="USD",
+                             period_end=pe, period_type="instant", kind=DataKind.ORIGINAL,
+                             verification=Verification.CONFIRMED_FILING, source=src, known_at=f_fil, xbrl_tag=tag,
+                             note=(f"accn={bal.get('accn')} tag={tag} · inline XBRL (companyfacts no lo trae"
+                                   + (f"; DIMENSIONAL, puede ser PARCIAL: {', '.join(mie)}" if mie else "") + ")")))
+        return True
+
+    conv = next((p for p in previos if p.metric == "convertible_debt" and p.value), None)
+    if conv is None or conv.period_end is None or conv.period_end < pe:
+        if _reemplazar("long_term_debt", _INLINE_DEUDA_LP):
+            if conv is not None:
+                previos.remove(conv)
+            _reemplazar("debt_current", _INLINE_DEUDA_CORRIENTE)
+
+    def _aviso(metric: str, items: list[dict], que: str) -> None:
+        tot = sum(float(i["valor"]) for i in items)
+        if not items or not tot:
+            return
+        det = " + ".join(f"{i['nombre']} {float(i['valor'])/1e6:,.1f}M" for i in items)
+        out.append(DataPoint(entity=tk, metric=metric, value=round(tot, 0), unit="USD", currency="USD",
+                             period_end=pe, period_type="instant", kind=DataKind.DERIVED, estado="COMPUTED",
+                             verification=Verification.CONFIRMED_FILING, source=src, known_at=f_fil,
+                             note=f"{que} (tags propios, inline XBRL accn={bal.get('accn')}): {det}"))
+    _aviso("pasivos_tags_propios", bal.get("pasivos_ext") or [],
+           "pasivos FUERA de la deuda del pack (adquisiciones/earn-outs/préstamos)")
+    _aviso("compromisos_tags_propios", bal.get("compromisos") or [], "compromisos fuera de balance")
+    try:
+        sic = int(bal.get("sic")) if bal.get("sic") else None
+    except (TypeError, ValueError):
+        sic = None
+    if sic:
+        out.append(DataPoint(entity=tk, metric="sic", value=float(sic), unit="code", currency=None,
+                             kind=DataKind.DERIVED, estado="COMPUTED", source=Source(name="SEC submissions",
+                             document_type="metadata"), known_at=f_fil, note=f"SIC {sic}"))
     return out
 
 
@@ -591,9 +700,12 @@ def fuente_valuacion(ticker: str, as_of: date, puntos: list[DataPoint]) -> list[
                                       insumos=[p for p in insumos if p], estado=estado, note=note))
 
     mc, liq, debt = idx.get("market_cap"), idx.get("liquidez"), idx.get("long_term_debt")
+    if debt is None and idx.get("convertible_debt") is not None:   # HIMS: los convertibles son TODA la deuda LP
+        debt = idx["convertible_debt"]
     debt_cur = idx.get("debt_current")
     mc_v, liq_v = val("market_cap"), val("liquidez")
-    debt_lp_v, debt_cur_v = (val("long_term_debt") or 0.0), (val("debt_current") or 0.0)
+    debt_lp_v, debt_cur_v = ((debt.value if debt is not None and debt.value is not None else 0.0),
+                             (val("debt_current") or 0.0))
 
     # EV = market cap + deuda TOTAL − liquidez. OJO con el DOBLE CONTEO (IA2, doc 101): el tag `LongTermDebt` YA
     # incluye la porción corriente, así que sumarle `debt_current` la cuenta dos veces (regresión de mi fix B del
@@ -811,6 +923,35 @@ def fuente_consistencia(ticker: str, as_of: date, puntos: list[DataPoint],
                          f"tocar el balance; el Analista lo mira, no bloquea")
         except Exception as e:  # noqa: BLE001 — sin red igual devuelve el resto de los checks
             log.warning("check de frescura del balance falló para %s: %s", tk, e)
+
+    # 7) LO QUE LA DEUDA/LIQUIDEZ DEL PACK NO VE (auditoría tanda 2, IA1 P0.2 / IA2 #1 y 5a-b). ADVISORY: no bloquea;
+    # le dice al Analista qué tiene que resolver con cita en el dossier (determinismo informa, el Analista decide).
+    def _pt(m):
+        return next((p for p in puntos if p.metric == m and p.value is not None), None)
+    _mc_v = mc if mc else None
+    pas, comp, sic_p, liq_p = _pt("pasivos_tags_propios"), _pt("compromisos_tags_propios"), _pt("sic"), _pt("liquidez")
+    if pas and (_mc_v is None or abs(pas.value) >= 0.02 * _mc_v):
+        flag("pasivos_fuera_de_deuda",
+             f"pasivos por ${pas.value/1e6:,.0f}M en tags PROPIOS que la deuda del pack NO incluye — {pas.note} → si son "
+             f"deuda económica (pagos diferidos de adquisiciones, earn-outs, préstamos), inventarialos en el dossier con "
+             f"cita y restalos en el puente (el EV/deuda neta del pack NO los descuenta)")
+    if comp and (_mc_v is None or abs(comp.value) >= 0.10 * _mc_v):
+        flag("compromisos_fuera_de_balance",
+             f"compromisos por ${comp.value/1e6:,.0f}M fuera de balance — {comp.note} → el plan de funding y el FCF de "
+             f"los escenarios tienen que cubrirlos (capex comprometido = salida de caja futura, no opcional)")
+    _lp_dim = next((p for p in puntos if p.metric in ("long_term_debt", "debt_current")
+                    and "PARCIAL" in (p.note or "")), None)
+    if _lp_dim is not None:
+        flag("deuda_dimensional_parcial",
+             f"la deuda del pack ({_lp_dim.metric} ${_lp_dim.value/1e6:,.0f}M) sale de facts DIMENSIONALES del inline "
+             f"XBRL — puede ser PARCIAL (solo los instrumentos tageados en ese concepto): {_lp_dim.note} → confirmá la "
+             f"deuda total contra el balance del filing")
+    if sic_p and (6000 <= sic_p.value < 6100 or 6300 <= sic_p.value < 6400):
+        _liq = f"${liq_p.value/1e6:,.0f}M" if liq_p else "la del pack"
+        flag("liquidez_regulada",
+             f"SIC {sic_p.value:.0f} (aseguradora/banco): la liquidez consolidada ({_liq}) incluye float y capital "
+             f"REGULADO de las subsidiarias — NO es caja del accionista → el EV y la deuda neta del pack NO sirven para "
+             f"el puente; el dossier debe declarar la caja del holding (no regulada) con cita")
 
     return out
 

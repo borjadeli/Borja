@@ -738,6 +738,138 @@ def conteo_portada(ticker: str, as_of: str | None = None) -> dict | None:
     return None
 
 
+# --------------------------------------------------------------------------- balance desde el inline XBRL
+# Auditoría tanda 2 (IA1 P0.2 / IA2 #1 y 5a, 2026-12-21): companyfacts deja afuera (a) los facts DIMENSIONALES (LMND
+# tagea su deuda con General Catalyst como us-gaap:LongTermDebt con DebtInstrumentAxis → el pack veía deuda $0) y
+# (b) los tags PROPIOS de la empresa (HIMS: pagos diferidos de adquisiciones + earn-outs por $733,8M; IREN: compromisos
+# de capex por $18,9B). Se leen del inline XBRL del último periódico. Los pasivos/compromisos de tags propios son
+# AVISO (clasificación por nombre = heurística): el pack los muestra, no los suma a la deuda.
+_DEUDA_INLINE = ("LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations",
+                 "ConvertibleNotesPayable", "ConvertibleDebtNoncurrent", "LineOfCredit", "SecuredDebt", "NotesPayable",
+                 "OtherLongTermDebt", "DebtCurrent", "LongTermDebtCurrent", "ConvertibleDebtCurrent",
+                 "LinesOfCreditCurrent", "ShortTermBorrowings")
+_NS_ESTANDAR = {"us-gaap", "dei", "srt", "ifrs-full", "country", "currency", "exch", "naics", "sic", "stpr", "ecd"}
+_RE_PASIVO_ADQ = re.compile(r"(Acquisition\w*(Payable|Liabilit|Consideration|Obligation)|DeferredAcquisition|EarnOut"
+                            r"|ContingentConsideration|DeferredConsideration|DeferredPurchasePrice)", re.I)
+_RE_DEUDA_EXT = re.compile(r"(Borrowing|LoansPayable|NotesPayable|Financing(Agreement|Obligation|Liabilit)|Debt)", re.I)
+_RE_COMPROMISO = re.compile(r"(Commitment|PurchaseObligation)", re.I)
+_RE_NO_SALDO = re.compile(r"(FairValue|Disclosure|Maturit|Capacity|Limit|Rate|Interest|Percent|Number|Term|Securities"
+                          r"|Receivable|Asset|Expense|Proceeds|Payment|Repayment|Increase|Decrease|Amortiz|Gain|Loss"
+                          r"|Cost|Issuance|Discount|Premium)", re.I)
+_html_periodico_cache: dict[str, str] = {}
+
+
+def _ultimo_periodico(ticker: str, as_of: str | None) -> dict | None:
+    """Último 10-Q/10-K/20-F/40-F presentado hasta `as_of`: {form, fecha, accn, url, cik, sic} o None."""
+    cik = get_cik(ticker)
+    sub = _get_submissions(cik) if cik else None
+    rec = (sub or {}).get("filings", {}).get("recent", {})
+    for i, form in enumerate(rec.get("form", [])):
+        if form not in _FORMS_PORTADA or (as_of and rec["filingDate"][i] > as_of):
+            continue
+        accn = rec["accessionNumber"][i]
+        return {"form": form, "fecha": rec["filingDate"][i], "accn": accn, "cik": cik, "sic": (sub or {}).get("sic"),
+                "url": (f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/"
+                        f"{rec['primaryDocument'][i]}")}
+    return None
+
+
+def _html_periodico(url: str) -> str:
+    if url not in _html_periodico_cache:                  # una sola descarga por proceso (portada + balance)
+        _html_periodico_cache[url] = _fetch_text(url) or ""
+    return _html_periodico_cache[url]
+
+
+def _parse_balance_inline(html: str) -> dict:
+    """Del inline XBRL de un periódico: fecha del balance (instant más frecuente entre los facts us-gaap sin
+    dimensión), deuda us-gaap a esa fecha (si un concepto solo viene con dimensión, suma un valor por miembro del eje
+    de instrumento) y pasivos/compromisos en tags PROPIOS sin dimensión."""
+    ctx: dict[str, tuple[str | None, dict]] = {}
+    for m in re.finditer(r'<xbrli:context\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</xbrli:context>', html, re.S):
+        inst = re.search(r"<xbrli:instant>([^<]+)<", m.group(2))
+        dims = dict(re.findall(r'<xbrldi:explicitMember[^>]*\bdimension="([^"]+)"[^>]*>([^<]+)</xbrldi:explicitMember>',
+                               m.group(2)))
+        if "typedMember" in m.group(2):
+            dims["_typed"] = "1"
+        ctx[m.group(1)] = (inst.group(1).strip() if inst else None, dims)
+    facts: list[tuple[str, str, str | None, dict, float]] = []     # (ns, nombre, instant, dims, valor)
+    for m in re.finditer(r"<ix:nonFraction\b([^>]*)>(.*?)</ix:nonFraction>", html, re.S | re.I):
+        a = m.group(1)
+        nm = re.search(r'name="([^":]+):([^"]+)"', a)
+        cr = re.search(r'contextRef="([^"]+)"', a)
+        un = (re.search(r'unitRef="([^"]+)"', a) or [None, ""])[1].lower()
+        if not nm or not cr or "usd" not in un or "share" in un:   # solo MONTOS en USD (no precio/acción)
+            continue
+        txt = re.sub(r"<[^>]+>", "", m.group(2)).replace(",", "").replace(" ", "").strip()
+        sc = re.search(r'scale="(-?\d+)"', a)
+        try:
+            val = float(txt) * (10 ** int(sc.group(1)) if sc else 1)
+        except ValueError:
+            continue
+        if 'sign="-"' in a:
+            val = -val
+        inst, dims = ctx.get(cr.group(1), (None, {}))
+        if inst:
+            facts.append((nm.group(1), nm.group(2), inst, dims, val))
+    fechas: dict[str, int] = {}
+    for ns, _n, inst, dims, _v in facts:
+        if ns == "us-gaap" and not dims:
+            fechas[inst] = fechas.get(inst, 0) + 1
+    if not fechas:
+        return {}
+    f_bal = max(fechas, key=lambda d: (fechas[d], d))
+    deuda: dict[str, dict] = {}
+    for tag in _DEUDA_INLINE:
+        filas = [(dims, v) for ns, n, inst, dims, v in facts if ns == "us-gaap" and n == tag and inst == f_bal]
+        if not filas:
+            continue
+        sin_dim = [v for dims, v in filas if not dims]
+        if sin_dim:
+            deuda[tag] = {"valor": sin_dim[0], "miembros": None}
+            continue
+        ejes = [e for e in ("us-gaap:DebtInstrumentAxis", "us-gaap:LongtermDebtTypeAxis", "us-gaap:ShortTermDebtTypeAxis")
+                if any(e in dims for dims, _ in filas)]
+        if not ejes:
+            continue                                           # otra dimensión (p.ej. entidad) → no es el total
+        por_miembro: dict[str, float] = {}
+        for dims, v in filas:
+            mem = dims.get(ejes[0])
+            if mem is not None:
+                por_miembro[mem] = max(por_miembro.get(mem, v), v)
+        if por_miembro:
+            deuda[tag] = {"valor": sum(por_miembro.values()),
+                          "miembros": [f"{k.split(':')[-1]} {v:,.0f}" for k, v in por_miembro.items()]}
+    pasivos, compromisos, vistos = [], [], set()
+    for ns, n, inst, dims, v in facts:
+        if ns in _NS_ESTANDAR or dims or inst != f_bal or (ns, n) in vistos or not v:
+            continue
+        vistos.add((ns, n))
+        if _RE_COMPROMISO.search(n):
+            compromisos.append({"nombre": f"{ns}:{n}", "valor": v})
+        elif _RE_NO_SALDO.search(n):
+            continue
+        elif _RE_PASIVO_ADQ.search(n):
+            pasivos.append({"nombre": f"{ns}:{n}", "valor": v, "tipo": "adquisicion"})
+        elif _RE_DEUDA_EXT.search(n):
+            pasivos.append({"nombre": f"{ns}:{n}", "valor": v, "tipo": "deuda"})
+    return {"fecha_balance": f_bal, "deuda": deuda, "pasivos_ext": pasivos, "compromisos": compromisos}
+
+
+def balance_inline(ticker: str, as_of: str | None = None) -> dict | None:
+    """Balance del último periódico desde su inline XBRL (ver `_parse_balance_inline`) + form/fecha/accn/sic.
+    Cacheado por accession. None si no hay periódico o no trae inline XBRL."""
+    ult = _ultimo_periodico(ticker, as_of)
+    if ult is None:
+        return None
+    key = f"balance_inline_v2_{ult['accn']}"
+    cached = _cache_read(key)
+    if cached is None:
+        cached = {**_parse_balance_inline(_html_periodico(ult["url"])), "form": ult["form"],
+                  "fecha_filing": ult["fecha"], "accn": ult["accn"], "sic": ult["sic"]}
+        _cache_write(key, cached)
+    return cached if cached.get("fecha_balance") else None
+
+
 def get_recent_filings(ticker: str, tipos: tuple[str, ...] = ("10-Q", "10-K", "8-K", "4"),
                        dias: int = 90) -> list[RecentFiling]:
     """Filings recientes filtrados por tipo."""

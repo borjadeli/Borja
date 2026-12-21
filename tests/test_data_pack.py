@@ -478,3 +478,95 @@ def test_portada_que_falla_deja_el_dato_de_companyfacts():
     pts = dp.fuente_xbrl("OKLO", date(2026, 10, 27), companyfacts_fn=lambda _c: _facts(), cik_fn=lambda _t: "0",
                          portada_fn=_boom)
     assert [p.value for p in pts if p.metric == "shares_outstanding"] == [186_000_000]
+
+
+# --------------------------------------------------------------------------- deuda que el pack no veía (tanda 2)
+def _bal(deuda=None, pasivos=None, compromisos=None, sic=None, fecha_balance="2026-09-30"):
+    return lambda _tk, _asof: {"fecha_balance": fecha_balance, "fecha_filing": "2026-11-05", "form": "10-Q",
+                               "accn": "b-1", "sic": sic, "deuda": deuda or {}, "pasivos_ext": pasivos or [],
+                               "compromisos": compromisos or []}
+
+
+def _facts_sin_deuda():
+    f = _facts()
+    for t in list(f["facts"]["us-gaap"]):
+        if "Debt" in t:
+            del f["facts"]["us-gaap"][t]
+    return f
+
+
+def _pack_con(facts, balance_fn, mc=3e9):
+    from backend.agentes.provenance import DataPoint, Source
+    pts = dp.fuente_xbrl("X", date(2026, 12, 1), companyfacts_fn=lambda _c: facts, cik_fn=lambda _t: "0",
+                         balance_fn=balance_fn)
+    pts.append(DataPoint(entity="X", metric="market_cap", value=mc, unit="USD", kind=DataKind.ORIGINAL,
+                         source=Source(name="feed"), known_at=date(2026, 12, 1)))
+    pts += dp.fuente_calculadoras("X", date(2026, 12, 1), pts)          # mismo orden que ensamblar:
+    pts += dp.fuente_valuacion("X", date(2026, 12, 1), pts)             # calculadoras → valuación → consistencia
+    pts += dp.fuente_consistencia("X", date(2026, 12, 1), pts, filings_fn=lambda _t: [])
+    return {p.metric: p for p in pts}
+
+
+def test_deuda_dimensional_del_inline_entra_cuando_companyfacts_no_la_trae():
+    # LMND: General Catalyst como us-gaap:LongTermDebt con DebtInstrumentAxis → companyfacts lo descarta
+    pts = _pack_con(_facts_sin_deuda(), _bal(deuda={"LongTermDebt": {"valor": 231.6e6,
+                                                                     "miembros": ["CustomerInvestmentAgreementMember 231,600,000"]}}))
+    assert pts["long_term_debt"].value == 231.6e6 and "inline" in pts["long_term_debt"].note
+    assert pts["deuda_total"].value == 231.6e6
+
+
+def test_inline_no_pisa_deuda_vigente_de_companyfacts_del_mismo_balance():
+    f = _facts_sin_deuda()
+    f["facts"]["us-gaap"]["LongTermDebtNoncurrent"] = {"units": {"USD": [
+        {"end": "2026-09-30", "val": 500e6, "filed": "2026-11-05", "form": "10-Q", "accn": "cf"}]}}
+    pts = _pack_con(f, _bal(deuda={"LongTermDebt": {"valor": 999e6, "miembros": None}}))
+    assert pts["long_term_debt"].value == 500e6                      # companyfacts ya trae ese balance → manda
+
+
+def test_convertibles_son_la_deuda_cuando_no_hay_deuda_lp():
+    # HIMS: toda la deuda LP son convertibles (ConvertibleDebtNoncurrent) → antes deuda $0 y EV subestimado
+    f = _facts_sin_deuda()
+    f["facts"]["us-gaap"]["ConvertibleDebtNoncurrent"] = {"units": {"USD": [
+        {"end": "2026-09-30", "val": 1_367.4e6, "filed": "2026-11-09", "form": "10-Q", "accn": "cv"}]}}
+    pts = _pack_con(f, None)
+    assert pts["deuda_total"].value == 1_367.4e6
+
+
+def test_avisos_de_tags_propios_y_aseguradora_son_derived_y_no_cambian_el_hash():
+    from backend.agentes.orquestador import hash_pack
+    from backend.agentes.provenance import DataKind as K
+    sin = _pack_con(_facts(), None)
+    con = _pack_con(_facts(), _bal(pasivos=[{"nombre": "x:DeferredAcquisitionPayableCurrent", "valor": 478.6e6,
+                                             "tipo": "adquisicion"}],
+                                   compromisos=[{"nombre": "x:CapitalExpenditureCommitments", "valor": 18.9e9}],
+                                   sic="6324"))
+    assert con["pasivos_tags_propios"].kind == K.DERIVED and con["compromisos_tags_propios"].kind == K.DERIVED
+    assert {"flag_pasivos_fuera_de_deuda", "flag_compromisos_fuera_de_balance", "flag_liquidez_regulada"} <= set(con)
+    assert not {"flag_pasivos_fuera_de_deuda", "flag_liquidez_regulada"} & set(sin)
+
+    class _P:
+        def __init__(self, d):
+            self.puntos = list(d.values())
+    assert hash_pack(_P(sin)) == hash_pack(_P(con))                   # los avisos no re-encolan deeps
+
+
+def test_inline_prefiere_total_sin_dimension_y_si_no_la_suma_mas_grande_marcada_parcial():
+    # MU: total sin dimensión gana a una suma dimensional parcial
+    pts = _pack_con(_facts_sin_deuda(), _bal(deuda={
+        "LongTermDebt": {"valor": 2_792e6, "miembros": ["Bono2032 997", "Bono2041 497"]},
+        "LongTermDebtAndCapitalLeaseObligations": {"valor": 4_388e6, "miembros": None}}))
+    assert pts["long_term_debt"].value == 4_388e6 and "flag_deuda_dimensional_parcial" not in pts
+    # APLD: solo dimensionales → la suma MÁS GRANDE (las notas, no solo el convertible) + aviso de posible parcial
+    pts = _pack_con(_facts_sin_deuda(), _bal(deuda={
+        "LongTermDebt": {"valor": 276.6e6, "miembros": ["ConvertibleNotesMember 276,600,000"]},
+        "LongTermDebtNoncurrent": {"valor": 6_263.9e6, "miembros": ["MediumTermNotesMember 6,263,947,000"]}}))
+    assert pts["long_term_debt"].value == 6_263.9e6 and "flag_deuda_dimensional_parcial" in pts
+
+
+def test_suma_dimensional_parcial_nunca_baja_una_deuda_total_previa():
+    # HROW: companyfacts trae $300M de un balance anterior; el inline solo tiene una suma por instrumento de $292,7M
+    f = _facts_sin_deuda()
+    f["facts"]["us-gaap"]["LongTermDebt"] = {"units": {"USD": [
+        {"end": "2026-06-30", "val": 300e6, "filed": "2026-08-07", "form": "10-Q", "accn": "cf"}]}}
+    pts = _pack_con(f, _bal(deuda={"LongTermDebt": {"valor": 292.7e6, "miembros": ["Notes2030 292,700,000"]}}))
+    assert pts["long_term_debt"].value == 300e6

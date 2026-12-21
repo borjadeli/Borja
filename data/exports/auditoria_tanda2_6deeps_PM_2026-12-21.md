@@ -214,6 +214,19 @@ Auditor cazó una compra "de precio" sin dato nuevo y una doble vara ICHR/MKSI, 
 retiro de ICHR es prudencia correcta o el Auditor está empujando al PM hacia la caja por default? (ICHR está en zona
 COMPRA con E[V]/precio ~1,5x según su propia ficha.)
 
+**IREN — el bloqueo era espurio (corregido después de esta corrida):** el PM pidió re-hacer el deep de IREN para
+"reconciliar el conteo". Pero el deep de hoy ya había confirmado el conteo real en la fuente primaria: 424.357.381
+acciones, portada del 10-Q de nov-26. El problema estaba en la capa de datos:
+- companyfacts (SEC) solo trae el conteo del 10-Q de may-26 (357,4M), porque los filings posteriores lo reportan
+  con un eje por clase de acción, que companyfacts no incluye;
+- IREN emitió +50% de acciones por ATM desde entonces;
+- el chequeo "market_cap/precio vs conteo" vio una brecha del 16% y marcó la ficha EN_REVISION.
+
+Fix: un conteo XBRL de más de 135 días (superado por filings posteriores) deja de usarse como ancla. Se usa el feed,
+que igual se contrasta contra market_cap/precio. **IREN pasa a VIGENTE / MANTENER**; ninguna otra ficha cambió de
+estado. Además, un deep de menos de 7 días ya no se repite aunque se lo re-pida (solo el operador lo puede forzar),
+y el packet ya no le sugiere al PM pedir un deep para resolver un bloqueo de DATOS.
+
 **Cambios de sistema hechos hoy a raíz de esta tanda** (sin push todavía):
 - Deeps pagos truncados (el `emitir_dossier` se cortaba a 16.384 tokens): streaming + piso de 64k + ticker y
   stop_reason en cada llamada registrada.

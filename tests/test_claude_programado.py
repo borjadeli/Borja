@@ -149,3 +149,10 @@ def test_lanzamiento_desacoplado_no_bloquea_al_scheduler(agenda_tmp, monkeypatch
     cmd = capt["cmd"]
     assert cmd[1:4] == ["-m", "ops.claude_programado", "ops/prompts_programados/tarea.md"]
     assert cmd[cmd.index("--agenda-id") + 1] == "tarea" and cmd[cmd.index("--timeout-h") + 1] == "10"
+
+
+def test_effort_por_defecto_es_high(agenda_tmp):
+    """Política del Analista/PM (A/B 2026-12-18): high. xhigh duplica tokens sin cambiar decisiones y en el plan
+    flat quema la ventana de 5h el doble de rápido → solo a pedido explícito."""
+    assert cp.EFFORT_DEFAULT == "high"                                  # default del CLI (--effort) y del tick
+    assert cp.agendar("ops/prompts_programados/tarea.md", T0)["effort"] == "high"

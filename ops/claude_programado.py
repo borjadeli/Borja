@@ -3,7 +3,7 @@ de archivo. Para tareas programadas desde el host (systemd-run / cron) cuando la
 cierra la sesión a las 4h de inactividad (`CONSOLA_IDLE_SECONDS`) y muere con cada reinicio de borja.service, así
 que un "acordate de seguir el lunes" no puede vivir ahí.
 
-    .venv/bin/python -m ops.claude_programado <prompt.md> [--timeout-h 8] [--effort xhigh] [--sin-mail] [--dry-run]
+    .venv/bin/python -m ops.claude_programado <prompt.md> [--timeout-h 8] [--effort high] [--sin-mail] [--dry-run]
     .venv/bin/python -m ops.claude_programado --prompt-texto "Respondé solo: OK" --timeout-h 0.1    # smoke test
 
 - Jaula: reusa `backend.consola._build_argv` + `_jail_preflight` (fail-closed: jaula pedida y sin bwrap → NO corre).
@@ -53,6 +53,9 @@ TOOLS_PROHIBIDAS = ["Bash(git push:*)"]
 # Modelo explícito: el alias "opus" de ~/.claude/settings.json resuelve a claude-opus-4-8 en la jaula (visto en los
 # smokes del 2026-12-18) → sin esto los deeps desatendidos correrían en 4.8, contra "todo Opus en 5.5".
 MODELO = "claude-opus-5-5"
+# Effort por defecto = high, la política del Analista/PM (A/B 2026-12-18: xhigh duplicó tokens sin cambiar decisiones).
+# En el plan flat xhigh además quema la ventana de 5h el doble de rápido (tanda 2: ~1h de trabajo por ventana).
+EFFORT_DEFAULT = "high"
 
 
 def _asegurar_home() -> None:
@@ -131,7 +134,7 @@ def _actualizar(id_: str, **campos) -> None:
 
 
 def agendar(prompt: str, cuando: datetime, *, id_: str | None = None, timeout_h: float = 8.0,
-            effort: str = "xhigh") -> dict:
+            effort: str = EFFORT_DEFAULT) -> dict:
     ruta = (REPO / prompt).resolve() if not Path(prompt).is_absolute() else Path(prompt).resolve()
     if ruta.parent != PROMPTS_DIR.resolve() or not ruta.is_file():
         raise ValueError(f"solo se agendan prompts existentes de {PROMPTS_DIR.relative_to(REPO)}/ (no {prompt})")
@@ -162,7 +165,7 @@ def _lanzar_desacoplado(e: dict) -> int:
     """Lanza la corrida como proceso aparte y vuelve YA (el scheduler tiene 1 solo worker: no se bloquea 8h)."""
     py = REPO / ".venv" / "bin" / "python"
     cmd = [str(py if py.exists() else sys.executable), "-m", "ops.claude_programado", e["prompt"],
-           "--timeout-h", str(e.get("timeout_h", 8.0)), "--effort", e.get("effort", "xhigh"), "--agenda-id", e["id"]]
+           "--timeout-h", str(e.get("timeout_h", 8.0)), "--effort", e.get("effort", EFFORT_DEFAULT), "--agenda-id", e["id"]]
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     out = open(LOG_DIR / f"{_ahora():%Y-%m-%dT%H%M%SZ}_{e['id']}.lanzador.log", "w")
     proc = subprocess.Popen(cmd, cwd=REPO, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT,
@@ -217,7 +220,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("prompt_file", nargs="?", help="archivo .md con el prompt de la tarea")
     ap.add_argument("--prompt-texto", default=None, help="prompt inline (smoke test) en vez de archivo")
     ap.add_argument("--timeout-h", type=float, default=8.0, help="corte duro de la corrida, en horas")
-    ap.add_argument("--effort", default="xhigh", choices=["low", "medium", "high", "xhigh", "max"])
+    ap.add_argument("--effort", default=EFFORT_DEFAULT, choices=["low", "medium", "high", "xhigh", "max"])
     ap.add_argument("--sin-mail", action="store_true")
     ap.add_argument("--dry-run", action="store_true", help="arma el comando y chequea la jaula, NO corre claude")
     ap.add_argument("--agendar", metavar="CUANDO_UTC", default=None,

@@ -473,3 +473,64 @@ def test_no_duplica_si_ya_hay_un_goteo_activo(tmp_path):
     assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=fn, agenda_fn=lambda: activo) is None and not llam
     terminado = [dict(activo[0], estado="ok")]
     assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=fn, agenda_fn=lambda: terminado) == "goteo_cola_2026-12-21T2151Z"
+
+
+def test_circuito_completo_corte_de_cupo_reagenda_solo(tmp_path, monkeypatch):
+    """De punta a punta con `main` REAL: el tick lanza el goteo (entrada 'lanzado') → claude se corta por cupo → la
+    entrada queda 'fallo' y aparece UNA entrada nueva pendiente a la renovación + 10'. (Revisión 2026-12-21: con la
+    continuación ANTES del cierre de la entrada propia, el anti-duplicado veía la corrida en curso y no agendaba.)"""
+    import json as _j
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+
+    from backend import consola
+    from backend.agentes import research_queue as rq
+    from ops import claude_programado as cp
+
+    repo = tmp_path
+    (repo / "ops" / "prompts_programados").mkdir(parents=True)
+    (repo / "ops" / "prompts_programados" / "goteo_cola.md").write_text("prompt de goteo")
+    monkeypatch.setattr(cp, "REPO", repo)
+    monkeypatch.setattr(cp, "LOG_DIR", repo / "data" / "logs")
+    monkeypatch.setattr(cp, "AGENDA_DIR", repo / "data" / "agenda")
+    monkeypatch.setattr(cp, "PROMPTS_DIR", repo / "ops" / "prompts_programados")
+    (repo / "data" / "agenda").mkdir(parents=True)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(cp, "_asegurar_home", lambda: None)
+    monkeypatch.setattr(cp, "construir_argv", lambda prompt, effort: ["claude-falso"])
+    monkeypatch.setattr(consola, "_jail_preflight", lambda: None)
+    monkeypatch.setattr(consola, "_build_child_env", lambda: {})
+    q = ResearchQueue(tmp_path / "q.json")
+    for tk in ("KLIC", "AAOI", "LITE", "COHR"):
+        q.encolar(tk, origen="PM")
+    monkeypatch.setattr(rq, "ResearchQueue", lambda *a, **k: q)
+    ahora = datetime(2026, 12, 21, 1, 40, tzinfo=timezone.utc)
+    monkeypatch.setattr(cp, "_ahora", lambda: ahora)
+    import backend.agentes.goteo as _gt
+    _dt = _gt.datetime
+
+    class _Fijo(_dt):
+        @classmethod
+        def now(cls, tz=None):
+            return ahora
+    monkeypatch.setattr(_gt, "datetime", _Fijo)
+    cp._guardar_agenda([{"id": "goteo_cola_2026-12-21T0025Z", "prompt": "ops/prompts_programados/goteo_cola.md",
+                         "cuando": "2026-12-21T00:25:00+00:00", "estado": "lanzado"}])
+    corte = [_j.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 1797811200,
+                                                                       "rateLimitType": "seven_day"}}),
+             _j.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 1797831000,
+                                                                       "rateLimitType": "five_hour"}}),
+             _j.dumps({"type": "result", "is_error": True, "api_error": "usage_limit_reached",
+                       "result": "You've hit your 5-hour limit · resets 5:30am (UTC) · out of usage credits"})]
+
+    def _run(cmd, cwd, env, stdout, stderr, timeout):  # noqa: ARG001 — firma de subprocess.run
+        stdout.write("\n".join(corte) + "\n")
+        return SimpleNamespace(returncode=1)
+    monkeypatch.setattr(cp.subprocess, "run", _run)
+    rc = cp.main([str(repo / "ops" / "prompts_programados" / "goteo_cola.md"), "--sin-mail",
+                  "--agenda-id", "goteo_cola_2026-12-21T0025Z"])
+    ag = cp.cargar_agenda()
+    assert rc == 1
+    assert [e["estado"] for e in ag] == ["fallo", "pendiente"]
+    assert ag[1]["cuando"] == "2026-12-21T05:40:00+00:00"            # la ventana de 5h que cortó (no la semanal) + 10'
+    assert ag[1]["prompt"] == "ops/prompts_programados/goteo_cola.md"

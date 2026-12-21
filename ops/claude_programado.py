@@ -104,7 +104,7 @@ def corte_por_cupo(lineas: list[str]) -> tuple[bool, datetime | None]:
     limit · resets 5:30am (UTC)"; los `rate_limit_event` con status "rejected" traen `resetsAt` (epoch). Un sub-agente
     cortado deja el mismo texto en su notificación. (No se busca "usage limit" suelto: el prompt del goteo lo menciona.)"""
     import re
-    cortado, reset = False, None
+    cortado, rechazos = False, []                     # (tipo de ventana, resetsAt) de cada evento "rejected"
     for ln in lineas:
         ln = ln.strip()
         if "usage_limit_reached" in ln or "hit your" in ln:
@@ -115,7 +115,15 @@ def corte_por_cupo(lineas: list[str]) -> tuple[bool, datetime | None]:
             except json.JSONDecodeError:
                 continue
             if info.get("status") == "rejected" and info.get("resetsAt"):
-                reset = datetime.fromtimestamp(int(info["resetsAt"]), tz=timezone.utc)
+                rechazos.append((info.get("rateLimitType") or "", int(info["resetsAt"])))
+    reset = None
+    if cortado and rechazos:
+        cola = "\n".join(lineas[-50:]).lower()
+        tipo = "five_hour" if "5-hour" in cola else ("seven_day" if ("weekly" in cola or "7-day" in cola) else None)
+        del_tipo = [r for t, r in rechazos if t == tipo]
+        # la ventana nombrada en el corte; si no se nombra, la que se renueva ANTES (peor caso: un reintento corto
+        # que vuelve a cortarse y trae la hora correcta)
+        reset = datetime.fromtimestamp(del_tipo[-1] if del_tipo else min(r for _, r in rechazos), tz=timezone.utc)
     if cortado and reset is None:                     # respaldo: la hora del texto ("resets 5:30am (UTC)")
         texto = "\n".join(lineas[-50:])
         m = re.search(r"resets (\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(UTC\)", texto, re.I)
@@ -329,6 +337,11 @@ def main(argv: list[str] | None = None) -> int:
     lineas_log = log.read_text(encoding="utf-8", errors="replace").splitlines()
     res = resultado_final(lineas_log)
     print(f"terminó rc={rc} · {'resultado: ' + str((res or {}).get('result', ''))[:500] if res else 'sin resultado'}")
+    if a.agenda_id:
+        _actualizar(a.agenda_id, estado="ok" if rc == 0 and res and not res.get("is_error") else "fallo",
+                    rc=rc, fin_at=_ahora().isoformat(), log=str(log.relative_to(REPO)))
+    # RETOMA SOLA: DESPUÉS de cerrar la entrada propia (si no, la corrida en curso figura "lanzada" y el anti-duplicado
+    # de agendar_goteo la toma por un goteo activo → nunca re-agendaba; cazado en la revisión del 2026-12-21).
     if es_goteo:                                      # RETOMA SOLA: re-agenda por cupo o sigue con la próxima tanda
         try:
             from backend.agentes.goteo import tras_corrida
@@ -338,9 +351,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"goteo: {motivo}" + (f" · agendado {gid}" if gid else ""), flush=True)
         except Exception as e:  # noqa: BLE001 — la continuación es best-effort: no rompe el cierre de la corrida
             print(f"aviso: no pude decidir la continuación del goteo ({e})", file=sys.stderr)
-    if a.agenda_id:
-        _actualizar(a.agenda_id, estado="ok" if rc == 0 and res and not res.get("is_error") else "fallo",
-                    rc=rc, fin_at=_ahora().isoformat(), log=str(log.relative_to(REPO)))
     if not a.sin_mail:
         _mail(nombre, rc, res, log)
     return rc

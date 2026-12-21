@@ -262,19 +262,33 @@ class Instrumento:
 
 
 def _shares_efectivas(j: Instrumento, v: float) -> float:
-    """Acciones nuevas al convertir, netas del capped call. Auditoría IA1 (2026-12-18): arriba del cap la dilución
-    NO aparece de golpe. El capped call cubre hasta `hedge_cap`; por ENCIMA, el residual económico es PROGRESIVO =
-    potential_shares × (V − cap)/V (el payoff incremental del call sobre el exceso). Antes devolvía potential_shares
-    ENTERO arriba del cap → sobre-diluía (caso MKSI: 9,07M en vez de ~1,9M a $300)."""
-    if j.hedge_cap is not None:
-        if v <= j.hedge_cap:
-            return 0.0
-        return j.potential_shares * (v - j.hedge_cap) / v
-    return j.potential_shares
+    """Acciones NETAS que emite el instrumento al convertir/ejercer a valor por acción `v`, según su MODALIDAD de
+    liquidación y su capped call (auditoría IA1 2026-12-21, que completa el fix del 18-12). Con N = potential_shares,
+    K = precio de conversión y C = hedge_cap, el capped call le DEVUELVE a la empresa acciones por
+    N·(min(v,C) − K)/v (su payoff entre K y C):
+    - principal en ACCIONES (físico): el tenedor recibe N y la deuda vuelve al equity →
+      neto = N − N·max(0, min(v,C) − K)/v. Bajo el cap = N·K/v (las acciones del PRINCIPAL siempre se emiten; antes
+      devolvía 0 y además sumaba el principal al equity → equity gratis).
+    - principal en EFECTIVO (net-share, `liquidacion_efectivo`): solo el EXCESO N·(v−K)/v sale en acciones; con cap
+      el neto es N·max(0, v − max(K, min(v,C)))/v (= 0 bajo el cap, N·(v−C)/v arriba). Antes, SIN cap devolvía N
+      enteras además de dejar el principal en la deuda → doble conteo.
+    Warrants: N (el cash del strike lo suma el resolver)."""
+    n = j.potential_shares
+    if j.tipo == "warrant" or n <= 0:
+        return n
+    k = j.conversion_price if j.conversion_price else (j.principal / n if j.principal else None)
+    if k is None or v <= 0:
+        return 0.0 if j.liquidacion_efectivo else n
+    c = j.hedge_cap
+    if j.liquidacion_efectivo:
+        piso = max(k, min(v, c)) if c is not None else k
+        return n * max(0.0, v - piso) / v
+    devuelto = n * max(0.0, min(v, c) - k) / v if c is not None else 0.0
+    return n - devuelto
 
 
 def resolver_instrumentos(e: EscenarioF, *, deuda_neta: float, acciones: float, dilucion_total: float,
-                          instrumentos: list["Instrumento"], iters: int = 16) -> tuple[float | None, dict]:
+                          instrumentos: list["Instrumento"], iters: int = 60) -> tuple[float | None, dict]:
     """Resuelve los instrumentos POR TÉRMINOS en el escenario `e` (doc 83 §2.4), no por etiqueta: convierte si
     V_i ≥ umbral (if-converted del EPS diluido). Itera a punto fijo (V depende de la resolución y viceversa).
     - convertible/preferida que convierte → + acciones; si en_deuda_xbrl, además −deuda (vuelve al equity).
@@ -288,6 +302,7 @@ def resolver_instrumentos(e: EscenarioF, *, deuda_neta: float, acciones: float, 
     mand = {j.id for j in reales if getattr(j, "mandatory", False)}   # mandatory: siempre convierte, nunca senior
     convertidos: set[str] = set(mand)
     v = 0.0
+    v_prev = None
     for _ in range(iters):
         dc = sc = senior = wcash = 0.0
         for j in reales:
@@ -308,9 +323,11 @@ def resolver_instrumentos(e: EscenarioF, *, deuda_neta: float, acciones: float, 
             return None, {}
         v = max(0.0, equity) / acc_T
         nuevos = mand | {j.id for j in reales if j.umbral() is not None and v >= j.umbral()}
-        if nuevos == convertidos:
+        # Convergencia (auditoría IA1 2026-12-21): las acciones netas dependen CONTINUAMENTE de v (capped call /
+        # net-share) → no alcanza con que no cambie el SET de convertidos; también tiene que estabilizarse v.
+        if nuevos == convertidos and v_prev is not None and abs(v - v_prev) <= 1e-6 * max(1.0, abs(v)):
             break
-        convertidos = nuevos
+        convertidos, v_prev = nuevos, v
     return round(v, 4), {"convertidos": sorted(convertidos), "deuda_convertida": round(dc, 2),
                          "acciones_nuevas": round(sc, 2), "claims_senior": round(senior, 2)}
 

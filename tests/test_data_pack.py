@@ -447,3 +447,34 @@ def test_ensamblar_no_dispara_barrido_con_fuentes_stub():
     pack2 = dp.ensamblar("X", as_of=AS_OF, fuentes=[lambda t, a: []], fuentes_derivadas=[],
                          eventos_fn=lambda *a, **k: [NS(tipo="8-K", fecha=date(2026, 12, 1), items="2.01", url="u")])
     assert len(pack2.eventos_recientes) == 1 and pack2.eventos_recientes[0]["tipo"] == "8-K"
+
+
+# --------------------------------------------------------------------------- conteo por clase (portada del periódico)
+def _portada(total, fecha, clases=None):
+    return lambda _tk, _asof: {"total": total, "form": "10-Q", "fecha_filing": fecha, "accn": "p-1",
+                               "clases": clases or [{"clase": "CommonClassAMember", "valor": total}]}
+
+
+def test_portada_mas_nueva_reemplaza_el_conteo_de_companyfacts():
+    # auditoría IA1 2026-12-21 (OSCR): la portada trae A+B; reemplaza al dei de companyfacts (186M, 2026-08-05)
+    clases = [{"clase": "CommonClassAMember", "valor": 275_510_000.0}, {"clase": "CommonClassBMember", "valor": 35_176_000.0}]
+    pts = dp.fuente_xbrl("OSCR", date(2026, 12, 1), companyfacts_fn=lambda _c: _facts(), cik_fn=lambda _t: "0",
+                         portada_fn=_portada(310_686_000.0, "2026-11-05", clases))
+    sh = [p for p in pts if p.metric == "shares_outstanding"]
+    assert len(sh) == 1 and sh[0].value == 310_686_000.0 and sh[0].known_at == date(2026, 11, 5)
+    assert "CommonClassA 275,510,000 + CommonClassB 35,176,000" in sh[0].note and "portada" in sh[0].source.name
+
+
+def test_portada_mas_vieja_no_pisa_a_companyfacts():
+    pts = dp.fuente_xbrl("OKLO", date(2026, 10, 27), companyfacts_fn=lambda _c: _facts(), cik_fn=lambda _t: "0",
+                         portada_fn=_portada(150_000_000.0, "2026-05-01"))
+    sh = [p for p in pts if p.metric == "shares_outstanding"]
+    assert len(sh) == 1 and sh[0].value == 186_000_000                    # se queda el de companyfacts (más nuevo)
+
+
+def test_portada_que_falla_deja_el_dato_de_companyfacts():
+    def _boom(_tk, _asof):
+        raise TimeoutError("SEC caída")
+    pts = dp.fuente_xbrl("OKLO", date(2026, 10, 27), companyfacts_fn=lambda _c: _facts(), cik_fn=lambda _t: "0",
+                         portada_fn=_boom)
+    assert [p.value for p in pts if p.metric == "shares_outstanding"] == [186_000_000]

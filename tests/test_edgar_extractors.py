@@ -179,3 +179,45 @@ def test_get_insider_activity_net_usd(monkeypatch):
     a = edgar.get_insider_activity("X", dias=365)
     assert a.compras_netas_90d == 10000.0 and a.ventas_ejecutivos_90d == 10000.0
     assert a.net_usd == 0.0                                   # +10000 compra − 10000 venta
+
+
+# --------------------------------------------------------------------------- conteo por clase desde la portada
+# Auditoría IA1 2026-12-21: companyfacts deja afuera los facts con eje de clase (OSCR/HIMS sin dei, IREN congelado).
+def _ctx(cid, *dims):
+    mems = "".join(f'<xbrldi:explicitMember dimension="{d}">{m}</xbrldi:explicitMember>' for d, m in dims)
+    seg = f"<xbrli:segment>{mems}</xbrli:segment>" if mems else ""
+    return f'<xbrli:context id="{cid}"><xbrli:entity>{seg}</xbrli:entity></xbrli:context>'
+
+
+def _fact(cid, txt, scale=None):
+    sc = f' scale="{scale}"' if scale is not None else ""
+    return f'<ix:nonFraction name="dei:EntityCommonStockSharesOutstanding" contextRef="{cid}"{sc}>{txt}</ix:nonFraction>'
+
+
+_AX = "us-gaap:StatementClassOfStockAxis"
+
+
+def test_portada_suma_clases_con_escala_y_dedup():
+    # estilo OSCR: dos clases informadas en MILES (scale=3); el inline XBRL repite el fact de la clase A
+    html = (_ctx("c-2", (_AX, "us-gaap:CommonClassAMember")) + _ctx("c-3", (_AX, "us-gaap:CommonClassBMember"))
+            + _fact("c-2", "275,510", 3) + _fact("c-3", "35,176", 3) + _fact("c-2", "275,510", 3))
+    filas = edgar._parse_portada_acciones(html)
+    assert sorted((f["clase"], f["valor"]) for f in filas) == [("CommonClassAMember", 275_510_000.0),
+                                                               ("CommonClassBMember", 35_176_000.0)]
+
+
+def test_portada_total_sin_dimension_no_se_suma_dos_veces():
+    html = (_ctx("t") + _ctx("a", (_AX, "us-gaap:CommonClassAMember")) + _ctx("b", (_AX, "us-gaap:CommonClassBMember"))
+            + _fact("t", "310,686,000") + _fact("a", "275,510,000") + _fact("b", "35,176,000"))
+    assert sum(f["valor"] for f in edgar._parse_portada_acciones(html)) == 310_686_000.0   # no 621M
+
+
+def test_portada_descarta_contexto_de_otra_entidad():
+    # co-registrante (LegalEntityAxis): sus acciones son de OTRA entidad → no entran a la suma
+    html = (_ctx("c-1") + _ctx("sub", ("dei:LegalEntityAxis", "x:OpCoMember"))
+            + _fact("c-1", "100,000,000") + _fact("sub", "40,000,000"))
+    assert [f["valor"] for f in edgar._parse_portada_acciones(html)] == [100_000_000.0]
+
+
+def test_portada_sin_inline_xbrl_devuelve_vacio():
+    assert edgar._parse_portada_acciones("<html><body>10-Q sin inline XBRL</body></html>") == []

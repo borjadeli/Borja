@@ -206,11 +206,12 @@ def test_resolver_bull_todo_convierte_sube_acciones_baja_deuda():
     v, det = resolver_instrumentos(bull, deuda_neta=1.0e9, acciones=178e6, dilucion_total=0.0, instrumentos=_MP_INSTR)
     assert set(det["convertidos"]) == {"conv2030", "pref_dod", "warr_dod"}
     assert abs(det["deuda_convertida"] - 862.8e6) < 1 and det["claims_senior"] == 0.0
-    # acciones nuevas (auditoría IA1 2026-12-18, capped call progresivo): conv RESIDUAL = 39.68M×(V−31.06)/V ≈ 27.86M
-    # (NO 39.68M enteras: el cap tapa hasta $31.06) + pref 13.32M + warr 11.2M ≈ 52.38M
-    assert abs(det["acciones_nuevas"] - 52.38e6) < 1e5
-    # equity = 20B − 1.0B + 0.8628B(conv vuelve) + warr_cash(30.03×11.2M=336.3M) = 20.199B / (178+52.38)M = $87.68
-    assert abs(v - (20.1991e9 / 230.38e6)) < 0.5
+    # acciones nuevas (auditoría IA1 2026-12-21): el conv liquida el principal en ACCIONES → recibe sus 39.68M y el
+    # capped call DEVUELVE 39.68M×(31.06−21.74)/V (su payoff K→C) ≈ 4.35M → neto ≈ 35.33M (+ pref 13.32M + warr
+    # 11.2M ≈ 59.85M). El fix del 18-12 daba solo el residual sobre el cap (27.86M) → olvidaba las acciones del principal.
+    assert abs(det["acciones_nuevas"] - 59.85e6) < 1e5
+    # equity = 20B − 1.0B + 0.8628B(conv vuelve) + warr_cash(30.03×11.2M=336.3M) = 20.199B / (178+59.85)M = $84.93
+    assert abs(v - (20.1991e9 / 237.85e6)) < 0.5
 
 
 def test_resolver_mandatory_convierte_aunque_OTM():
@@ -235,9 +236,10 @@ def test_resolver_capped_call_neutraliza_dilucion_bajo_el_cap():
     medio = EscenarioF("base", 600e6, 8.0, 4, 0.4)                         # EV $4.8B
     v, det = resolver_instrumentos(medio, deuda_neta=1.0e9, acciones=178e6, dilucion_total=0.0,
                                    instrumentos=[_MP_INSTR[0]])             # solo el convertible con capped call
-    # si V cae en la ventana [21.74, 31.06], _shares_efectivas = 0 (hedge cubre) → no diluye
+    # si V cae en la ventana [21.74, 31.06] el capped call tapa la APRECIACIÓN, pero el principal liquidado en
+    # acciones igual se emite: neto = N·K/V (auditoría IA1 2026-12-21), nunca 0.
     if 21.74 <= v <= 31.06:
-        assert det["acciones_nuevas"] == 0.0
+        assert abs(det["acciones_nuevas"] - 39.68e6 * 21.74 / v) < 1e3
 
 
 def test_capped_call_dilucion_progresiva_arriba_del_cap():
@@ -245,7 +247,8 @@ def test_capped_call_dilucion_progresiva_arriba_del_cap():
     # a $300, residual ≈ 9.07M×(300−237.42)/300 ≈ 1.89M acciones, NO 9.07M. (Antes el motor devolvía la totalidad.)
     from backend.agentes.ficha import Instrumento, _shares_efectivas
     conv = Instrumento("conv", "convertible", principal=1.4e9, conversion_price=154.27,
-                       potential_shares=9.07e6, en_deuda_xbrl=True, hedge_cap=237.42)
+                       potential_shares=9.07e6, en_deuda_xbrl=True, hedge_cap=237.42,
+                       liquidacion_efectivo=True)                        # MKSI: principal en efectivo (net-share)
     assert _shares_efectivas(conv, 200.0) == 0.0                         # bajo el cap → cubierto
     r300 = _shares_efectivas(conv, 300.0)
     assert abs(r300 - 9.07e6 * (300 - 237.42) / 300) < 1                 # fórmula progresiva
@@ -531,3 +534,31 @@ def test_tope_duro_extranjeras_expira_por_tiempo_us_no():
     assert us.tope_duro is None                                        # US: vigencia por evento
     assert evaluar_vigencia(fx, hoy=hoy + timedelta(days=31)) == "VENCIDA"   # el candado bloquea la compra
     assert evaluar_vigencia(us, hoy=hoy + timedelta(days=31)) == us.estado   # US no vence por tiempo
+
+
+def test_auditoria_ia1_convertibles_por_modalidad():
+    # IA1 2026-12-21: A) principal en acciones + capped call bajo el cap → se emiten las acciones del principal (N·K/V);
+    # B) principal en efectivo SIN cap → solo el exceso N·(V−K)/V (no N enteras: el principal ya se paga en cash).
+    from backend.agentes.ficha import Instrumento, _shares_efectivas
+    fis = Instrumento("f", "convertible", principal=1.0e9, conversion_price=20.0, potential_shares=50e6,
+                      en_deuda_xbrl=True, hedge_cap=30.0)
+    assert abs(_shares_efectivas(fis, 25.0) - 50e6 * 20 / 25) < 1          # 40M: principal en acciones, cap tapa el resto
+    assert abs(_shares_efectivas(fis, 40.0) - (50e6 - 50e6 * 10 / 40)) < 1  # arriba del cap: N − N·(C−K)/V
+    cash = Instrumento("c", "convertible", principal=1.0e9, conversion_price=20.0, potential_shares=50e6,
+                       en_deuda_xbrl=True, liquidacion_efectivo=True)
+    assert abs(_shares_efectivas(cash, 25.0) - 50e6 * 5 / 25) < 1          # 10M: solo el exceso
+    assert _shares_efectivas(cash, 18.0) == 0.0                            # bajo la conversión no hay exceso
+
+
+def test_auditoria_ia1_resolver_converge_en_v_no_solo_en_el_set():
+    # C) con net-share/capped call las acciones dependen de V: el resolver debe iterar hasta que V se estabilice
+    # (antes cortaba cuando el SET de convertidos no cambiaba, con acciones calculadas sobre el V de la vuelta previa).
+    from backend.agentes.ficha import EscenarioF, Instrumento, _equity_y_acciones, _shares_efectivas, resolver_instrumentos
+    esc = EscenarioF("base", 1.0e9, 10.0, 3, 0.5)                          # EV $10B
+    mand = Instrumento("m", "convertible", principal=1.0e9, conversion_price=20.0, potential_shares=50e6,
+                       en_deuda_xbrl=True, liquidacion_efectivo=True, mandatory=True)
+    v, det = resolver_instrumentos(esc, deuda_neta=2.0e9, acciones=200e6, dilucion_total=0.0, instrumentos=[mand])
+    sc = _shares_efectivas(mand, v)                                        # punto fijo: V consistente con SUS acciones
+    eq, acc = _equity_y_acciones(esc, deuda_neta=2.0e9, acciones=200e6, dilucion_total=0.0, dc=0.0, sc=sc,
+                                 senior=0.0, wcash=0.0)
+    assert abs(v - eq / acc) < 1e-3 and det["acciones_nuevas"] > 0

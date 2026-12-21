@@ -244,15 +244,16 @@ def _pit_cercano(entries: list[dict], as_of: date, objetivo: date) -> dict | Non
     return min(cand, key=lambda e: abs((_d(e["end"]) - objetivo).days)) if cand else None
 
 
-def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) -> list[DataPoint]:
+def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, portada_fn=None) -> list[DataPoint]:
     """XBRL de SEC companyfacts como DataPoints ORIGINAL point-in-time (P1 paso 1, doc 59/60). Cada punto
     lleva `known_at`=fecha de filing (public), período y la accession en `note` (linaje). Toma SIEMPRE lo
     último disponible al `as_of` (arregla el freshness del smoke: usaba Q4-25 teniendo Q2-26)."""
     if companyfacts_fn is None or cik_fn is None:
-        from backend.services.edgar import _get_companyfacts, _revenue_concept, get_cik
+        from backend.services.edgar import _get_companyfacts, _revenue_concept, conteo_portada, get_cik
         cik_fn = cik_fn or get_cik
         companyfacts_fn = companyfacts_fn or _get_companyfacts
         rev_fn = _revenue_concept
+        portada_fn = portada_fn or conteo_portada
     else:
         rev_fn = None
     cik = cik_fn(ticker)
@@ -282,6 +283,31 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None) 
     _Q = (80, 100)   # duración trimestral ~90d
     for metric, tag, unit in _XBRL_INSTANT:
         emit(metric, _pit(_extract_concept(facts, tag, unit=unit), as_of, anual=False), unit, "instant")
+    # CONTEO POR CLASE desde la PORTADA del último periódico (auditoría IA1 2026-12-21): companyfacts deja afuera los
+    # facts con eje de clase → OSCR/HIMS no tienen el dei ahí e IREN quedó congelado en may-26. La portada (inline
+    # XBRL) trae cada clase; su SUMA es la reconciliación real que pedía la auditoría del 17-12. Reemplaza al de
+    # companyfacts si es igual o más nueva. Solo en modo real (los tests inyectan companyfacts y no tocan la red).
+    if portada_fn is not None:
+        try:
+            port = portada_fn(tk, as_of.isoformat())
+        except Exception:  # noqa: BLE001 — sin portada queda el dato de companyfacts (o nada)
+            port = None
+        if port and port.get("total"):
+            previo = next((p for p in out if p.metric == "shares_outstanding"), None)
+            f_port = _d(port.get("fecha_filing"))
+            if f_port and (previo is None or previo.known_at is None or f_port >= previo.known_at):
+                if previo is not None:
+                    out.remove(previo)
+                clases = " + ".join(f"{(c.get('clase') or 'única').replace('Member', '')} {c['valor']:,.0f}"
+                                    for c in port.get("clases", []))
+                out.append(DataPoint(
+                    entity=tk, metric="shares_outstanding", value=float(port["total"]), unit="shares",
+                    currency="USD", period_end=f_port, period_type="instant",
+                    kind=DataKind.ORIGINAL, verification=Verification.CONFIRMED_FILING,
+                    source=Source(name=f"SEC XBRL (portada {port.get('form')}, suma de clases)",
+                                  document_type=port.get("form"), published_at=f_port),
+                    known_at=f_port, xbrl_tag="EntityCommonStockSharesOutstanding",
+                    note=f"accn={port.get('accn')} · {clases}"))
     for metric, tag, unit in _XBRL_ANUAL:
         ents = _extract_concept(facts, tag, unit=unit)
         emit(metric, _pit(ents, as_of, anual=True), unit, "FY")

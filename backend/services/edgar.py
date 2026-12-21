@@ -667,6 +667,77 @@ def _get_submissions(cik10: str) -> dict | None:
     return data
 
 
+_FORMS_PORTADA = ("10-Q", "10-K", "20-F", "40-F")
+
+
+def _parse_portada_acciones(html: str) -> list[dict]:
+    """Facts `dei:EntityCommonStockSharesOutstanding` del inline XBRL de un filing: [{valor, contexto, clase}]. Una
+    fila por CLASE (contexto); aplica `scale` (OSCR los informa en miles). Sin inline XBRL → [].
+    Guardas contra el doble conteo al SUMAR: (1) un contexto con otra dimensión que no sea la de clase (p.ej.
+    dei:LegalEntityAxis de un co-registrante) es OTRA entidad → se descarta; (2) si conviven un fact SIN dimensión y
+    facts por clase, y el primero ≈ la suma de las clases (±1%), es el TOTAL ya sumado → se descarta."""
+    import re as _re
+    ctx_clase: dict[str, str | None] = {}
+    ctx_ajeno: set[str] = set()
+    for m in _re.finditer(r'<xbrli:context\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</xbrli:context>', html, _re.S):
+        dims = _re.findall(r'<xbrldi:explicitMember[^>]*\bdimension="([^"]+)"[^>]*>([^<]+)</xbrldi:explicitMember>',
+                           m.group(2))
+        if any(not d.endswith("StatementClassOfStockAxis") for d, _ in dims):
+            ctx_ajeno.add(m.group(1))
+        elif dims:
+            ctx_clase[m.group(1)] = dims[0][1].strip().split(":")[-1]
+    filas: dict[str, dict] = {}
+    for m in _re.finditer(r'<ix:nonFraction\b([^>]*)>(.*?)</ix:nonFraction>', html, _re.S | _re.I):
+        attrs = m.group(1)
+        if 'name="dei:EntityCommonStockSharesOutstanding"' not in attrs:
+            continue
+        ctx = (_re.search(r'contextRef="([^"]+)"', attrs) or [None, None])[1]
+        sc = _re.search(r'scale="(-?\d+)"', attrs)
+        txt = _re.sub(r"<[^>]+>", "", m.group(2)).replace(",", "").replace(" ", "").strip()
+        try:
+            val = float(txt) * (10 ** int(sc.group(1)) if sc else 1)
+        except ValueError:
+            continue
+        if ctx and ctx not in filas and ctx not in ctx_ajeno:   # el inline XBRL repite el fact (dedup por contexto)
+            filas[ctx] = {"valor": val, "contexto": ctx, "clase": ctx_clase.get(ctx)}
+    por_clase = [f for f in filas.values() if f["clase"]]
+    sin_dim = [f for f in filas.values() if not f["clase"]]
+    if por_clase and len(sin_dim) == 1:
+        suma = sum(f["valor"] for f in por_clase)
+        if suma > 0 and abs(sin_dim[0]["valor"] - suma) <= 0.01 * suma:
+            return por_clase
+    return list(filas.values())
+
+
+def conteo_portada(ticker: str, as_of: str | None = None) -> dict | None:
+    """Acciones en circulación de la PORTADA del último 10-Q/10-K/20-F/40-F presentado hasta `as_of`, SUMANDO todas
+    las clases (dei:EntityCommonStockSharesOutstanding del inline XBRL). Es la reconciliación real por clase que
+    companyfacts no permite: los facts con eje de clase quedan FUERA de companyfacts (OSCR/HIMS no tienen el dei ahí;
+    IREN quedó congelado en may-26). Devuelve {total, clases, form, fecha_filing, accn} o None."""
+    cik = get_cik(ticker)
+    sub = _get_submissions(cik) if cik else None
+    rec = (sub or {}).get("filings", {}).get("recent", {})
+    for i, form in enumerate(rec.get("form", [])):
+        if form not in _FORMS_PORTADA:
+            continue
+        fecha = rec["filingDate"][i]
+        if as_of and fecha > as_of:
+            continue
+        accn = rec["accessionNumber"][i]
+        key = f"portada_{accn}"
+        cached = _cache_read(key)
+        if cached is None:
+            url = (f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/"
+                   f"{rec['primaryDocument'][i]}")
+            filas = _parse_portada_acciones(_fetch_text(url) or "")
+            cached = {"clases": filas, "form": form, "fecha_filing": fecha, "accn": accn}
+            _cache_write(key, cached)
+        if not cached.get("clases"):
+            return None                                     # el último periódico no trae el dato → no inventar
+        return {**cached, "total": sum(f["valor"] for f in cached["clases"])}
+    return None
+
+
 def get_recent_filings(ticker: str, tipos: tuple[str, ...] = ("10-Q", "10-K", "8-K", "4"),
                        dias: int = 90) -> list[RecentFiling]:
     """Filings recientes filtrados por tipo."""

@@ -1,6 +1,6 @@
 # Cambios hechos después de la auditoría tanda 2 — para revisar junto con la tanda 3
 
-Fecha: 2026-12-21 · rama `destete-v2-fase3` · commits 24db96c → 4a40f77 (locales).
+Fecha: 2026-12-21 · rama `destete-v2-fase3` · commits 24db96c → 2c4c9e4 (locales).
 
 ## A revisar con atención: cambios que mueven NÚMEROS que ve el PM
 
@@ -27,6 +27,23 @@ Fecha: 2026-12-21 · rama `destete-v2-fase3` · commits 24db96c → 4a40f77 (loc
 
 5. **Convertibles por modalidad** (físico vs principal en efectivo, capped call) + convergencia del resolver.
 
+5b. **Extranjeras que presentan 20-F/40-F en XBRL: cifras anuales del filing (IFRS) en vez de Yahoo** (2c4c9e4).
+   - ERO usaba Yahoo: `revenue` era TTM ($1.216M) rotulado como anual y el año previo ($670M) no coincide con
+     ningún año del 40-F → crecimiento +81% de períodos mezclados. Ahora: revenue FY2025 $786M vs FY2024 $470M
+     (+67%), bruto, operativo, flujo operativo, capex del MISMO ejercicio + historia FY2020-25. FCF yield 6,3%
+     (antes no existía). EV/ventas 3,2x sobre el anual (como las US sobre su 10-K); el TTM de Yahoo queda aparte
+     como `revenue_ttm`.
+   - Caja y deuda siguen de Yahoo (más recientes que el cierre anual). Un anual de más de ~16 meses no se usa
+     (SHMD: el último 20-F es FY2024 → sigue con Yahoo; solo gana la historia).
+   *Preguntas:* ¿valuar a las extranjeras sobre el último anual del filing (consistente y verificable, pero hasta
+   ~12 meses viejo) en vez del TTM de Yahoo (más fresco, no verificable) es la elección correcta para un
+   crecimiento rápido como ERO? ¿mezclar flujos del filing con balance de Yahoo introduce alguna inconsistencia?
+
+5c. **El hash del pack de las extranjeras no-USD dejaba de servir a diario** (2c4c9e4): Yahoo convierte a USD con el
+   FX del momento y ese valor entraba al hash → 5/5 extranjeras no-USD (SHMD con deep del mismo día) aparecían como
+   "datos nuevos" y el comité las re-encolaba al goteo. Ahora el hash usa el monto en moneda de origen. Los hashes de
+   las US no cambian (verificado). Efecto único: ERO y las no-USD cambian de hash UNA vez.
+
 ## Información nueva para el PM y el Auditor (no cambia números ni autoridad)
 
 6. Traza en el ledger de toda decisión (hash, veredicto, estado de la ficha), también con fichas no VIGENTES; el
@@ -36,13 +53,25 @@ Fecha: 2026-12-21 · rama `destete-v2-fase3` · commits 24db96c → 4a40f77 (loc
    material + falsador de caja del código de una condición (>5 pp). Al 21-12: canasta −6,86% vs caja +0,55% desde el
    04-11.
 
+8b. **6-K/20-F/40-F de las extranjeras en el poller** (2e22b70): no se pedían a EDGAR → el candado nunca veía un
+   filing de ERO/SHMD. 6-K de resultados (por el índice o ≥2 marcas de estados financieros en el exhibit) → EN_REVISION;
+   comunicado → aviso. Medido sobre un año de 6-K reales de ERO/SHMD: trimestrales y anual = resultados; ~20
+   comunicados y la convocatoria a la asamblea = aviso.
+   *Pregunta:* ¿un comunicado material de una extranjera (p.ej. un problema operativo en la mina) debería abrir
+   revisión aunque no sea de resultados? Hoy queda como aviso al PM, igual que un 8-K 8.01 de una US.
+8c. **Nivel de verificación por ficha** (c60ae07): el packet dice "PASS · 3/8 números vs filing" o "PASS · solo
+   documental (0/8)". Los matches contra Yahoo dejan de rotularse "XBRL" (ERO: la liquidez se "verificaba" contra Yahoo).
+
 ## Bug encontrado y corregido
 
 9. Los 10 deeps del goteo (ICHR, MKSI, LMND, BELFB, HROW, OSCR, ERO, SHMD, HIMS, IREN) le llegaban al PM marcados
    "contexto sectorial LEGACY / metodología anterior" por una etiqueta de versión mal puesta en la plantilla.
    *Pregunta:* en las decisiones de las tandas 1 y 2, ¿ven señales de que el PM descontó esos análisis por esa marca?
+10b. Los deeps de la tanda 1 del goteo (ICHR, MKSI, LMND, BELFB) no traían claims numéricos estructurados → el
+   Verificador no contrastó NINGÚN número (PASS/REVIEW "solo documental"). Plantilla corregida + aviso en la ingesta.
 
 ## Pendiente (no hecho)
 
 Puntos 1 y 4 (ajustes de balance fuera de `fcf_cumulative` y ancla de P(bear): tocan la salida del Analista),
-7 (aviso para reconsiderar nombres vendidos), 8 (extranjeras ifrs-full / 6-K), 10 (test de anclaje).
+10 (test de anclaje). Hechos después de la primera versión de este anexo: 7 (nombres vendidos vuelven a la mesa,
+39f256d) y 8 (5b/5c/8b/8c).

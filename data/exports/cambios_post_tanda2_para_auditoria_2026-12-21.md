@@ -70,6 +70,28 @@ Fecha: 2026-12-21 · rama `destete-v2-fase3` · commits 24db96c → 2c4c9e4 (loc
 10b. Los deeps de la tanda 1 del goteo (ICHR, MKSI, LMND, BELFB) no traían claims numéricos estructurados → el
    Verificador no contrastó NINGÚN número (PASS/REVIEW "solo documental"). Plantilla corregida + aviso en la ingesta.
 
+## Test de anclaje (punto 10) — primer resultado, n=2 (humo, no prueba)
+
+`ops.medir_anclaje`: escenarios del Analista armados por un agente con contexto limpio y el pack SIN precio, pasados
+por el mismo motor de la ficha al precio del día del deep original.
+
+| | E[V] ficha | E[V] sin precio | retorno ficha | retorno sin precio |
+|---|---|---|---|---|
+| ICHR (P $31,49) | $47,88 | $53,87 (+12%) | 15,0% | 19,6% |
+| LMND (P $42,91) | $51,79 | $46,84 (−10%) | 6,5% | 1,8% (a 5 años vs 3 de la ficha) |
+
+E[V]/P medio: ficha +0,30 · sin precio +0,31 (log). Uno arriba y otro abajo, ±10-12%: sin desvío sistemático → en
+estos dos no hay evidencia de anclaje al precio. Las diferencias son de criterio (ICHR: un bear de valle menos duro con
+más probabilidad; LMND: horizonte 5 años y bear con emisión).
+Contaminación declarada por los agentes: ICHR vio un precio de emisión de mediados de 2026 deducible del 10-Q y usó
+el public float histórico (jun-2025); LMND vio el precio deducible de la tabla de opciones del 10-Q, snippets de
+precio objetivo, y el retorno de su ficha en un mensaje de commit (corregido en el brief: no leer git). El ejemplo
+"caso LMND 7,8% / 1,3%" de `prompts/analista_metodo.md` también filtra un retorno de LMND a todo deep de LMND.
+Hallazgo lateral: el agente de LMND marcó solo que la deuda neta del pack (−$210M) cuenta capital REGULADO como caja
+del accionista (≈ $0 económico) → mismo problema del punto 3 (caja regulada), confirma que entra con el punto 1.
+*Preguntas:* ¿n=2 alcanza para descartar el anclaje como explicación del 100% caja, o hay que extenderlo a 4-6
+nombres? ¿conviene anonimizar el ejemplo de LMND del prompt del Analista?
+
 ## Operación del goteo (deeps autónomos) — revisar el diseño Y las primeras corridas reales
 
 11. **Retoma sola al renovarse el cupo del plan** (35792c3 + e70a9ae). Al terminar cada corrida de goteo:

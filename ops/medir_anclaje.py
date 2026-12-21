@@ -62,7 +62,9 @@ Sos el Analista de BORJA. Armá los escenarios bull/base/bear de **{tk}** con el
 - Sí podés investigar el negocio con web y filings (como en un deep), y anclar el múltiplo de salida en
   COMPARABLES y en la historia del propio negocio (no en el múltiplo al que cotiza hoy).
 - No leas el dossier/ficha/memo previos de {tk} (data/cache_dossiers_v2.json, data/fichas_v2.json,
-  data/memos_turno1/, data/goteo/): el test mide qué sale sin ellos.
+  data/memos_turno1/, data/goteo/, data/corridas/, data/exports/, data/anclaje/ de otros tickers) NI el historial de
+  git (`git log`/commits: los mensajes citan retornos de fichas — contaminó el ciego de LMND del 2026-12-21). Los
+  ejemplos numéricos de `prompts/analista_metodo.md` son ilustrativos: no los uses como dato de {tk}.
 - Salida: `escenarios_ciego.json` en esta carpeta = lista de 3 objetos con el mismo formato de `escenarios` del
   schema del Dossier: nombre, metrica_terminal (USD), tipo_metrica, multiplo_salida, anios, prob,
   fcf_cumulative, new_equity_proceeds, new_equity_shares, new_debt, debt_repaid, distributions,

@@ -58,6 +58,11 @@ caja_revision_umbral: 0.50     # Risk3 (directiva 'la caja se justifica igual qu
 #                                supera esto, el Auditor revisa la decisión de caja (razon_timing) — se mueva o no.
 #                                Antes exigía ADEMÁS un cambio >10pp → una caja alta ESTABLE (91%) nunca se auditaba
 #                                (hallazgo IA1+IA2 2026-12-17). Costo acotado: el PM no corre a diario sobre un libro estable.
+caja_tasa_ticker: "^IRX"       # IA2 #8 (2026-12-21): rendimiento de la caja = T-bill 13 semanas (Yahoo, en %).
+caja_rendimiento_supuesto: 0.04  # si no hay dato de mercado (sin red) → este supuesto, marcado como tal en el packet.
+caja_falsador_pp: 0.05         # FALSADOR DE CAJA del código (una sola condición): si desde que la caja es material la
+#                                canasta benchmark le ganó a la caja por > esto, el packet y el Auditor lo marcan → se
+#                                RE-JUSTIFICA la caja. Información, no orden: no compra nada.
 max_ops_semana: 5              # RELAJADO 2026-12-11 (auditoría IA1⊕IA2): 2 era fricción con un PM que se despierta
                                # a diario → le impedía ejecutar su cartera deseada (caso ICHR). El anti-churn REAL
                                # es el turnover (rotación = min(Σaumentos,Σreducciones), que ya excluye el despliegue

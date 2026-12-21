@@ -57,6 +57,7 @@ class PaquetePM:
     correlaciones: list = field(default_factory=list)                    # D3: (a, b, r, ventana, n_obs) pares corr.
     track_decisiones: list = field(default_factory=list)                 # C3: track por tipo de decisión (aprendizaje)
     novedades: dict = field(default_factory=dict)                        # TK → filings/titulares POSTERIORES al deep
+    caja_info: dict = field(default_factory=dict)                        # IA2 #8: rendimiento + costo de oportunidad
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -107,7 +108,7 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      tickers_etf: set[str] | None = None, as_of: date | None = None,
                      data_cutoff: str | None = None, exposicion_supuestos=None,
                      correlaciones=None, track_decisiones=None, dossiers: dict | None = None,
-                     novedades: dict | None = None) -> PaquetePM:
+                     novedades: dict | None = None, caja_info: dict | None = None) -> PaquetePM:
     """Arma el packet. `fichas`: {ticker: Ficha}. `posiciones`: {ticker: peso} del ledger. `scores`: FilaScore
     de P1 (oportunidades ficha-less). `dossiers`: {ticker: {fecha, veredicto}} del cache del comité → los que YA
     se analizaron pero NO son ficha viva comprable, para que el PM pida SOLICITAR_DEEP. TODO con un solo corte."""
@@ -123,7 +124,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      exposicion_supuestos=list(exposicion_supuestos or []),
                      correlaciones=list(correlaciones or []),
                      track_decisiones=list(track_decisiones or []),
-                     novedades={t.upper(): list(v) for t, v in (novedades or {}).items() if v})
+                     novedades={t.upper(): list(v) for t, v in (novedades or {}).items() if v},
+                     caja_info=dict(caja_info or {}))
 
     # 1 página por TENENCIA (con ficha) + alertas de posición.
     for tk, w in sorted(pos_u.items(), key=lambda x: -x[1]):
@@ -255,8 +257,11 @@ def mesa_asignacion(pack: PaquetePM) -> list[dict]:
     filas.append({"ticker": "CANASTA ETF", "uso": "BENCHMARK del mandato (vara de comparación, no se compra sola)",
                   "peso": pack.etf_pct, "ret_esp": None, "downside": None, "estado": "beta",
                   "zona": None, "vigente": True})
+    # IA2 #8: la caja con su rendimiento en NÚMEROS (antes "—": "ninguna le gana a la caja" sin decir cuánto rinde).
+    _tasa = (pack.caja_info or {}).get("tasa")
     filas.append({"ticker": "CAJA", "uso": "OPCIONALIDAD (decisión deliberada, se justifica)",
-                  "peso": pack.caja_pct, "ret_esp": None, "downside": None, "estado": "—",
+                  "peso": pack.caja_pct, "ret_esp": (round(_tasa, 4) if _tasa is not None else None),
+                  "downside": (0.0 if _tasa is not None else None), "estado": "—",
                   "zona": None, "vigente": True})
     return filas
 
@@ -299,6 +304,9 @@ def render_packet(pack: PaquetePM) -> str:
                  "posición competitiva está enmarcada en 'cuello', NO en sector/cadena de valor. Su economía y "
                  "falsador son válidos; tratá su contexto de sector/competencia con cautela y pedí un re-deep "
                  "(SOLICITAR_DEEP) si ese contexto es decisivo para sizar. NO es lo mismo que las fichas nuevas.")
+    if pack.caja_info:
+        from backend.agentes.costo_caja import render_caja
+        L += render_caja(pack.caja_info) + [""]
     if pack.novedades:
         # Auditoría tanda 2 (IA1 P1.1, caso ERO/Tucumã): lo publicado DESPUÉS del corte del deep. INFORMACIÓN, no
         # candado: el ruido de agregadores ya se filtró; vos juzgás si mueve un supuesto central (→ SOLICITAR_DEEP o

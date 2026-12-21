@@ -137,6 +137,11 @@ información cambiaría este tamaño** (no solo qué mata la tesis: una tesis pu
 falsarse).
 
 ## 8. Caja, deeps y timing
+- **La caja en números.** La línea **CAJA** del packet trae cuánto rinde (T-bill 13 semanas) y, si la caja es
+  material, cuánto le ganó o perdió la canasta benchmark desde entonces. Cuando digas que un nombre "no le gana a la
+  caja", decí con qué número: el `ret_esp` contra el rendimiento de la caja, y si pierde por la cola o por el hurdle,
+  decilo así. Si aparece **⚠ FALSADOR DE CAJA**, re-justificá la caja en `razon_timing` (qué esperás comprar, a qué
+  precio, por qué eso vale más que el costo). No te obliga a comprar.
 - **Deeps (`solicitudes_deep`):** pedí un deep con una **hipótesis explícita** (por qué el nombre podría estar mal
   valuado y qué te haría descartarlo), no una lista de "los más baratos". Es el camino para un nombre sin ficha
   vigente, para refrescar uno cuya ficha no te convence, o para ensanchar la búsqueda —acotado. La sección

@@ -70,7 +70,7 @@ class RunnerSemanal:
     def __init__(self, *, research: Orquestador, pm: PM, decision: OrquestadorDecision,
                  alertas_path: Path | str | None = _ALERTAS_PATH, verif_ciego_fn=None,
                  candado_on: bool = False, pipeline_fresco: bool = True, nota_macro: str = "",
-                 sombra_p1_on: bool = False, datos_fn=None, novedades_fn=None):
+                 sombra_p1_on: bool = False, datos_fn=None, novedades_fn=None, costo_caja_fn=None):
         self.research = research
         self.pm = pm
         self.decision = decision          # su `.ledger` es el ledger de decisiones (fuente del hit-rate)
@@ -95,6 +95,10 @@ class RunnerSemanal:
         # POSTERIORES al corte del deep, para el packet del PM y la traza del Auditor. OPT-IN (red): None en tests.
         self.novedades_fn = novedades_fn
         self._novedades: dict[str, list[str]] = {}
+        # IA2 #8: `costo_caja_fn(cfg, eventos_ledger) -> dict` = rendimiento de la caja + costo de oportunidad vs la
+        # canasta benchmark desde que la caja es material. OPT-IN (red): None en tests.
+        self.costo_caja_fn = costo_caja_fn
+        self._caja_info: dict = {}
 
     def _cargar_alertas(self) -> list[str]:
         if self.alertas_path and self.alertas_path.exists():
@@ -227,11 +231,18 @@ class RunnerSemanal:
                     self._novedades = self.novedades_fn(_scope) or {}
                 except Exception:  # noqa: BLE001 — contexto; sin red el PM decide igual (y queda en el log)
                     _log.warning("no pude armar las novedades posteriores al deep", exc_info=True)
+            self._caja_info = {}
+            if self.costo_caja_fn is not None:
+                try:
+                    self._caja_info = self.costo_caja_fn(self.decision.ips.cfg, self.decision.ledger._eventos()) or {}
+                except Exception:  # noqa: BLE001 — contexto; sin red el PM decide igual (y queda en el log)
+                    _log.warning("no pude calcular el rendimiento/costo de la caja", exc_info=True)
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
                                     scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy,
                                     exposicion_supuestos=exposicion, correlaciones=correlaciones,
-                                    track_decisiones=track, dossiers=dossiers, novedades=self._novedades)
+                                    track_decisiones=track, dossiers=dossiers, novedades=self._novedades,
+                                    caja_info=self._caja_info)
             return render_packet(pack)
         except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio
             # Fix 0 (spec Parte C §0): el except mudo dejaba al PM decidir CIEGO sin que nadie se enterara.
@@ -527,6 +538,9 @@ class RunnerSemanal:
                 traza.setdefault(tku, {})["verif"] = verifs[tku]
             for tku, ls in (self._novedades or {}).items():      # el Auditor ve qué salió DESPUÉS del deep
                 traza.setdefault(tku.upper(), {})["novedades"] = list(ls)[:3]
+            if self._caja_info:                                     # IA2 #8: el Auditor ve cuánto rinde/cuesta la caja
+                from backend.agentes.costo_caja import render_caja
+                traza.setdefault("CAJA", {})["caja"] = " ".join(x.strip() for x in render_caja(self._caja_info))
         except Exception:  # noqa: BLE001 — la traza es registro, no admisibilidad: un fallo no frena la decisión
             _log.warning("no pude armar la traza de dossiers para el ledger", exc_info=True)
 

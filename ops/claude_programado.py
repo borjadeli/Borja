@@ -44,6 +44,9 @@ LOG_DIR = REPO / "data" / "logs" / "claude_programado"
 AGENDA_DIR = REPO / "data" / "claude_programado"
 PROMPTS_DIR = REPO / "ops" / "prompts_programados"
 GRACIA = timedelta(hours=72)
+# Una entrada 'lanzado' sin ninguna corrida en curso (el flock libre) pasada esta gracia de arranque = su proceso murió
+# (caso real 2026-12-21: reiniciar borja.service mata todo el cgroup, incluido el goteo lanzado por el scheduler).
+GRACIA_ARRANQUE = timedelta(minutes=5)
 
 # Tools que la corrida desatendida puede usar sin preguntar (no hay humano que conteste). La jaula limita el
 # filesystem a /opt/BORJA (+ login de claude); el prompt limita QUÉ se hace (sin push, sin tocar código, etc.).
@@ -187,6 +190,11 @@ def agendar(prompt: str, cuando: datetime, *, id_: str | None = None, timeout_h:
     return entrada
 
 
+def _prompt_goteo() -> str:
+    from backend.agentes.goteo import PROMPT_GOTEO
+    return PROMPT_GOTEO
+
+
 def _corrida_en_curso() -> bool:
     LOG_DIR.mkdir(parents=True, exist_ok=True)
     with open(LOG_DIR / ".lock", "w") as fh:
@@ -217,8 +225,20 @@ def revisar_agenda(ahora: datetime | None = None, lanzar=None) -> dict:
     ahora = ahora or _ahora()
     lanzar = lanzar or _lanzar_desacoplado
     res: dict = {"lanzado": None, "vencidos": [], "ocupado": False}
+    revivir_goteo = False
     with _lock_agenda():
         ag = cargar_agenda()
+        # Corrida MUERTA: figura 'lanzado' pero ningún proceso tiene el flock. Antes quedaba así para siempre y, si era
+        # el goteo, bloqueaba todo re-agendado (agendar_goteo no duplica si hay uno 'lanzado') → la cola se frenaba
+        # sin aviso. Se marca 'interrumpido'; si era el goteo se re-agenda abajo (retoma: el trabajo hecho queda en
+        # las carpetas de cada pedido y los pedidos siguen PENDIENTE hasta ingerirse).
+        if not _corrida_en_curso():
+            for e in ag:
+                t0 = e.get("lanzado_at") or e.get("cuando")
+                if e["estado"] == "lanzado" and t0 and ahora - _parse_utc(t0) > GRACIA_ARRANQUE:
+                    e["estado"] = "interrumpido"
+                    res.setdefault("interrumpidos", []).append(e["id"])
+                    revivir_goteo = revivir_goteo or e.get("prompt") == _prompt_goteo()
         vencidas = sorted((e for e in ag if e["estado"] == "pendiente" and _parse_utc(e["cuando"]) <= ahora),
                           key=lambda e: e["cuando"])
         for e in vencidas:
@@ -235,6 +255,12 @@ def revisar_agenda(ahora: datetime | None = None, lanzar=None) -> dict:
                 res["lanzado"] = e["id"]
         _guardar_agenda(ag)
         res["pendientes"] = sum(1 for e in ag if e["estado"] == "pendiente")
+    if revivir_goteo:                       # fuera del lock de la agenda: agendar() lo toma de nuevo
+        try:
+            from backend.agentes.goteo import agendar_goteo
+            res["goteo_reagendado"] = agendar_goteo(ahora=ahora)
+        except Exception as ex:  # noqa: BLE001 — el tick nunca se cae por esto; el ciclo diario lo re-agenda igual
+            print(f"aviso: no pude re-agendar el goteo interrumpido ({ex})", file=sys.stderr)
     (AGENDA_DIR / "latido.json").write_text(json.dumps({"ts": ahora.isoformat(), **res}, ensure_ascii=False))
     return res
 

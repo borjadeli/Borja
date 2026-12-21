@@ -108,12 +108,22 @@ nombres? ¿conviene anonimizar el ejemplo de LMND del prompt del Analista?
    *Pregunta:* ¿la latencia (un deep del lunes a la mañana lo ve el PM el lunes 16:50 ET) es aceptable para una
    tenencia cuyo deep cambió la tesis?
 
+12b. **Un reinicio del host ya no frena el goteo para siempre.** Reiniciar `borja.service` mata todo lo que lanzó el
+   scheduler (systemd corta el cgroup completo), incluido un goteo a mitad de corrida. Su entrada quedaba "lanzado"
+   para siempre y, como el goteo no se duplica si hay uno "lanzado", ni la continuación por cupo ni el ciclo diario lo
+   volvían a agendar: la cola quedaba frenada sin aviso. Ahora la pasada del scheduler (cada 10') marca "interrumpido"
+   lo que figura lanzado sin ninguna corrida en curso (el lock libre) pasados 5 minutos, y si era el goteo lo
+   re-agenda; retoma desde las carpetas de cada pedido.
+   *Pregunta:* ¿5 minutos de gracia de arranque son seguros? (el lock se toma en milisegundos al arrancar).
+
 **Qué mirar en las primeras corridas reales** (agenda: `.venv/bin/python -m ops.claude_programado --agenda`; logs:
 `data/logs/claude_programado/*.lanzador.log`, línea "goteo: …"):
 - tras un corte de cupo, aparece UNA entrada `goteo_cola_<fecha>T<HHMM>Z` pendiente a la renovación + 10';
 - esa entrada se lanza sola y completa lo que quedó a medias (no rehace deeps ya validados);
 - con pedidos pendientes y una tanda que cerró algo, la siguiente arranca a los ~10';
-- el PM NO aparece en el log del goteo; aparece en el del ciclo diario, una vez, si algún deep quedó en COMPRA.
+- el PM NO aparece en el log del goteo; aparece en el del ciclo diario, una vez, si algún deep quedó en COMPRA;
+- después de un reinicio del host con un goteo corriendo: la entrada pasa a "interrumpido" y aparece una nueva
+  `goteo_cola_…` que se lanza en la pasada siguiente.
 
 ## Salida del Analista: ajustes de balance fuera del FCF + fundamento de las probabilidades (puntos 1 y 4)
 

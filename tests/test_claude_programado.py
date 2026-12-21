@@ -156,3 +156,56 @@ def test_effort_por_defecto_es_high(agenda_tmp):
     flat quema la ventana de 5h el doble de rápido → solo a pedido explícito."""
     assert cp.EFFORT_DEFAULT == "high"                                  # default del CLI (--effort) y del tick
     assert cp.agendar("ops/prompts_programados/tarea.md", T0)["effort"] == "high"
+
+
+# ---- caso real 2026-12-21: reiniciar borja.service mata el goteo lanzado (systemd corta todo el cgroup) ----
+
+def _cola_con_pendientes(monkeypatch, n=3):
+    import backend.agentes.research_queue as rq
+
+    class _Q:
+        def pendientes(self):
+            return list(range(n))
+    monkeypatch.setattr(rq, "ResearchQueue", _Q)
+
+
+def test_goteo_muerto_por_reinicio_se_marca_interrumpido_y_se_reagenda(agenda_tmp, monkeypatch):
+    from backend.agentes.goteo import PROMPT_GOTEO
+    (agenda_tmp / PROMPT_GOTEO).write_text("goteo")
+    _cola_con_pendientes(monkeypatch)
+    cp.agendar(PROMPT_GOTEO, T0, id_="goteo_cola_viejo")
+    assert cp.revisar_agenda(T0 + timedelta(minutes=1), lambda e: 999)["lanzado"] == "goteo_cola_viejo"
+    # dentro de la gracia de arranque no se toca (el proceso puede no haber tomado el lock todavía)
+    cp.revisar_agenda(T0 + timedelta(minutes=4), lambda e: pytest.fail("no relanza"))
+    assert cp.cargar_agenda()[0]["estado"] == "lanzado"
+    # el host se reinició: nadie tiene el lock → interrumpido + goteo nuevo agendado (antes: 'lanzado' para siempre
+    # y agendar_goteo no volvía a agendar nunca)
+    r = cp.revisar_agenda(T0 + timedelta(minutes=20), lambda e: pytest.fail("se lanza en el tick siguiente"))
+    ag = {e["id"]: e for e in cp.cargar_agenda()}
+    assert ag["goteo_cola_viejo"]["estado"] == "interrumpido" and r["interrumpidos"] == ["goteo_cola_viejo"]
+    nuevo = r["goteo_reagendado"]
+    assert nuevo and ag[nuevo]["estado"] == "pendiente"
+    # y el tick siguiente lo lanza
+    assert cp.revisar_agenda(T0 + timedelta(minutes=30), lambda e: 1001)["lanzado"] == nuevo
+
+
+def test_corrida_viva_con_el_lock_no_se_toca(agenda_tmp, monkeypatch):
+    import fcntl
+    from backend.agentes.goteo import PROMPT_GOTEO
+    (agenda_tmp / PROMPT_GOTEO).write_text("goteo")
+    _cola_con_pendientes(monkeypatch)
+    cp.agendar(PROMPT_GOTEO, T0, id_="goteo_cola_vivo")
+    cp.revisar_agenda(T0 + timedelta(minutes=1), lambda e: 999)
+    cp.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    with open(cp.LOG_DIR / ".lock", "w") as fh:            # la corrida real tiene el flock (lo toma main al arrancar)
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        r = cp.revisar_agenda(T0 + timedelta(hours=3), lambda e: pytest.fail("no relanza"))
+    assert cp.cargar_agenda()[0]["estado"] == "lanzado" and "interrumpidos" not in r and len(cp.cargar_agenda()) == 1
+
+
+def test_otra_corrida_muerta_no_agenda_goteo(agenda_tmp, monkeypatch):
+    _cola_con_pendientes(monkeypatch)
+    cp.agendar("ops/prompts_programados/tarea.md", T0, id_="tarea")
+    cp.revisar_agenda(T0 + timedelta(minutes=1), lambda e: 999)
+    r = cp.revisar_agenda(T0 + timedelta(minutes=20), lambda e: pytest.fail("no relanza"))
+    assert r["interrumpidos"] == ["tarea"] and "goteo_reagendado" not in r and len(cp.cargar_agenda()) == 1

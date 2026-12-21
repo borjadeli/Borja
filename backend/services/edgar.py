@@ -870,6 +870,68 @@ def balance_inline(ticker: str, as_of: str | None = None) -> dict | None:
     return cached if cached.get("fecha_balance") else None
 
 
+# Caja/deuda del HOLDING (parent-only) — aseguradoras/bancos (auditoría tanda 2, IA2 #1 caso OSCR): la liquidez
+# consolidada incluye el float y el capital REGULADO de las subsidiarias. El 10-K trae los estados del registrante
+# solo ("Condensed Financial Information of Registrant", Schedule II), tageados con srt:ParentCompanyMember. Es ANUAL
+# (el 10-Q no lo tagea) → es un ANCLA verificable, no la caja de hoy.
+_HOLDING_CAJA = ("CashAndCashEquivalentsAtCarryingValue", "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents")
+_HOLDING_INV = ("ShortTermInvestments", "AvailableForSaleSecuritiesDebtSecurities", "MarketableSecuritiesCurrent")
+_HOLDING_DEUDA = ("LongTermDebt", "LongTermDebtNoncurrent")
+
+
+def _parse_holding(html: str) -> dict:
+    ctx: dict[str, str] = {}
+    for m in re.finditer(r'<xbrli:context\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</xbrli:context>', html, re.S):
+        mems = re.findall(r"<xbrldi:explicitMember[^>]*>([^<]+)</xbrldi:explicitMember>", m.group(2))
+        inst = re.search(r"<xbrli:instant>([^<]+)<", m.group(2))
+        if inst and len(mems) == 1 and mems[0].strip().endswith("ParentCompanyMember"):   # SOLO el eje del holding
+            ctx[m.group(1)] = inst.group(1).strip()
+    vals: dict[tuple[str, str], float] = {}
+    for m in re.finditer(r"<ix:nonFraction\b([^>]*)>(.*?)</ix:nonFraction>", html, re.S | re.I):
+        a = m.group(1)
+        nm, cr = re.search(r'name="us-gaap:([^"]+)"', a), re.search(r'contextRef="([^"]+)"', a)
+        if not nm or not cr or cr.group(1) not in ctx:
+            continue
+        sc = re.search(r'scale="(-?\d+)"', a)
+        try:
+            v = float(re.sub(r"<[^>]+>", "", m.group(2)).replace(",", "").strip()) * (10 ** int(sc.group(1)) if sc else 1)
+        except ValueError:
+            continue
+        vals.setdefault((nm.group(1), ctx[cr.group(1)]), -v if 'sign="-"' in a else v)
+    if not vals:
+        return {}
+    f = max(d for _t, d in vals)
+
+    def primero(tags):
+        return next(((t, vals[(t, f)]) for t in tags if (t, f) in vals), (None, None))
+    tc, caja = primero(_HOLDING_CAJA)
+    ti, inv = primero(_HOLDING_INV)
+    td, deuda = primero(_HOLDING_DEUDA)
+    return {"fecha_balance": f, "caja": caja, "tag_caja": tc, "inversiones": inv, "tag_inversiones": ti,
+            "deuda": deuda, "tag_deuda": td}
+
+
+def holding_parent_10k(ticker: str, as_of: str | None = None) -> dict | None:
+    """Caja/inversiones/deuda del HOLDING (srt:ParentCompanyMember) del último 10-K ≤ as_of. None si no lo tagea."""
+    cik = get_cik(ticker)
+    sub = _get_submissions(cik) if cik else None
+    rec = (sub or {}).get("filings", {}).get("recent", {})
+    for i, form in enumerate(rec.get("form", [])):
+        if form != "10-K" or (as_of and rec["filingDate"][i] > as_of):
+            continue
+        accn = rec["accessionNumber"][i]
+        key = f"holding_10k_v1_{accn}"
+        cached = _cache_read(key)
+        if cached is None:
+            url = (f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/"
+                   f"{rec['primaryDocument'][i]}")
+            cached = {**_parse_holding(_fetch_text(url) or ""), "form": form, "fecha_filing": rec["filingDate"][i],
+                      "accn": accn}
+            _cache_write(key, cached)
+        return cached if cached.get("caja") is not None else None
+    return None
+
+
 def get_recent_filings(ticker: str, tipos: tuple[str, ...] = ("10-Q", "10-K", "8-K", "4"),
                        dias: int = 90) -> list[RecentFiling]:
     """Filings recientes filtrados por tipo."""

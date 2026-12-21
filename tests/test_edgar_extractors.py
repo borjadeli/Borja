@@ -284,3 +284,16 @@ def test_balance_inline_clasifica_tags_propios_y_filtra_lo_que_no_es_saldo():
 
 def test_balance_inline_sin_xbrl_devuelve_vacio():
     assert edgar._parse_balance_inline("<html>sin inline</html>") == {}
+
+
+def test_holding_parent_only_toma_solo_el_contexto_del_registrante():
+    # OSCR: Schedule II del 10-K (srt:ParentCompanyMember); un contexto con OTRO eje además del holding no cuenta
+    ax = "dei:LegalEntityAxis"
+    html = (_ictx("h25", "2025-12-31", (ax, "srt:ParentCompanyMember")) + _ictx("h24", "2024-12-31", (ax, "srt:ParentCompanyMember"))
+            + _ictx("hx", "2025-12-31", (ax, "srt:ParentCompanyMember"), ("us-gaap:StatementBusinessSegmentsAxis", "x:SegMember"))
+            + _ifact("us-gaap:CashAndCashEquivalentsAtCarryingValue", "h25", "335,923", scale=3)
+            + _ifact("us-gaap:CashAndCashEquivalentsAtCarryingValue", "h24", "97,384", scale=3)
+            + _ifact("us-gaap:CashAndCashEquivalentsAtCarryingValue", "hx", "999,999", scale=3)
+            + _ifact("us-gaap:LongTermDebtNoncurrent", "h25", "430,095", scale=3))
+    h = edgar._parse_holding(html)
+    assert (h["fecha_balance"], h["caja"], h["deuda"]) == ("2025-12-31", 335_923_000.0, 430_095_000.0)

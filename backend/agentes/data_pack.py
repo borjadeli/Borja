@@ -254,18 +254,19 @@ def _pit_cercano(entries: list[dict], as_of: date, objetivo: date) -> dict | Non
 
 
 def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, portada_fn=None,
-                balance_fn=None) -> list[DataPoint]:
+                balance_fn=None, holding_fn=None) -> list[DataPoint]:
     """XBRL de SEC companyfacts como DataPoints ORIGINAL point-in-time (P1 paso 1, doc 59/60). Cada punto
     lleva `known_at`=fecha de filing (public), período y la accession en `note` (linaje). Toma SIEMPRE lo
     último disponible al `as_of` (arregla el freshness del smoke: usaba Q4-25 teniendo Q2-26)."""
     if companyfacts_fn is None or cik_fn is None:
         from backend.services.edgar import (_get_companyfacts, _revenue_concept, balance_inline, conteo_portada,
-                                            get_cik)
+                                            get_cik, holding_parent_10k)
         cik_fn = cik_fn or get_cik
         companyfacts_fn = companyfacts_fn or _get_companyfacts
         rev_fn = _revenue_concept
         portada_fn = portada_fn or conteo_portada
         balance_fn = balance_fn or balance_inline
+        holding_fn = holding_fn or holding_parent_10k
     else:
         rev_fn = None
     cik = cik_fn(ticker)
@@ -486,6 +487,26 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, 
             _bal = None
         if _bal:
             out.extend(_puntos_balance_inline(tk, as_of, _bal, out))
+            if holding_fn is not None and _es_regulada(_bal.get("sic")):
+                try:
+                    _hold = holding_fn(tk, as_of.isoformat())
+                except Exception:  # noqa: BLE001
+                    _hold = None
+                if _hold and _hold.get("caja") is not None:
+                    _liq_h = float(_hold["caja"]) + float(_hold.get("inversiones") or 0.0)
+                    out.append(DataPoint(
+                        entity=tk, metric="liquidez_holding", value=round(_liq_h, 0), unit="USD", currency="USD",
+                        period_end=_d(_hold.get("fecha_balance")), period_type="instant", kind=DataKind.DERIVED,
+                        estado="COMPUTED", verification=Verification.CONFIRMED_FILING,
+                        source=Source(name="SEC XBRL (10-K, estados del registrante solo)", document_type="10-K",
+                                      published_at=_d(_hold.get("fecha_filing"))),
+                        known_at=_d(_hold.get("fecha_filing")),
+                        note=(f"caja del HOLDING (srt:ParentCompanyMember) al {_hold.get('fecha_balance')}: "
+                              f"{_hold.get('tag_caja')} {float(_hold['caja'])/1e6:,.1f}M"
+                              + (f" + {_hold.get('tag_inversiones')} {float(_hold['inversiones'])/1e6:,.1f}M"
+                                 if _hold.get("inversiones") else "")
+                              + (f" · deuda del holding {float(_hold['deuda'])/1e6:,.1f}M" if _hold.get("deuda") else "")
+                              + f" · accn={_hold.get('accn')} — ANUAL (el 10-Q no lo tagea): ancla, no la caja de hoy")))
     emit("warrants_outstanding",                        # conteo de warrants vigentes (cuando está tageado)
          _pit(_extract_concept(facts, "ClassOfWarrantOrRightOutstanding", unit="shares"), as_of, anual=False),
          "shares", "instant")
@@ -495,6 +516,15 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, 
          _pit(_extract_concept(facts, "AntidilutiveSecuritiesExcludedFromComputationOfEarningsPerShareAmount",
                                unit="shares"), as_of, anual=False), "shares", "instant")
     return out
+
+
+def _es_regulada(sic) -> bool:
+    """SIC de aseguradora (63xx) o banco (60xx): la liquidez consolidada incluye float/capital regulado."""
+    try:
+        v = int(sic)
+    except (TypeError, ValueError):
+        return False
+    return 6000 <= v < 6100 or 6300 <= v < 6400
 
 
 def _puntos_balance_inline(tk: str, as_of: date, bal: dict, previos: list[DataPoint]) -> list[DataPoint]:
@@ -946,12 +976,15 @@ def fuente_consistencia(ticker: str, as_of: date, puntos: list[DataPoint],
              f"la deuda del pack ({_lp_dim.metric} ${_lp_dim.value/1e6:,.0f}M) sale de facts DIMENSIONALES del inline "
              f"XBRL — puede ser PARCIAL (solo los instrumentos tageados en ese concepto): {_lp_dim.note} → confirmá la "
              f"deuda total contra el balance del filing")
-    if sic_p and (6000 <= sic_p.value < 6100 or 6300 <= sic_p.value < 6400):
+    if sic_p and _es_regulada(sic_p.value):
         _liq = f"${liq_p.value/1e6:,.0f}M" if liq_p else "la del pack"
+        _hold = _pt("liquidez_holding")
+        _ancla = (f" ANCLA verificable: {_hold.note}." if _hold else
+                  " (el 10-K no tagea los estados del holding solo → no hay ancla determinista).")
         flag("liquidez_regulada",
              f"SIC {sic_p.value:.0f} (aseguradora/banco): la liquidez consolidada ({_liq}) incluye float y capital "
              f"REGULADO de las subsidiarias — NO es caja del accionista → el EV y la deuda neta del pack NO sirven para "
-             f"el puente; el dossier debe declarar la caja del holding (no regulada) con cita")
+             f"el puente; el dossier debe declarar la caja del holding (no regulada) con cita.{_ancla}")
 
     return out
 

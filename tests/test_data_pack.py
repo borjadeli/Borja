@@ -570,3 +570,21 @@ def test_suma_dimensional_parcial_nunca_baja_una_deuda_total_previa():
         {"end": "2026-06-30", "val": 300e6, "filed": "2026-08-07", "form": "10-Q", "accn": "cf"}]}}
     pts = _pack_con(f, _bal(deuda={"LongTermDebt": {"valor": 292.7e6, "miembros": ["Notes2030 292,700,000"]}}))
     assert pts["long_term_debt"].value == 300e6
+
+
+def test_aseguradora_trae_la_caja_del_holding_como_ancla_en_el_aviso():
+    from backend.agentes.provenance import DataPoint, Source
+    hold = lambda _tk, _a: {"fecha_balance": "2025-12-31", "caja": 335.9e6, "tag_caja": "CashAndCashEquivalentsAtCarryingValue",  # noqa: E731
+                            "inversiones": None, "deuda": 430.1e6, "form": "10-K", "fecha_filing": "2026-02-13", "accn": "h"}
+    pts = dp.fuente_xbrl("OSCR", date(2026, 12, 1), companyfacts_fn=lambda _c: _facts(), cik_fn=lambda _t: "0",
+                         balance_fn=_bal(sic="6324"), holding_fn=hold)
+    pts.append(DataPoint(entity="OSCR", metric="market_cap", value=7.8e9, unit="USD", kind=DataKind.ORIGINAL,
+                         source=Source(name="feed"), known_at=date(2026, 12, 1)))
+    pts += dp.fuente_consistencia("OSCR", date(2026, 12, 1), pts, filings_fn=lambda _t: [])
+    idx = {p.metric: p for p in pts}
+    assert idx["liquidez_holding"].value == 335.9e6 and idx["liquidez_holding"].kind == DataKind.DERIVED
+    assert "ANCLA verificable" in idx["flag_liquidez_regulada"].note and "335.9M" in idx["flag_liquidez_regulada"].note
+    # una no regulada no consulta el holding
+    pts2 = dp.fuente_xbrl("X", date(2026, 12, 1), companyfacts_fn=lambda _c: _facts(), cik_fn=lambda _t: "0",
+                          balance_fn=_bal(sic="3823"), holding_fn=lambda *_a: 1 / 0)
+    assert not any(p.metric == "liquidez_holding" for p in pts2)

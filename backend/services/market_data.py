@@ -302,6 +302,12 @@ def financials_yahoo(ticker: str) -> dict | None:
     }
     if len(ish) >= 2:
         out["revenue_fy_prev"] = usd(raw(ish[1], "totalRevenue"))
+    # montos en MONEDA DE ORIGEN (sin FX): el hash del dossier se calcula sobre estos (el USD cambia a diario).
+    out["local"] = {"revenue": rev,
+                    "operating_income_loss": (rev * opm) if (rev is not None and opm is not None) else None,
+                    "gross_profit": (rev * gpm) if (rev is not None and gpm is not None) else None,
+                    "cash": raw(fd, "totalCash"), "total_debt": raw(fd, "totalDebt"),
+                    "revenue_fy_prev": raw(ish[1], "totalRevenue") if len(ish) >= 2 else None}
     # Cierre del último ejercicio fiscal (fmt "YYYY-MM-DD"): da un `known_at` ESTABLE al backbone extranjero —
     # si no, usa 'hoy' y el hash del dossier cambia a diario → re-deep semanal (bug IA2). None si Yahoo no lo trae.
     if ish:

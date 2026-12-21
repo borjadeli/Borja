@@ -253,8 +253,112 @@ def _pit_cercano(entries: list[dict], as_of: date, objetivo: date) -> dict | Non
     return min(cand, key=lambda e: abs((_d(e["end"]) - objetivo).days)) if cand else None
 
 
+# IFRS (20-F/40-F): companyfacts trae el namespace ifrs-full de las extranjeras que presentan en XBRL (ERO 40-F en USD,
+# SHMD 20-F en EUR). Solo el ANUAL (los trimestres van en 6-K, sin XBRL). Auditoría tanda 2 (punto 8): el pack de ERO
+# usaba Yahoo — `revenue` era TTM rotulado como anual y `revenue_fy_prev` no coincidía con ningún año del 40-F → el
+# crecimiento salía de períodos mezclados y el Verificador no tenía contra qué contrastar.
+_SRC_IFRS = "SEC XBRL (companyfacts, IFRS 20-F/40-F)"
+_IFRS_REVENUE = ("Revenue", "RevenueFromContractsWithCustomers")
+_IFRS_FLUJOS = [                                     # (métrica del pack, tags ifrs-full en orden de preferencia)
+    ("gross_profit", ("GrossProfit",)),
+    ("operating_income_loss", ("ProfitLossFromOperatingActivities",)),
+    ("cash_used_ops", ("CashFlowsFromUsedInOperatingActivities",)),
+    ("capex", ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",)),
+    ("dividendos_pagados", ("DividendsPaidClassifiedAsFinancingActivities",)),
+    ("recompras", ("PaymentsToAcquireOrRedeemEntitysShares",)),
+]
+# saldos SIN uso en el EV (la caja/deuda siguen de Yahoo: más recientes que el cierre anual, y no duplican `liquidez`)
+_IFRS_SALDOS = [
+    ("stockholders_equity", ("EquityAttributableToOwnersOfParent", "Equity")),
+    ("goodwill", ("Goodwill",)),
+    ("inventarios", ("Inventories",)),
+]
+# un anual con cierre de hace más de ~16 meses ya no es "el último ejercicio" (SHMD: el último 20-F es FY2024) → no se
+# usa como backbone (queda Yahoo, como hoy); la HISTORIA sí se emite (es ancla de normalización, no el dato vigente).
+_IFRS_MAX_EDAD_DIAS = 490
+
+
+def _moneda_ifrs(ifrs: dict) -> str | None:
+    """Moneda de presentación: la de las entradas de revenue (la unidad más reciente si hubiera varias)."""
+    mejor = None
+    for tag in _IFRS_REVENUE:
+        for unidad, ents in ((ifrs.get(tag) or {}).get("units") or {}).items():
+            if len(unidad) != 3 or not unidad.isalpha() or not ents:
+                continue
+            fin = max((e.get("end") or "") for e in ents)
+            if mejor is None or fin > mejor[1]:
+                mejor = (unidad.upper(), fin)
+    return mejor[0] if mejor else None
+
+
+def _puntos_ifrs(tk: str, ifrs: dict, as_of: date, fx_fn) -> tuple[list[DataPoint], dict]:
+    """Backbone ANUAL de una extranjera que presenta en IFRS: flujos del último ejercicio + saldos no-EV, en USD (FX
+    del día; el monto en moneda de origen va en `valor_local`, que es lo que entra al hash). Devuelve (puntos, series
+    por ejercicio en USD para la historia)."""
+    moneda = _moneda_ifrs(ifrs)
+    if not moneda:
+        return [], {}
+    fx = 1.0 if moneda == "USD" else fx_fn(moneda)
+    if not fx:
+        log.warning("IFRS %s: sin FX %s→USD — no se emite el backbone del filing", tk, moneda)
+        return [], {}
+
+    def ents(tags):
+        for t in tags:                                    # primer tag con un anual vigente (no mezclar conceptos)
+            e = ((ifrs.get(t) or {}).get("units") or {}).get(moneda) or []
+            if e:
+                return t, e
+        return None, []
+
+    out: list[DataPoint] = []
+    nota_fx = "" if moneda == "USD" else f" · {moneda}→USD al FX de hoy ({fx:.4g}); el monto en {moneda} va en valor_local"
+
+    def emit(metric, entry, tag, period_type):
+        if entry is None or entry.get("val") is None:
+            return
+        v = float(entry["val"])
+        out.append(DataPoint(
+            entity=tk, metric=metric, value=round(v * fx, 0), unit="USD", currency="USD",
+            valor_local=(v if moneda != "USD" else None), period_end=_d(entry.get("end")), period_type=period_type,
+            fiscal_label=f"{entry.get('fp') or ''} {entry.get('fy') or ''}".strip() or None,
+            kind=DataKind.ORIGINAL, verification=Verification.CONFIRMED_FILING,
+            source=Source(name=_SRC_IFRS, document_type=entry.get("form"), published_at=_d(entry.get("end"))),
+            known_at=_d(entry.get("filed")), xbrl_tag=f"ifrs-full:{tag}",
+            note=f"accn={entry.get('accn')} tag=ifrs-full:{tag} · ANUAL del {entry.get('form')}{nota_fx}"))
+
+    t_rev, rev = ents(_IFRS_REVENUE)
+    series = {"revenue": [(y, v * fx) for y, v in _serie_anual(rev, as_of)]}
+    for metric, tags in (("gross_profit", ("GrossProfit",)),
+                         ("operating_income_loss", ("ProfitLossFromOperatingActivities",))):
+        series[metric] = [(y, v * fx) for y, v in _serie_anual(ents(tags)[1], as_of)]
+    cur = _pit(rev, as_of, anual=True)
+    if cur is None or not _d(cur.get("end")) or (as_of - _d(cur["end"])).days > _IFRS_MAX_EDAD_DIAS:
+        return [], series                                 # anual viejo → no es backbone (la historia sí)
+    fin = _d(cur["end"])
+    emit("revenue", cur, t_rev, "FY")
+    from datetime import timedelta as _td
+    anuales = [e for e in rev if _d(e.get("start")) and _d(e.get("end"))
+               and 350 <= (_d(e["end"]) - _d(e["start"])).days <= 380 and _d(e["end"]) < fin]
+    prev = _pit_cercano(anuales, as_of, fin - _td(days=365))
+    if prev is not None:                                 # del mismo ejercicio, la versión presentada MÁS NUEVA
+        prev = max((e for e in anuales if e.get("end") == prev.get("end")), key=lambda e: e.get("filed") or "")
+    if prev is not None and abs((_d(prev["end"]) - (fin - _td(days=365))).days) <= 15:
+        emit("revenue_fy_prev", prev, t_rev, "FY")
+    for metric, tags in _IFRS_FLUJOS:
+        tag, e = ents(tags)
+        x = _pit(e, as_of, anual=True)
+        if x is not None and _d(x.get("end")) == fin:      # MISMO ejercicio que el revenue (no mezclar años)
+            emit(metric, x, tag, "FY")
+    for metric, tags in _IFRS_SALDOS:
+        tag, e = ents(tags)
+        x = _pit(e, as_of, anual=False)
+        if x is not None and _d(x.get("end")) == fin:
+            emit(metric, x, tag, "instant")
+    return out, series
+
+
 def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, portada_fn=None,
-                balance_fn=None, holding_fn=None) -> list[DataPoint]:
+                balance_fn=None, holding_fn=None, fx_fn=None) -> list[DataPoint]:
     """XBRL de SEC companyfacts como DataPoints ORIGINAL point-in-time (P1 paso 1, doc 59/60). Cada punto
     lleva `known_at`=fecha de filing (public), período y la accession en `note` (linaje). Toma SIEMPRE lo
     último disponible al `as_of` (arregla el freshness del smoke: usaba Q4-25 teniendo Q2-26)."""
@@ -418,6 +522,20 @@ def fuente_xbrl(ticker: str, as_of: date, *, companyfacts_fn=None, cik_fn=None, 
         dna_serie = _serie_anual(_extract_concept(facts, _t, unit="USD"), as_of)
         if dna_serie:
             break
+    # extranjera en IFRS (20-F/40-F) sin us-gaap: backbone ANUAL del filing + su historia (punto 8, tanda 2)
+    _ifrs = (facts.get("facts") or {}).get("ifrs-full") or {}
+    if _ifrs and not (facts.get("facts") or {}).get("us-gaap"):
+        if fx_fn is None:
+            from backend.services.market_data import fx_a_usd as fx_fn
+        try:
+            _pts, _series = _puntos_ifrs(tk, _ifrs, as_of, fx_fn)
+        except Exception as e:  # noqa: BLE001 — sin backbone IFRS queda el fallback de Yahoo, como antes
+            log.warning("IFRS %s: no pude armar el backbone (%s)", tk, e)
+            _pts, _series = [], {}
+        out.extend(_pts)
+        rev_serie = _series.get("revenue") or rev_serie
+        gp_serie = _series.get("gross_profit") or gp_serie
+        oi_serie = _series.get("operating_income_loss") or oi_serie
     if rev_serie:
         _emit_historia("revenue_historia_fy", rev_serie, "revenue")
     if gp_serie:
@@ -998,7 +1116,10 @@ def fuente_financials_yahoo(ticker: str, as_of: date, puntos: list[DataPoint]) -
     llena las métricas financieras que NO vinieron del XBRL → NO-OP para US (y sin red). Fuente de MENOR
     confianza: NO point-in-time, NO verificable por filing (el Verificador la clasifica como débil por la Source)."""
     presentes = {p.metric for p in puntos if p.value is not None}
-    if {"revenue", "operating_income_loss", "gross_profit", "liquidez", "long_term_debt"} & presentes:
+    # backbone IFRS (20-F/40-F, `fuente_xbrl`): los FLUJOS anuales ya vienen del filing → Yahoo aporta solo el BALANCE
+    # (más reciente que el cierre anual) y el TTM como dato aparte. Un backbone US-GAAP → no-op (y sin red), como antes.
+    ifrs = any(p.source is not None and p.source.name == _SRC_IFRS for p in puntos)
+    if not ifrs and {"revenue", "operating_income_loss", "gross_profit", "liquidez", "long_term_debt"} & presentes:
         return []                                    # ya hay backbone XBRL → no tocar (no-op)
     from backend.services.market_data import financials_yahoo
     fy = financials_yahoo(ticker.upper())
@@ -1019,17 +1140,29 @@ def fuente_financials_yahoo(ticker: str, as_of: date, puntos: list[DataPoint]) -
         except Exception:  # noqa: BLE001
             known = as_of
     out: list[DataPoint] = []
+    local = fy.get("local") or {}
+    extranjera_fx = (fy.get("currency") or "USD") != "USD"
 
-    def add(metric, value, unit="USD"):
-        if value is not None:
+    def add(metric, value, unit="USD", *, clave=None, period_type=None, nota_p=None):
+        if value is not None and metric not in presentes:
+            vl = local.get(clave or metric) if (extranjera_fx and unit == "USD") else None
             out.append(DataPoint(entity=tk, metric=metric, value=float(value), unit=unit, currency="USD",
-                                 kind=DataKind.ORIGINAL, source=src, known_at=known, note=nota))
-    add("revenue", fy.get("revenue"))
-    add("revenue_fy_prev", fy.get("revenue_fy_prev"))
-    add("operating_income_loss", fy.get("operating_income_loss"))
-    add("gross_profit", fy.get("gross_profit"))
-    add("liquidez", fy.get("cash"))
-    add("long_term_debt", fy.get("total_debt"))
+                                 valor_local=(float(vl) if vl is not None else None), period_type=period_type,
+                                 kind=DataKind.ORIGINAL, source=src, known_at=known, note=nota_p or nota))
+    if ifrs:
+        # totalRevenue de Yahoo es TTM (no el anual): con el anual del filing en `revenue`, va APARTE y etiquetado.
+        add("revenue_ttm", fy.get("revenue"), clave="revenue", period_type="TTM",
+            nota_p=(f"TTM de Yahoo (NO point-in-time, NO verificable por filing; moneda origen {fy.get('currency')}). "
+                    f"El anual del 20-F/40-F está en `revenue`; los trimestres viven en los 6-K (sin XBRL)."))
+    else:
+        add("revenue", fy.get("revenue"))
+        # Yahoo devuelve 0 cuando no tiene el año previo (SHMD): un revenue previo de 0 en una operativa no es un hecho
+        if (fy.get("revenue_fy_prev") or 0) > 0:
+            add("revenue_fy_prev", fy.get("revenue_fy_prev"))
+        add("operating_income_loss", fy.get("operating_income_loss"))
+        add("gross_profit", fy.get("gross_profit"))
+    add("liquidez", fy.get("cash"), clave="cash")
+    add("long_term_debt", fy.get("total_debt"), clave="total_debt")
     if fy.get("shares") and "shares_outstanding" not in presentes:
         add("shares_outstanding", fy.get("shares"), "shares")
     return out

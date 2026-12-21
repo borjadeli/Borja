@@ -53,6 +53,9 @@ class DataPoint(BaseModel):
     value: float | None
     unit: str = "USD"                           # USD, USD_millones, shares, pct, ratio, dias...
     currency: str | None = "USD"
+    # monto en la MONEDA DE ORIGEN (extranjeras): el `value` en USD depende del FX del día; el hash del pack usa ESTE
+    # → el dossier de una extranjera en EUR/KRW/HKD no se invalida a diario por el tipo de cambio (bug 2026-12-21).
+    valor_local: float | None = None
     period_end: date | None = None
     period_type: str | None = None              # FY, Q, TTM, instant, spot
     fiscal_label: str | None = None             # "FY2025", "Q2 2026"

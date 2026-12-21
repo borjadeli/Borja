@@ -78,7 +78,11 @@ def hash_pack(pack: DataPack) -> str:
     from backend.agentes.provenance import DataKind
     materiales = [p for p in pack.puntos
                   if p.metric not in _METRICAS_VOLATILES and p.kind == DataKind.ORIGINAL]
-    base = ";".join(f"{p.metric}={p.value}@{p.known_at}"
+    # extranjeras: el monto en MONEDA DE ORIGEN (el USD se mueve con el FX del día → el dossier de SHMD/BESI/KRW se
+    # invalidaba a diario y el comité lo re-encolaba al goteo; medido 2026-12-21: 5/5 extranjeras no-USD con hash
+    # distinto, SHMD con deep del MISMO día). Sin valor_local (US) el string es idéntico → sus hashes no cambian.
+    base = ";".join(f"{p.metric}={p.valor_local if getattr(p, 'valor_local', None) is not None else p.value}"
+                    f"@{p.known_at}"
                     for p in sorted(materiales, key=lambda x: (x.metric, str(x.known_at))))
     return hashlib.sha256(base.encode()).hexdigest()[:16]
 

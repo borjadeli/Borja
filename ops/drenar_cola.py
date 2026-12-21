@@ -37,7 +37,10 @@ def _deep_real(ticker: str, *, ciego: bool = False) -> dict:
     return out
 
 
-def cubierto_por_deep_posterior(req, fichas: dict) -> str | None:
+DIAS_DEEP_FRESCO = 7      # misma ventana que las revalidaciones (poller.revalidaciones_a_encolar)
+
+
+def cubierto_por_deep_posterior(req, fichas: dict, *, hoy: date | None = None) -> str | None:
     """¿La solicitud ya quedó cubierta por un deep HECHO DESPUÉS de pedirla? (p.ej. un deep por goteo, que escribe la
     ficha por `ops.ingestar_dossier` sin pasar por la cola). Regla estricta: fecha_deep de la ficha POSTERIOR al día
     en que se creó el pedido (el mismo día es ambiguo → se corre). Un pedido EN FRÍO (ciego) nunca se da por cubierto:
@@ -51,6 +54,16 @@ def cubierto_por_deep_posterior(req, fichas: dict) -> str | None:
     pedido = max(str(req.creado)[:10], str(getattr(req, "ultimo_pedido", None) or "")[:10])   # el re-pedido cuenta
     if str(fd)[:10] > pedido:
         return f"deep del {str(fd)[:10]} posterior al pedido del {pedido} (ficha {f.estado})"
+    # DEEP FRESCO (operador 2026-12-21, caso IREN): un deep de < 7 días no se repite aunque se lo re-pida — el
+    # análisis es de esta semana; si la ficha está bloqueada, el bloqueo es de DATOS (se arregla en la capa de datos)
+    # o de juicio, y un deep nuevo saldría igual. Solo el OPERADOR puede forzarlo (pedido explícito).
+    if "OPERADOR" not in (getattr(req, "origen", None) or []):
+        try:
+            dias = ((hoy or date.today()) - date.fromisoformat(str(fd)[:10])).days
+        except ValueError:
+            dias = None
+        if dias is not None and 0 <= dias < DIAS_DEEP_FRESCO:
+            return f"deep fresco del {str(fd)[:10]} ({dias} días; < {DIAS_DEEP_FRESCO}) — no se repite (ficha {f.estado})"
     return None
 
 

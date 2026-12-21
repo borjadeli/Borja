@@ -73,3 +73,41 @@ def test_sin_divergencia_usa_xbrl_limpio(monkeypatch):
     monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: _pack(100_000_000, 100_000_000))
     d = bf._datos_de_pack("AAA", as_of=date.today())
     assert d["acciones"] == 100_000_000 and d["datos_conflicted"] is False
+
+
+def _pack_iren(xbrl_known_at):
+    # IREN 2026-12-21: feed = portada del 10-Q de nov-26 (424,4M); companyfacts solo trae el dei del 10-Q de may-26
+    # (357,4M) porque los filings posteriores lo reportan con eje por clase. market_cap/precio ≈ 424,3M.
+    return _Pack([
+        _Pt("shares_outstanding", 424_357_381, _Src("Yahoo Finance")),
+        _Pt("shares_outstanding", 357_378_674, _Src("SEC XBRL (companyfacts)"), known_at=xbrl_known_at),
+        _Pt("precio", 13.767, _Src("Yahoo Finance")),
+        _Pt("market_cap", 5_841_279_488, _Src("Yahoo Finance")),
+        _Pt("liquidez", 5e8, _Src("SEC XBRL (companyfacts)")),
+        _Pt("deuda_neta", 1e9, _Src("ev:v2")),
+    ])
+
+
+def test_xbrl_superado_por_filings_posteriores_usa_feed_sin_bloquear(monkeypatch):
+    monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: _pack_iren(date(2026, 5, 8)))
+    d = bf._datos_de_pack("IREN", as_of=date(2026, 12, 21))
+    assert d["acciones"] == 424_357_381                       # el conteo real (feed = portada del 10-Q)
+    assert d["datos_conflicted"] is False                     # ya no inventa un "conteo no reconciliado"
+    assert not any("no reconciliado" in m for m in d["motivos_conflicted"])
+
+
+def test_xbrl_fresco_que_no_reconcilia_sigue_bloqueando(monkeypatch):
+    # mismo desvío pero con el XBRL FRESCO (60 días): es una discrepancia real → conflicted como antes.
+    monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: _pack_iren(date(2026, 10, 22)))
+    d = bf._datos_de_pack("IREN", as_of=date(2026, 12, 21))
+    assert d["datos_conflicted"] is True
+    assert any("no reconciliado" in m for m in d["motivos_conflicted"])
+
+
+def test_xbrl_viejo_con_feed_basura_sigue_mandando_el_xbrl(monkeypatch):
+    # SNDK (feed 8x): aunque el XBRL sea viejo, una divergencia absurda NO se resuelve a favor del feed.
+    pack = _pack(1_138_314_920, 142_289_365)
+    pack.puntos[1].known_at = date(2026, 5, 1)
+    monkeypatch.setattr(bf.dp, "ensamblar", lambda tk, as_of=None: pack)
+    d = bf._datos_de_pack("SNDK", as_of=date(2026, 12, 21))
+    assert d["acciones"] == 142_289_365 and d["datos_conflicted"] is True

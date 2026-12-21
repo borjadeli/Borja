@@ -156,7 +156,8 @@ def test_cubierto_por_deep_posterior_regla_estricta():
     req = lambda creado, ciego=False: SimpleNamespace(ticker="iren", creado=creado,  # noqa: E731
                                                       ciego_a_ficha_previa=ciego)
     assert cubierto_por_deep_posterior(req("2026-12-14T20:42:27+00:00"), {"IREN": f})          # deep posterior
-    assert cubierto_por_deep_posterior(req("2026-12-21T13:49:07+00:00"), {"IREN": f}) is None  # mismo día: se corre
+    lejos = date(2027, 1, 15)                         # fuera de la ventana de deep fresco (regla aparte, test propio)
+    assert cubierto_por_deep_posterior(req("2026-12-21T13:49:07+00:00"), {"IREN": f}, hoy=lejos) is None  # mismo día
     assert cubierto_por_deep_posterior(req("2026-12-14T20:42:27+00:00", ciego=True), {"IREN": f}) is None
     assert cubierto_por_deep_posterior(req("2026-12-14T00:00:00+00:00"), {}) is None           # sin ficha
 
@@ -378,4 +379,20 @@ def test_repedido_despues_del_deep_no_queda_cubierto(tmp_path):
     assert cubierto_por_deep_posterior(req, {"IREN": f})                 # sin re-pedido: el deep lo cubre
     q.encolar("IREN", origen="PM")                                       # re-pedido (consolida, actualiza la fecha)
     req = ResearchQueue(tmp_path / "q.json")._reqs[0]
-    assert req.ultimo_pedido and cubierto_por_deep_posterior(req, {"IREN": f}) is None
+    assert req.ultimo_pedido and cubierto_por_deep_posterior(req, {"IREN": f}, hoy=date(2027, 1, 15)) is None
+
+
+def test_deep_fresco_no_se_repite_salvo_pedido_del_operador(tmp_path):
+    # operador 2026-12-21 ("si a IREN ya le hicimos deep, ¿por qué iría a la cola?"): un deep de < 7 días no se repite
+    # aunque el PM lo re-pida; solo un pedido explícito del OPERADOR lo fuerza.
+    from datetime import date as _date
+    q = ResearchQueue(tmp_path / "q.json")
+    q.encolar("IREN", origen="PM")
+    q.encolar("IREN", origen="PM")                       # re-pedido hoy
+    req = q._reqs[0]
+    f = SimpleNamespace(fecha_deep="2026-12-21", estado="EN_REVISION")
+    m = cubierto_por_deep_posterior(req, {"IREN": f}, hoy=_date(2026, 12, 21))
+    assert m and "deep fresco" in m
+    assert cubierto_por_deep_posterior(req, {"IREN": f}, hoy=_date(2026, 12, 29)) is None   # ≥7 días → corre
+    q.encolar("IREN", origen="OPERADOR")
+    assert cubierto_por_deep_posterior(q._reqs[0], {"IREN": f}, hoy=_date(2026, 12, 21)) is None

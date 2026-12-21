@@ -46,6 +46,21 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
                 xbrl_sh = None
         except (ValueError, TypeError):
             pass
+    # XBRL SUPERADO (caso IREN 2026-12-21): el dei:EntityCommonStockSharesOutstanding se actualiza en CADA 10-Q/10-K
+    # (~90d + plazo de presentación). Si el último valor de companyfacts tiene >135 días, los filings posteriores lo
+    # reportaron de otra forma —típicamente con un eje por CLASE de acción, que companyfacts NO trae (techo
+    # estructural conocido)— y el conteo quedó VIEJO. IREN: XBRL 357,4M del 10-Q de may-26 vs 424,4M reales (portada
+    # del 10-Q de nov-26, = feed) tras +50% de ATM. Usarlo inventaba un "conteo no reconciliado" y bloqueaba la ficha
+    # aunque el deep ya había confirmado el conteo en la fuente primaria. Se descarta como ancla y se usa el feed, que
+    # igual se contrasta abajo contra market_cap/precio (un feed de UNA sola clase sigue cayendo en conflicted). NO
+    # aplica si la divergencia es absurda (>3x): ahí el feed es basura y manda el XBRL (caso SNDK).
+    if xbrl_sh and feed_sh and xbrl_sh_pt is not None and getattr(xbrl_sh_pt, "known_at", None) \
+            and max(feed_sh, xbrl_sh) / min(feed_sh, xbrl_sh) <= 3.0:
+        try:
+            if (as_of - date.fromisoformat(str(xbrl_sh_pt.known_at)[:10])).days > 135:
+                xbrl_sh = None
+        except (ValueError, TypeError):
+            pass
     conflicted = bool(feed_sh and xbrl_sh and abs(feed_sh - xbrl_sh) / max(feed_sh, xbrl_sh) > 0.25)
     motivos: list[str] = []   # POR QUÉ queda conflicted (viaja a la ficha → el PM lo ve; 2026-12-21)
     if conflicted:

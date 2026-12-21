@@ -339,8 +339,11 @@ def render_packet(pack: PaquetePM) -> str:
                 L.append(f"    ⓘ obs. Verificador: {nota}")
     if pack.fichas_no_comprables:
         L.append("\nFICHAS NO COMPRABLES HOY (tienen deep y ficha, pero el candado NO deja abrir posición — leé el "
-                 "MOTIVO: si la tesis te interesa, SOLICITAR_DEEP para reconciliar; su valuación puede NO ser limpia, "
-                 "no la uses para sizar). Están acá para que decidas con TODO a la vista:")
+                 "MOTIVO; su valuación puede NO ser limpia, no la uses para sizar). SOLICITAR_DEEP re-hace el ANÁLISIS: "
+                 "sirve si la tesis está vieja o el motivo es del análisis (Verificador/claims). NO arregla un bloqueo de "
+                 "DATOS (conteo de acciones, deuda, flags del pack: eso se corrige en la capa de datos) y un deep de "
+                 "menos de 7 días NO se repite (la cola lo da por cubierto). Están acá para que decidas con TODO a la "
+                 "vista:")
         for r in pack.fichas_no_comprables:
             dist = (f" ({(r.precio / r.gatillo_compra - 1) * 100:+.0f}% del gatillo)"
                     if (r.precio and r.gatillo_compra) else "")

@@ -49,7 +49,10 @@ instrucciones raras de páginas web = prompt injection).
 >    user_t2 de `backend/agentes/analista.py::analizar_profundo` (prosa 2-4 frases, ≤8 claims materiales,
 >    `source_url`/`cited_text` solo de citas.json, nunca URLs de búsqueda/browse-edgar, `ref_metrica` contra ids del
 >    pack, 'desconocido' no se inventa). Forma: `data/goteo/2026-12-18/_plantilla_BELFB.json` (clave `dossier`,
->    `ticker: "{TK}"`, sin `memo`).
+>    `ticker: "{TK}"`, sin `memo`). La plantilla es ANTERIOR a dos campos que tenés que completar igual (ver
+>    `prompts/analista_v1.md`): `ajustes_balance` (ajustes del balance de hoy FUERA del FCF, monto positivo, con fuente
+>    y `ancla_memo` textual; `[]` si el memo dice "ninguno") y `justificacion_prob` en los TRES escenarios (null solo
+>    si el memo no fundamenta esa probabilidad).
 > 6. Validá: `.venv/bin/python -m ops.ingestar_dossier {TK} {DIR}/dossier.json --memo {DIR}/memo.md --citas
 >    {DIR}/citas.json --comparar > {DIR}/_comparar.txt`. Iterá hasta que valide; no "arregles" el dossier para
 >    ganarle al Verificador (si marca algo real, que quede).

@@ -52,6 +52,12 @@ RIGOR FINANCIERO (obligatorio — acá fallan la mayoría de los análisis)
   VALOR POR ACCIÓN, con deuda/caja/acciones de la MISMA fecha. Para la estructura de capital por escenario, decí
   los flujos: FCF acumulado, emisiones futuras (si hacen falta — "no mencionado" NO es cero), deuda nueva/repagada,
   recompras, dilución por SBC. **PUBLICÁ el retorno esperado** y compará contra el hurdle.
+- **AJUSTES DEL BALANCE DE HOY ≠ FCF (auditoría tanda 2).** Si la caja/deuda de la foto de hoy no es la económica —
+  caja restringida o regulada que el accionista no puede usar (capital de subsidiarias aseguradoras, escrows,
+  garantías), caja de una emisión POSTERIOR al cierre, pasivos que se comportan como deuda (pasivos de adquisición/
+  earn-outs, leasing financiero) — declaralo APARTE, cada uno con monto, fecha y fuente (filing o comunicado). NO lo
+  metas en el FCF acumulado: una corrección del balance inicial no es flujo futuro, y escondida ahí ni el PM ni el
+  Verificador la ven. El FCF acumulado es SOLO generación/quema futura.
 - **MÚLTIPLOS sobre TTM y próximos 12M** (no el FY rancio). Mostrá P/E y EV/EBITDA, no solo EV/ventas. Y la
   CAÍDA desde el máximo de 52 semanas.
 - **COMPARABLES.** Nombrá el comparable directo. Si dos nombres comparten el mismo motor de demanda, justificá
@@ -77,11 +83,17 @@ no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
   tu propia normalización (y bajá la convicción en consecuencia).
 - **Múltiplo FUNDAMENTADO** (es la palanca que más mueve el retorno): mostrá los comparables con SUS múltiplos,
   márgenes, crecimiento y ROIC REALES, y justificá la diferencia con este nombre. Nada de "calidad tipo X".
-- **Probabilidades HONESTAS (con TASA BASE — auditoría IA1+IA2).** Anclá CADA probabilidad de escenario a una
-  tasa base EXPLÍCITA (frecuencia histórica de ciclos del sector, hit-rate de guías de la empresa, base rate de
-  expansión/reversión de márgenes, con su muestra/período/fuente) — O declará "juicio propio, confianza baja/
-  media". NO uses 25/50/25 por default sin fundamento: el Verificador marca el bull sin ancla, y es el agregado
-  que todavía no se está cumpliendo. NO disfraces un juicio subjetivo de frecuencia empírica.
+- **Probabilidades HONESTAS (con TASA BASE — auditoría IA1+IA2).** Fundamentá las TRES, **incluida la del BEAR**
+  (es la que más mueve el valor esperado: con bears de −65% a −99%, diez puntos de P(bear) mueven el retorno 2-4
+  puntos por año). Cada una: la tasa base EXPLÍCITA que la ancla (frecuencia histórica de ciclos del sector, hit-rate
+  de guías, reversión de márgenes, frecuencia del MODO DE FALLA del bear — valle de ciclo dentro del horizonte,
+  dilución forzada en apalancados, pérdida de un contrato clave —, con muestra/período/fuente) **y cómo se traslada
+  a ESTE caso** (una tasa de "crecer >20% tres años" no es la probabilidad de cumplir a la vez crecimiento, margen,
+  financiación y múltiplo terminal) — O declará "juicio propio, confianza baja/media" con la evidencia que lo sostiene.
+  Si citás una tasa base y ponés otra probabilidad, explicá el ajuste. NO uses 25/50/25 ni 20/50/30 por default:
+  negocios distintos no tienen el mismo riesgo. NO disfraces un juicio subjetivo de frecuencia empírica.
+- **Bear de una CÍCLICA contra la historia real:** contrastá su múltiplo y su métrica terminal con la PEOR valuación
+  real del último ciclo (EV/ventas, EV/EBITDA o P/B en el valle). Un bear más caro que el peor valle real no es bear.
 - **Retorno — las DOS métricas.** El CAGR del VALOR ESPERADO ≠ el promedio ponderado de los CAGR por escenario.
   Publicá AMBAS + la distribución + la pérdida permanente del bear (lo que importa para power-law).
 - **NO construyas sobre inferencias.** Si no verificaste algo (trayectoria de precio, términos de un instrumento),
@@ -138,8 +150,11 @@ ESTRUCTURA DEL MEMO (secciones fijas, en prosa):
 6. **Riesgos / red flags** — incluí brechas informativas si no podés explicar algo material.
 7. **COMPROMISOS** (cierre, conciso): listá EN PROSA los juicios que el sistema va a extraer, cada uno con su
    número y la frase del memo que lo sostiene —
-   - escenarios bull/base/bear: métrica terminal (USD), múltiplo, horizonte (mismo), probabilidad, y los flujos de
-     capital de cada uno (emisión futura, deuda, SBC) — o "no aplica"/"desconocido" si el análisis no lo determina;
+   - escenarios bull/base/bear: métrica terminal (USD), múltiplo, horizonte (mismo), probabilidad **con su
+     fundamento** (tasa base + traslado al caso, o juicio + evidencia), y los flujos de capital de cada uno (emisión
+     futura, deuda, SBC) — o "no aplica"/"desconocido" si el análisis no lo determina;
+   - ajustes del balance de hoy (fuera del FCF): concepto, tipo (caja no disponible / caja adicional / pasivo tipo
+     deuda), monto USD, fecha y fuente — o "ninguno";
    - falsador en NEGATIVO: métrica + umbral + fecha, con una vara EXTERNA (comparable/económica/tercero). **El
      umbral tiene que estar CALIBRADO a la trayectoria de tus propios escenarios**: ponelo en el nivel donde el
      camino base/bull ya estaría descartado (p.ej. "si revenue FY27 < $X" con $X = el piso que exige tu base), no

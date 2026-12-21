@@ -247,6 +247,60 @@ def texto_verificacion(r: dict | None) -> str:
     return txt
 
 
+def notas_probabilidades(escenarios) -> list[str]:
+    """Una línea con el respaldo de cada probabilidad (auditoría tanda 2): `tasa base <id> (<tasa>)` si el escenario
+    ancla a una fila de tasas_base · `juicio fundamentado` si trae `justificacion_prob` · `SIN fundamento` si nada.
+    Más una nota aparte si el BEAR no tiene fundamento (IA2: el Verificador lo exige igual que el bull)."""
+    from backend.agentes.tasas_base import tasa_base
+    partes, bear_sin = [], False
+    for e in escenarios or []:
+        if e.prob is None:
+            continue
+        tb = tasa_base(getattr(e, "ancla_tasa_base", None))
+        just = (getattr(e, "justificacion_prob", None) or "").strip()
+        if tb is not None:
+            soporte = (f"tasa base {tb.id} ({tb.tasa:.0%}{'' if tb.verificada else ', fila sin verificar'})"
+                       + (" + traslado explicado" if just else " SIN explicar cómo se traslada al caso"))
+        elif just:
+            soporte = "juicio fundamentado"
+        else:
+            soporte = "SIN fundamento"
+            bear_sin = bear_sin or e.nombre == "bear"
+        partes.append(f"{e.nombre} {e.prob:.0%} = {soporte}")
+    out = []
+    if partes:
+        out.append("respaldo de las probabilidades: " + " · ".join(partes))
+    if bear_sin:
+        out.append("P(bear) SIN fundamento (ni tasa base del modo de falla ni justificación): es la probabilidad que "
+                   "más mueve el E[V] — tratala como juicio no fundamentado")
+    return out
+
+
+def revisar_ajustes_balance(ajustes, *, memo: str | None) -> tuple[list[int], list[str]]:
+    """(índices a NO aplicar, notas). Rechaza un ajuste que SUBE el valor (caja_adicional) si su fuente no es un
+    filing/comunicado de la empresa, o si hay memo y su `ancla_memo` falta o no aparece textual en él. Un ajuste que
+    BAJA el valor nunca se rechaza (es conservador), pero sin respaldo deja nota."""
+    rech, notas = [], []
+    memo_n = _norm_cita(memo) if memo else None
+    for i, a in enumerate(ajustes):
+        clase = clase_por_url(getattr(a, "source_url", None))
+        con_fuente = clase in ("primaria_regulatoria", "company_statement")
+        ancla = (getattr(a, "ancla_memo", None) or "").strip()
+        ancla_ok = None if memo_n is None else bool(ancla) and _norm_cita(ancla) in memo_n
+        problemas = ([] if con_fuente else [f"fuente {clase}"]) + (
+            [] if ancla_ok in (None, True) else ["ancla ausente del memo" if ancla else "sin ancla al memo"])
+        if not problemas:
+            continue
+        concepto = (getattr(a, "concepto", "") or "")[:70]
+        if getattr(a, "tipo", "") == "caja_adicional":
+            rech.append(i)
+            notas.append(f"ajuste de balance '{concepto}' (caja adicional) NO aplicado: {', '.join(problemas)}")
+        else:
+            notas.append(f"ajuste de balance '{concepto}' aplicado (es conservador) pero sin respaldo pleno: "
+                         f"{', '.join(problemas)}")
+    return rech, notas
+
+
 def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] | None = None,
               pack: dict | None = None, ultimo_filing_periodico: date | None = None,
               hoy: date | None = None, delta_sin_web: bool = False,
@@ -476,6 +530,19 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         notas.append("probabilidades DEFAULT (25/50/25 o 30/45/25) sin ancla de tasa base — son juicio, no "
                      "frecuencia empírica; anclá a una tasa base (ciclos del sector / hit-rate de guías) o declaralo")
 
+    # Auditoría tanda 2 (IA1 §5 + IA2 #3): ¿de DÓNDE sale cada probabilidad? Distingue tasa base comprobada (fila de
+    # tasas_base) / juicio fundamentado (justificación escrita) / sin evidencia — las TRES, incluido el BEAR, que es la
+    # que más mueve el E[V] y la que ninguno de los seis memos de la tanda 2 anclaba. NOTA (igual que el bull sin
+    # ancla): el PM pondera igual; sabe cuál es frecuencia empírica y cuál es juicio.
+    notas.extend(notas_probabilidades(dossier.escenarios))
+
+    # Auditoría tanda 2 (punto 1): ajustes del balance inicial declarados FUERA del FCF. Uno que SUBE el valor
+    # (caja_adicional) necesita respaldo verificable — filing o comunicado de la empresa, y (si hay memo) su ancla
+    # textual en el memo; sin eso la ficha NO lo aplica. Los que BAJAN el valor se aplican igual (conservador) con nota.
+    rechazados, notas_aj = revisar_ajustes_balance(getattr(dossier, "ajustes_balance", None) or [],
+                                                   memo=getattr(dossier, "memo", None))
+    notas.extend(notas_aj)
+
     # B6 parte 2 (triangulación 2026-12-09): un DELTA que no hizo NINGUNA búsqueda web no pudo re-verificar la
     # frescura (8-K/noticias nuevas) → no puede certificar PASS. Degrada a REVIEW (no FAIL: la tesis previa sigue,
     # pero sin confirmar lo nuevo). Caza el caso EME/ICHR: deltas que salían PASS arrastrando el deep anterior.
@@ -549,4 +616,5 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
 
     return VerificationReport(meta=meta, ticker=dossier.ticker, checks=checks,
                               veredicto=veredicto, flags_supervivencia=flags, motivos=motivos, notas=notas,
-                              central_numerico_sin_verificar=central_num_sin_verif)
+                              central_numerico_sin_verificar=central_num_sin_verif,
+                              ajustes_rechazados=rechazados)

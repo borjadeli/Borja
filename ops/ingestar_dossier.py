@@ -113,7 +113,8 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, citas: list[d
                      "(P1.2) no corrió → una cita fabricada no se habría cazado. Para paridad con BORJA, ingerir con --citas.")
     f = escribir_ficha_desde_dossier(ticker, dossier, verif.veredicto, datos=datos,
                                      notas=notas,
-                                     central_sin_verificar=bool(getattr(verif, "central_numerico_sin_verificar", False)))
+                                     central_sin_verificar=bool(getattr(verif, "central_numerico_sin_verificar", False)),
+                                     ajustes_rechazados=list(getattr(verif, "ajustes_rechazados", None) or []))
     res = {**out, "estado_ficha": (f.estado if f else None),
            "zona": (f.latido.zona if (f and f.latido) else None),
            "datos_conflicted": (f.datos_conflicted if f else None)}

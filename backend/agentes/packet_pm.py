@@ -35,6 +35,8 @@ class ResumenPosicion:
     notas_verificador: list[str] = field(default_factory=list)   # observaciones que NO gatean (procedencia no ideal, etc.) → contexto para el PM
     motivos_revision: list[str] = field(default_factory=list)    # POR QUÉ la ficha no es comprable (EN_REVISION/conflicted)
     verificacion: str | None = None     # nivel de verificación (IA1 tanda 2 §10): "PASS · 3/8 números vs filing"
+    lineas_puente: list[str] = field(default_factory=list)   # auditoría tanda 2 (puntos 1+4): ajustes de balance
+                                        # declarados + si la zona depende de pocos puntos de P(bear). Las calcula el código.
 
 
 @dataclass
@@ -81,7 +83,19 @@ def _resumen_de_ficha(f, *, peso: float) -> ResumenPosicion:
         variant=getattr(f, "variant", None),
         contexto_sectorial_legacy=bool(getattr(f, "contexto_sectorial_legacy", False)),
         notas_verificador=list(getattr(f, "notas_verificador", []) or []),
-        motivos_revision=_motivos_no_comprable(f))
+        motivos_revision=_motivos_no_comprable(f), lineas_puente=_lineas_puente(f))
+
+
+def _lineas_puente(f) -> list[str]:
+    from backend.agentes.ficha import sensibilidad_prob_bear, texto_ajustes_balance
+    out = []
+    try:
+        for t in (texto_ajustes_balance(f), sensibilidad_prob_bear(f)):
+            if t:
+                out.append(t)
+    except Exception:  # noqa: BLE001 — una línea informativa no tumba el packet
+        pass
+    return out
 
 
 def _motivos_no_comprable(f) -> list[str]:
@@ -349,6 +363,8 @@ def render_packet(pack: PaquetePM) -> str:
             L.append(lv)
         for nota in (r.notas_verificador or []):
             L.append(f"    ⓘ obs. Verificador: {nota}")
+        for lp in (getattr(r, "lineas_puente", None) or []):
+            L.append(f"    ⚖ {lp}")
     if pack.banca_en_zona:
         L.append("\nBANCA EN ZONA DE COMPRA (candidatas a entrada, tesis vigente — con tesis, pérdida bear y falsador):")
         for r in pack.banca_en_zona:
@@ -366,6 +382,8 @@ def render_packet(pack: PaquetePM) -> str:
                 L.append(f"    falsador: {r.falsador}")
             for nota in (r.notas_verificador or []):
                 L.append(f"    ⓘ obs. Verificador: {nota}")
+            for lp in (getattr(r, "lineas_puente", None) or []):
+                L.append(f"    ⚖ {lp}")
     if pack.radar:
         L.append("\nRADAR (fichas VIGENTE fuera de zona de compra — cuánto falta para entrar, ordenado por cercanía):")
         for r in pack.radar:
@@ -377,6 +395,8 @@ def render_packet(pack: PaquetePM) -> str:
                      + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else "") + _vtxt(r))
             for nota in (r.notas_verificador or []):
                 L.append(f"    ⓘ obs. Verificador: {nota}")
+            for lp in (getattr(r, "lineas_puente", None) or []):
+                L.append(f"    ⚖ {lp}")
     if pack.fichas_no_comprables:
         L.append("\nFICHAS NO COMPRABLES HOY (tienen deep y ficha, pero el candado NO deja abrir posición — leé el "
                  "MOTIVO; su valuación puede NO ser limpia, no la uses para sizar). SOLICITAR_DEEP re-hace el ANÁLISIS: "
@@ -401,6 +421,8 @@ def render_packet(pack: PaquetePM) -> str:
                 L.append(f"    falsador: {r.falsador}")
             for nota in (r.notas_verificador or []):
                 L.append(f"    ⓘ obs. Verificador: {nota}")
+            for lp in (getattr(r, "lineas_puente", None) or []):
+                L.append(f"    ⚖ {lp}")
     if pack.oportunidades_top:
         L.append("\nOPORTUNIDADES NUEVAS (sin ficha, abajo del corte de auto-deep) — si alguna te interesa, "
                  "SOLICITAR_DEEP (no se puede comprar sin ficha):")

@@ -186,7 +186,8 @@ class RunnerSemanal:
                     d.ticker, d.dossier, vered,
                     datos=(self.datos_fn(d.ticker, as_of=hoy) if vered != "fail" else None),
                     notas=list(getattr(d.verif, "notas", []) or []),
-                    central_sin_verificar=bool(getattr(d.verif, "central_numerico_sin_verificar", False)))
+                    central_sin_verificar=bool(getattr(d.verif, "central_numerico_sin_verificar", False)),
+                    ajustes_rechazados=list(getattr(d.verif, "ajustes_rechazados", None) or []))
                 n += 1
             except Exception as e:  # noqa: BLE001 — una ficha que falla no tumba el ciclo
                 _log.warning("no pude escribir ficha de %s: %s", getattr(d, "ticker", "?"), e)

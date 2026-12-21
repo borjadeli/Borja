@@ -56,7 +56,8 @@ class StoreFichas:
 
 def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos: dict | None = None,
                                  notas: list[str] | None = None, central_sin_verificar: bool = False,
-                                 store: "StoreFichas | None" = None) -> Ficha | None:
+                                 store: "StoreFichas | None" = None,
+                                 ajustes_rechazados: list[int] | None = None) -> Ficha | None:
     """UN solo camino de creación de ficha (r12 #5), para la cola Y el comité semanal. PASS/REVIEW → backfill +
     set; FAIL → ficha ROTA (si existía una previa, para NO comprometer capital con una tesis que no pasó).
     Devuelve la Ficha resultante (o la ROTA/None en FAIL). Persiste el store."""
@@ -87,7 +88,8 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
                                # 4b (auditoría 2026-11-27): sin esto la ficha queda con conocido_hasta=None → el poller
                                # la marca EN_REVISION ante cualquier filing (incluido el 10-Q que el dossier acaba de leer).
                                conocido_hasta=datos.get("conocido_hasta"),
-                               datos_conflicted=conflicted, motivos_datos=motivos_datos)
+                               datos_conflicted=conflicted, motivos_datos=motivos_datos,
+                               ajustes_rechazados=ajustes_rechazados)
     # observaciones que NO gatean → viajan al PM como contexto. EXTIENDE (no reemplaza): el backfill puede haber
     # dejado notas (p.ej. puente↔memo pesimista, auditoría IA2) que deben sobrevivir junto a las del Verificador.
     f.notas_verificador = list(getattr(f, "notas_verificador", None) or []) + list(notas or [])
@@ -125,7 +127,8 @@ def backfill_fichas(cache_entries: dict, *, datos_fn: Callable[[str], dict | Non
             precio=datos.get("precio"), cuello=datos.get("cuello"), cobertura=datos.get("cobertura", "FULL"),
             conocido_hasta=datos.get("conocido_hasta"), datos_conflicted=bool(datos.get("datos_conflicted")),
             motivos_datos=list(datos.get("motivos_conflicted") or []),
-            caja=datos.get("caja"), dossier_id=getattr(e, "hash", None), hoy=hoy, **pol)
+            caja=datos.get("caja"), dossier_id=getattr(e, "hash", None), hoy=hoy,
+            ajustes_rechazados=list(getattr(getattr(e, "verif", None), "ajustes_rechazados", None) or []), **pol)
         if store is not None:
             store.set(f)
         fichas.append(f)

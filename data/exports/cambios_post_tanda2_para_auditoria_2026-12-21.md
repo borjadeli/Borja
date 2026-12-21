@@ -1,6 +1,6 @@
 # Cambios hechos después de la auditoría tanda 2 — para revisar junto con la tanda 3
 
-Fecha: 2026-12-21 · rama `destete-v2-fase3` · commits 24db96c → 2c4c9e4 (locales).
+Fecha: 2026-12-21 · rama `destete-v2-fase3` · commits 24db96c → (ver git log) (locales).
 
 ## A revisar con atención: cambios que mueven NÚMEROS que ve el PM
 
@@ -115,8 +115,53 @@ nombres? ¿conviene anonimizar el ejemplo de LMND del prompt del Analista?
 - con pedidos pendientes y una tanda que cerró algo, la siguiente arranca a los ~10';
 - el PM NO aparece en el log del goteo; aparece en el del ciclo diario, una vez, si algún deep quedó en COMPRA.
 
+## Salida del Analista: ajustes de balance fuera del FCF + fundamento de las probabilidades (puntos 1 y 4)
+
+Cambia el FORMATO del dossier (campos nuevos, opcionales: los dossiers viejos siguen igual). Los prompts cambian; la
+versión sigue con el prefijo del marco sectorial (no marca nada como legacy, no dispara re-deeps).
+
+13. **Ajustes del balance inicial en un campo propio (`ajustes_balance`)**, no dentro de `fcf_cumulative`.
+   - Tres tipos: `caja_no_disponible` (float regulado, restringida, garantías → sube la deuda neta) ·
+     `caja_adicional` (emisión posterior al cierre → baja la deuda neta, suma acciones) · `pasivo_tipo_deuda`
+     (earn-outs, leasing financiero fuera de la deuda → sube la deuda neta). Monto positivo; el signo lo da el tipo.
+   - El código los aplica UNA vez a la deuda neta de hoy, igual en los tres escenarios.
+   - No se aplica, y la ficha queda EN_REVISION: monto negativo (error de signo: se rechaza, no se corrige) o caja no
+     disponible mayor que la caja del pack (escala).
+   - El Verificador revisa cada componente: una `caja_adicional` (sube el valor) se aplica solo con fuente de filing o
+     comunicado Y su frase textual en el memo (`ancla_memo`, primera ancla del doc 101). Los que bajan el valor se
+     aplican siempre (conservador), con nota si les falta respaldo.
+   - El PM ve una línea "⚖ ajustes del balance inicial" con cada componente y si se aplicó.
+   - Verificado con los dossiers reales: sacar el ajuste del FCF y declararlo aparte da el MISMO E[V] (OSCR $26,95 y
+     HIMS $14,62, misma zona). Cambia lo que se ve, no el número. Las fichas actuales no cambian hasta su próximo deep.
+   *Preguntas:* ¿los tres tipos cubren los casos (OSCR/IREN/HIMS/LMND) o falta alguno (p.ej. escrow neteado contra la
+   deuda que garantiza, que IA2 consideró defendible)? ¿Es correcto exigir ancla en el memo solo a lo que sube el valor?
+
+14. **Fundamento de las TRES probabilidades (`justificacion_prob`), incluida la del bear.**
+   - El método pide tasa base del modo de falla del bear + cómo se traslada la tasa base al caso concreto; para
+     cíclicas, contrastar el bear con la peor valuación real del ciclo.
+   - El Verificador deja una nota por dossier: cada probabilidad es `tasa base <id>` / `juicio fundamentado` /
+     `SIN fundamento`, más una nota aparte si la P(bear) no tiene fundamento. NOTA, no bloquea (como el bull sin ancla).
+     Aclara cuando la fila de la tabla de tasas base no está verificada contra su fuente (hoy: ninguna).
+   - Sobre los dossiers reales reproduce lo que vio IA2: OSCR y HIMS → bull con tasa base sin traslado explicado,
+     base y bear SIN fundamento.
+   *Pregunta:* ¿la nota alcanza o el bear sin fundamento debería pasar el dossier a REVIEW?
+
+15. **Sensibilidad a P(bear) en el packet del PM** (se calcula con el precio del día, no queda vieja).
+   - Mueve 10 puntos entre base y bear; si la ZONA cambia, el PM ve "⚖ la zona depende de ±10pp de P(bear)…".
+   - Calibración sobre las 13 fichas reales: con ±5pp no cambiaba ninguna; con ±10pp marca 2 — HIMS (RECORTE ↔
+     MANTENER, el caso de IA1) e ICHR (COMPRA → MANTENER con P(bear) 35%: es el nombre que el PM propuso y el
+     Auditor objetó).
+   *Pregunta:* ¿10pp es el umbral correcto, o debería depender de si la P(bear) tiene fundamento?
+
+**Qué mirar en los primeros deeps con el formato nuevo:**
+- en OSCR/LMND/IREN/HIMS: `fcf_cumulative` ya no incluye el ajuste y aparece en `ajustes_balance` con fuente;
+- `valor_accion_memo` del Analista y el E[V] del puente siguen coincidiendo (si no, el ajuste quedó en los dos lados);
+- cuántos escenarios traen `justificacion_prob` y si la P(bear) deja de ser 30/35 en todos;
+- que ningún ajuste legítimo de caja adicional quede rechazado por un ancla mal copiada del memo.
+
 ## Pendiente (no hecho)
 
-Puntos 1 y 4 (ajustes de balance fuera de `fcf_cumulative` y ancla de P(bear): tocan la salida del Analista),
-10 (test de anclaje). Hechos después de la primera versión de este anexo: 7 (nombres vendidos vuelven a la mesa,
-39f256d) y 8 (5b/5c/8b/8c).
+Del doc 101 P0 queda: campos de juicio NULABLES (hoy `metrica_terminal`, `multiplo_salida`, `prob`, clasificación
+son obligatorios → la extracción puede inventar) y anclas en el resto de los campos de juicio; y el gate de fidelidad
+con memos congelados (necesita crédito + host). Hechos después de la primera versión de este anexo: 7 (nombres
+vendidos vuelven a la mesa, 39f256d), 8 (5b/5c/8b/8c), 10 (test de anclaje) y 1+4 (13-15).

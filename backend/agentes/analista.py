@@ -147,8 +147,12 @@ def _emitir_dossier_schema() -> dict:
         "anios": {"type": "integer"},
         "prob": {"type": "number"},
         "ancla_tasa_base": {"type": ["string", "null"]},   # D3: id de fila de tasas base, o "sin_muestra"
+        # auditoría tanda 2: de dónde sale ESTA prob (tasa base + traslado al caso, o juicio + evidencia). null si
+        # el memo no la fundamenta — no inventar.
+        "justificacion_prob": {"type": ["string", "null"]},
         # cash bridge por escenario (doc 83 F1): fuentes y usos hasta el año terminal, en USD. 0 si no aplica.
-        "fcf_cumulative": {"type": "number"},              # FCF acumulado a T (incluye CAPEX; negativo = quema)
+        "fcf_cumulative": {"type": "number"},              # FCF acumulado a T (incluye CAPEX; negativo = quema).
+                                                           # SOLO flujo futuro: ajustes del balance de hoy → ajustes_balance
         "new_equity_proceeds": {"type": "number"},         # caja neta por emisión primaria
         "new_equity_shares": {"type": "number"},           # acciones nuevas emitidas
         "new_debt": {"type": "number"}, "debt_repaid": {"type": "number"},
@@ -167,6 +171,15 @@ def _emitir_dossier_schema() -> dict:
         "potential_shares": {"type": "number"}, "en_deuda_xbrl": {"type": "boolean"},
         "liq_preference": {"type": "number"}, "strike": {"type": ["number", "null"]},
         "hedge_cap": {"type": ["number", "null"]}, "mandatory": {"type": "boolean"}, "cita": _S,
+    })
+    # auditoría tanda 2 (punto 1): ajustes del balance de HOY, fuera del FCF; el código los aplica una vez.
+    ajuste_balance = _obj({
+        "concepto": _S,
+        "tipo": {"type": "string", "enum": ["caja_no_disponible", "caja_adicional", "pasivo_tipo_deuda"]},
+        "monto_usd": {"type": "number"},                   # USD absolutos, POSITIVO (el signo lo da el tipo)
+        "acciones": {"type": "number"},                    # acciones emitidas asociadas (caja_adicional por ATM), si no 0
+        "fecha": {"type": ["string", "null"]}, "source_url": _S, "cited_text": _S,
+        "ancla_memo": {"type": ["string", "null"]},        # frase TEXTUAL del memo que lo declara
     })
     # bloque económico ESTRUCTURADO (P1 doc 91 §7/§8) — el eje que el harness/sombra CONSUME (no extrae de narrativa).
     # El código PROPONE el arquetipo; el Analista lo CONFIRMA/override y emite la métrica obligatoria + los insumos de
@@ -215,6 +228,7 @@ def _emitir_dossier_schema() -> dict:
         "invertibilidad": invertibilidad,
         "escenarios": {"type": "array", "items": escenario_val},
         "instrumentos": {"type": "array", "items": instrumento},
+        "ajustes_balance": {"type": "array", "items": ajuste_balance},
         "factores_carga": {"type": "array", "items": _obj({   # F4: drivers comunes con intensidad
             "factor": _S, "intensidad": {"type": "number"}})},
         "caja_neta_terminal": {"type": ["number", "null"]},

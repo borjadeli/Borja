@@ -127,6 +127,9 @@ class Ficha:
                                         # (procedencia no ideal, etc.) → viajan al PM como CONTEXTO; el PM decide (operador 2026-12-17)
     contexto_sectorial_legacy: bool = False   # doc 99: dossier anterior al marco sectorial (posición en 'cuello', NO en
                                         # sector/cadena de valor) → el PM lo trata con cautela y puede pedir re-deep
+    # auditoría tanda 2 (punto 1): ajustes EXPLÍCITOS del balance inicial que declaró el Analista (fuera del FCF), con
+    # si se aplicaron a `deuda_neta`/`acciones`/`caja` y por qué no. Se muestran al PM. Vacío = ninguno / legacy.
+    ajustes_balance: list[dict] = field(default_factory=list)
     motivos_revision: list[str] = field(default_factory=list)   # POR QUÉ quedó datos_conflicted / EN_REVISION (cada
                                         # regla que la marcó deja su motivo) → el PM lo ve en el packet (2026-12-21:
                                         # antes la ficha decía "EN_REVISION" sin decir por qué)
@@ -453,12 +456,58 @@ _METRICAS_FALSADOR_PACK = {"revenue", "revenue_q", "cash", "liquidez", "operatin
 _METRICAS_FALSADOR_FLUJO = {"revenue", "revenue_q", "operating_income_loss", "gross_profit", "fcf"}
 
 
+def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja: float | None,
+                            rechazados: list[int] | None = None) -> tuple[float, float, float | None, list[dict], list[str]]:
+    """Aplica UNA vez los `ajustes_balance` del Analista a la foto de HOY (auditoría tanda 2, punto 1):
+    caja_no_disponible → +deuda neta, −caja · caja_adicional → −deuda neta, +caja, +acciones · pasivo_tipo_deuda →
+    +deuda neta. NO se aplica: (a) un ajuste que SUBE el valor sin fuente trazable (`rechazados`, del Verificador);
+    (b) caja no disponible que en total SUPERA la caja del pack (no puede haber más caja retenida que caja: error de
+    escala → no se ajusta, se marca para reconciliar). Devuelve (deuda_neta, acciones, caja, registro, motivos)."""
+    aj = list(getattr(dossier, "ajustes_balance", None) or [])
+    rech = set(rechazados or [])
+    no_disp = sum(max(0.0, float(getattr(a, "monto_usd", 0.0) or 0.0)) for a in aj
+                  if getattr(a, "tipo", "") == "caja_no_disponible")
+    escala_mala = caja is not None and no_disp > max(0.0, caja) * 1.05 + 1.0
+    registro: list[dict] = []
+    motivos: list[str] = []
+    for i, a in enumerate(aj):
+        tipo, monto = getattr(a, "tipo", ""), float(getattr(a, "monto_usd", 0.0) or 0.0)
+        acc_extra = float(getattr(a, "acciones", 0.0) or 0.0)
+        aplicado, motivo = True, None
+        if monto < 0 or acc_extra < 0:
+            aplicado, motivo = False, "monto/acciones NEGATIVOS (el signo lo da el tipo): error de extracción"
+            motivos.append(f"ajuste de balance '{getattr(a, 'concepto', '')[:60]}' con signo inválido → no se "
+                           "aplicó; re-extraer (doc 101: rechazar, no corregir)")
+        elif i in rech:
+            aplicado, motivo = False, "sube el valor sin respaldo verificable (Verificador)"
+        elif tipo == "caja_no_disponible" and escala_mala:
+            aplicado, motivo = False, "la caja no disponible total supera la caja del pack (probable error de escala)"
+        if aplicado:
+            if tipo == "caja_no_disponible":
+                deuda_neta += monto
+                caja = None if caja is None else caja - monto
+            elif tipo == "caja_adicional":
+                deuda_neta -= monto
+                caja = None if caja is None else caja + monto
+                acciones += acc_extra
+            elif tipo == "pasivo_tipo_deuda":
+                deuda_neta += monto
+        registro.append({"concepto": getattr(a, "concepto", ""), "tipo": tipo, "monto_usd": monto,
+                         "acciones": acc_extra, "aplicado": aplicado, "motivo": motivo,
+                         "source_url": getattr(a, "source_url", None)})
+    if escala_mala:
+        motivos.append(f"caja no disponible declarada (${no_disp / 1e6:,.0f}M) mayor que la caja del pack "
+                       f"(${(caja or 0.0) / 1e6:,.0f}M) → no se aplicó; reconciliar la escala")
+    return deuda_neta, acciones, caja, registro, motivos
+
+
 def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones: float, precio: float | None,
                            cuello: str | None = None, nivel: str = "BANCA", cobertura: str = "FULL",
                            visto_hasta: str | None = None, conocido_hasta: str | None = None,
                            datos_conflicted: bool = False, caja: float | None = None,
                            dossier_id: str | None = None, hoy: date | None = None,
-                           motivos_datos: list[str] | None = None, **pol) -> Ficha:
+                           motivos_datos: list[str] | None = None, ajustes_rechazados: list[int] | None = None,
+                           **pol) -> Ficha:
     """Construye la ficha desde un Dossier ya cacheado ($0). Reloj lento = escenarios/clase/falsador del dossier;
     reloj rápido = calculado con el precio actual. `dossier` = schemas.Dossier (o stub con los mismos campos)."""
     hoy = hoy or date.today()
@@ -529,6 +578,13 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
             datos_conflicted = True
             motivos.append(f"deuda del inventario del Analista (${d_inv/1e6:,.0f}M) >20% sobre la del pack "
                            f"(${d_pack_gross/1e6:,.0f}M) → se usó la mayor; reconciliar")
+    # auditoría tanda 2 (punto 1): ajustes EXPLÍCITOS del balance inicial (fuera del FCF), aplicados una vez, después
+    # de la reconciliación de deuda (que razona sobre la deuda del pack) y antes del puente.
+    deuda_neta, acciones, caja, ajustes_reg, _mot_aj = aplicar_ajustes_balance(
+        dossier, deuda_neta=deuda_neta, acciones=acciones, caja=caja, rechazados=ajustes_rechazados)
+    if _mot_aj:
+        datos_conflicted = True
+        motivos.extend(_mot_aj)
     # P0.3 (doc 101): si el memo del Turno 1 se truncó o no cerró COMPROMISOS, los campos estructurados pueden no
     # reflejar el análisis completo → la ficha NO debe figurar como valuación limpia/comprable. Cae en el carril
     # datos_conflicted (nace EN_REVISION, el packet la marca "NO entrada", el candado la excluye de comprable).
@@ -586,6 +642,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=fdeep,
         datos_conflicted=datos_conflicted, extraccion_incompleta=extraccion_incompleta,
         contexto_sectorial_legacy=legacy_sector, motivos_revision=list(dict.fromkeys(motivos)),
+        ajustes_balance=ajustes_reg,
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
         variant=(_variant_a_dict(getattr(dossier, "variant", None))),
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])
@@ -655,6 +712,56 @@ def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, 
         ficha.puente, ficha.gatillos, ficha.latido = res
         ficha.bajo_caja = bajo_caja_neta(ficha.puente.e_v, ficha.deuda_neta, ficha.acciones)
     return ficha
+
+
+def sensibilidad_prob_bear(ficha: Ficha, *, delta: float = 0.10) -> str | None:
+    """¿La conclusión depende de unos pocos puntos de P(bear)? (auditoría tanda 2: IA1 §5 "pedir revisión cuando la
+    conclusión dependa de unos pocos puntos de probabilidad", IA2 #3 "diez puntos de P(bear) mueven el retorno 2-4
+    puntos por año"). Mueve `delta` de probabilidad entre base y bear (o bull si no hay base) y recalcula la zona con
+    el precio de la ficha. 10pp = la incertidumbre honesta de una P(bear) que es juicio (medido 2026-12-21 sobre las 13
+    fichas: ±5pp no movía ninguna; ±10pp marca HIMS RECORTE↔MANTENER e ICHR COMPRA→MANTENER). Devuelve un texto
+    SOLO si la zona cambia; None si es robusta o faltan insumos. Es INFORMACIÓN para el PM (que juzga si la P(bear)
+    está bien fundada), no un gate."""
+    p, lat = ficha.puente, ficha.latido
+    if p is None or lat is None or not p.precio:
+        return None
+    esc = {e.nombre: e for e in ficha.escenarios}
+    bear = esc.get("bear")
+    contra = esc.get("base") or esc.get("bull")
+    if bear is None or contra is None or bear.prob is None or contra.prob is None:
+        return None
+    from dataclasses import replace
+    out = []
+    for signo in (+1, -1):
+        d = signo * delta
+        if bear.prob + d < 0 or contra.prob - d < 0:
+            continue
+        movidos = [replace(e, prob=(e.prob + d if e is bear else e.prob - d if e is contra else e.prob))
+                   for e in ficha.escenarios]
+        res = calcular_puente(movidos, precio=p.precio, deuda_neta=ficha.deuda_neta, acciones=ficha.acciones,
+                              dilucion_total=ficha.dilucion_total, clase=ficha.clase_d4,
+                              instrumentos=ficha.instrumentos)
+        if res is not None and res[2].zona != lat.zona:
+            out.append(f"con P(bear) {bear.prob + d:.0%} sería {res[2].zona} (ret_esp {res[0].retorno_esperado:.1%})")
+    if not out:
+        return None
+    return (f"la zona depende de ±{delta * 100:.0f}pp de P(bear) (hoy {bear.prob:.0%} → {lat.zona}, ret_esp "
+            f"{p.retorno_esperado:.1%}): " + "; ".join(out) + " — juzgá si la P(bear) está fundamentada")
+
+
+def texto_ajustes_balance(ficha: Ficha) -> str | None:
+    """Línea para el PM con los ajustes del balance inicial que declaró el Analista (auditoría tanda 2, punto 1)."""
+    aj = list(getattr(ficha, "ajustes_balance", None) or [])
+    if not aj:
+        return None
+    signo = {"caja_no_disponible": "−", "caja_adicional": "+", "pasivo_tipo_deuda": "−"}
+    partes = []
+    for a in aj:
+        t = f"{signo.get(a.get('tipo'), '?')}${(a.get('monto_usd') or 0.0) / 1e6:,.0f}M {a.get('concepto', '')[:70]}"
+        if not a.get("aplicado", True):
+            t += f" [NO aplicado: {a.get('motivo')}]"
+        partes.append(t)
+    return "ajustes del balance inicial (fuera del FCF, sobre la deuda neta de hoy): " + " · ".join(partes)
 
 
 def bajo_caja_neta(e_v: float, deuda_neta: float, acciones: float) -> bool:

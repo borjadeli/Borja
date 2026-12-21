@@ -119,6 +119,9 @@ class EscenarioValuacion(BaseModel):
     anios: int = Field(ge=1)
     prob: float = Field(ge=0, le=1)
     ancla_tasa_base: str | None = None        # D3: id de fila de tasas_base que ancla esta prob (o "sin_muestra")
+    # auditoría tanda 2 (IA1 §5 + IA2 #3): DE DÓNDE sale ESTA probabilidad — tasa base + cómo se traslada al caso, o
+    # juicio con la evidencia que lo sostiene. Las TRES, incluido el BEAR (la que más mueve el E[V]). None = legacy.
+    justificacion_prob: str | None = None
     # Cash bridge por escenario (doc 83 F1): HIPÓTESIS de fuentes y usos hasta el año terminal. En USD. El código
     # hace la contabilidad (deuda/acciones terminales); el analista solo estima los flujos. 0 si no aplica.
     fcf_cumulative: float = 0.0              # FCF operativo acumulado a T (incluye CAPEX de mantenimiento; negativo = quema)
@@ -133,6 +136,22 @@ class EscenarioValuacion(BaseModel):
     # compara contra el puente determinista de la ficha; si difieren >5% la extracción perdió un flujo (dilución del
     # convertible, FCF, recompra) o los datos no cuadran (acciones/deuda) → la ficha se marca conflicted. None = legacy.
     valor_accion_memo: float | None = None
+
+
+class AjusteBalance(BaseModel):
+    """Corrección EXPLÍCITA de la foto de HOY del puente (auditoría tanda 2, IA1+IA2 punto 1). Antes se metía dentro
+    de `fcf_cumulative` (OSCR −$6.579M de float regulado, IREN +$2.565M de caja restringida/ATM/leasing, HIMS −$734M de
+    pasivos de adquisición) → el campo dejaba de ser FCF y ni el PM ni el Verificador veían el ajuste. El código lo
+    aplica UNA vez a la deuda neta / acciones de hoy. `monto_usd` es POSITIVO: el signo lo da el `tipo`."""
+    concepto: str                                     # "capital regulado de las subsidiarias aseguradoras"
+    tipo: Literal["caja_no_disponible", "caja_adicional", "pasivo_tipo_deuda"]
+    monto_usd: float                                  # dólares ABSOLUTOS, POSITIVO. Un negativo NO se aplica y la
+                                                      # ficha queda EN_REVISION (doc 101 §3.2: rechazar, no corregir el signo)
+    acciones: float = 0.0                             # acciones emitidas asociadas (p.ej. ATM posterior al cierre)
+    fecha: str | None = None                          # fecha del saldo (YYYY-MM-DD)
+    source_url: str | None = None                     # filing / comunicado que respalda el monto
+    cited_text: str | None = None
+    ancla_memo: str | None = None                     # doc 101 ANCLA: frase TEXTUAL del memo que lo declara
 
 
 class Catalizador(BaseModel):
@@ -316,6 +335,8 @@ class Dossier(BaseModel):
     # = dossier legacy / sin puente (→ el inverso da UNKNOWN y D4 lo trata como máx. especulativa).
     escenarios: list[EscenarioValuacion] = Field(default_factory=list)
     instrumentos: list[InstrumentoCapital] = Field(default_factory=list)   # inventario de capital (doc 83 F2)
+    # auditoría tanda 2 (punto 1): ajustes del balance inicial, FUERA del FCF, con cita. Vacío = ninguno / legacy.
+    ajustes_balance: list[AjusteBalance] = Field(default_factory=list)
     factores_carga: list[CargaFactor] = Field(default_factory=list)        # drivers comunes (doc 83 F4)
     caja_neta_terminal: float | None = None        # caja − deuda estimada del año terminal (equity = EV + esto)
     dilucion_esperada_pct: float | None = None     # dilución acumulada al terminal (PISO determinista de Tier A)
@@ -379,6 +400,9 @@ class VerificationReport(BaseModel):
     # CENTRAL NUMÉRICO (ingresos/caja/deuda/acciones con valor_num) de fuente no-primaria y SIN contraste XBRL no es
     # verificable → la ficha NO debe salir VIGENTE (caso SHMD). No cambia el veredicto; marca la ficha conflicted.
     central_numerico_sin_verificar: bool = False
+    # auditoría tanda 2 (punto 1): índices de `ajustes_balance` que SUBEN el valor (caja_adicional) sin fuente trazable
+    # → la ficha NO los aplica (un número sin respaldo no puede inflar la valuación). Los que bajan el valor se aplican.
+    ajustes_rechazados: list[int] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- 7. PM

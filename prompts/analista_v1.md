@@ -216,7 +216,9 @@ precio implica (expectations investing). Reglas (doc 74 D1):
   ABSOLUTOS. El determinismo evoluciona la deuda y las acciones con estos flujos; vos **NO** escribís la deuda ni
   las acciones terminales — solo las hipótesis económicas:
   - `fcf_cumulative`: FCF operativo ACUMULADO hasta T (incluí el CAPEX; **negativo = quema**). Generadora → positivo
-    (baja deuda); la que quema → negativo (consume caja / necesita financiarse).
+    (baja deuda); la que quema → negativo (consume caja / necesita financiarse). **SOLO flujo futuro:** una
+    corrección del balance de HOY (caja regulada/restringida, caja de una emisión posterior al cierre, pasivos tipo
+    deuda) NO va acá — va en `ajustes_balance` (abajo). Si el memo la metió en el FCF, sacala del FCF y declarala ahí.
   - `new_equity_proceeds` + `new_equity_shares`: si para llegar al terminal necesita emitir, la caja que entra **Y**
     las acciones que emite — las dos juntas, nunca una sin la otra.
   - `new_debt` / `debt_repaid` / `distributions`: deuda nueva / repagada y la CAJA total que sale por dividendos+recompras.
@@ -228,6 +230,20 @@ precio implica (expectations investing). Reglas (doc 74 D1):
     NO queda intacta — las plantas ya están en la `metrica_terminal`. Si el FCF ya baja la deuda, NO reduzcas además
     acciones por recompras. En el `bear`, si necesita más caja de la que tiene, mostralo en `new_equity`/`new_debt`;
     si no hay financiamiento plausible, el bear puede valer poco o **cero**.
+- **AJUSTES DEL BALANCE INICIAL (`ajustes_balance`, auditoría tanda 2)** — lista, vacía si el memo dice "ninguno".
+  El código los aplica UNA vez a la deuda neta de hoy (igual en los tres escenarios). Por ajuste:
+  - `concepto` (qué es) · `tipo`: `caja_no_disponible` (caja que el accionista no puede usar: capital regulado,
+    restringida, garantías → sube la deuda neta) · `caja_adicional` (caja que el pack no ve: emisión posterior al
+    cierre → baja la deuda neta; poné en `acciones` las acciones emitidas) · `pasivo_tipo_deuda` (pasivos de
+    adquisición/earn-outs, leasing financiero que no está en la deuda → sube la deuda neta).
+  - `monto_usd` en DÓLARES ABSOLUTOS y **POSITIVO** (el signo lo da el `tipo`; un negativo no se aplica y deja la
+    ficha EN_REVISION). `fecha` del saldo, `source_url` + `cited_text` del filing o comunicado.
+  - `ancla_memo`: la frase **TEXTUAL** del memo que lo declara (copiada tal cual, sin parafrasear). Una
+    `caja_adicional` sin fuente de filing/comunicado o sin ancla en el memo NO se aplica (sube el valor sin respaldo).
+- **Fundamento de CADA probabilidad (`justificacion_prob`, en los tres escenarios, incluido el BEAR):** 1-2 frases
+  del memo con la tasa base y cómo se traslada al caso, o "juicio propio" + la evidencia. Si el memo no fundamenta
+  una probabilidad, dejá `justificacion_prob` en `null` — no la inventes (el Verificador muestra al PM cuál es
+  frecuencia empírica y cuál juicio).
 - `dilucion_esperada_pct` = dilución SBC/baseline acumulada al terminal (fallback si no diferenciás por escenario);
   el PISO lo da el determinismo (gap de financiamiento / precio), vos podés ponerla MÁS alta, nunca más baja.
 - **INVENTARIO DE INSTRUMENTOS (`instrumentos`, doc 83 F2) — listá cada instrumento de capital material con cita
@@ -262,7 +278,8 @@ precio implica (expectations investing). Reglas (doc 74 D1):
   para esquivar el cap por factor.
 - Las `prob` son tu juicio, no frecuencias calibradas. Si no podés dar un puente defendible, dejá `escenarios`
   vacío (el sistema lo tratará como UNKNOWN / tamaño de opción) — mejor vacío que inventar números.
-- **Anclá la P(bull) a una TASA BASE (D3):** en el escenario `bull`, poné `ancla_tasa_base` = la **id** de la
+- **Anclá la P(bull) a una TASA BASE (D3)** (y también la del base y la del bear si alguna fila corresponde a su
+  modo de éxito/falla): en el escenario `bull`, poné `ancla_tasa_base` = la **id** de la
   fila de la tabla de tasas base que mejor corresponde a lo que el bull exige (p.ej. sostener cierto CAGR, FOAK
   en fecha, captura del líder). Si de verdad ninguna aplica, poné `"sin_muestra"` (es juicio explícito). **No
   cites libros de memoria** — usá SOLO las ids de la tabla provista. La P(bull) no debería superar 2x la tasa

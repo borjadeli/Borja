@@ -126,7 +126,8 @@ def _deep_real_nombre(ticker: str, *, ciego: bool = False) -> dict:
     datos = _datos_de_pack(ticker, as_of=hoy) or {}
     f = escribir_ficha_desde_dossier(ticker, r.dossier, verif.veredicto, datos=datos,
                                      notas=list(getattr(verif, "notas", []) or []),
-                                     central_sin_verificar=bool(getattr(verif, "central_numerico_sin_verificar", False)))
+                                     central_sin_verificar=bool(getattr(verif, "central_numerico_sin_verificar", False)),
+                                     ajustes_rechazados=list(getattr(verif, "ajustes_rechazados", None) or []))
     zona = f.latido.zona if (f and f.latido) else None
     return {"estado_ficha": f.estado, "zona": zona, "costo": costo, "veredicto": verif.veredicto, "modo": modo,
             "motivos": list(getattr(verif, "motivos", []) or [])[:12]}

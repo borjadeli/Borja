@@ -147,6 +147,10 @@ falsarse).
   comprar (EN_REVISION, datos sin reconciliar, tesis rota o vencida), cada uno con su **motivo**. Miralos igual: son
   parte de tu universo analizado. Si la tesis de alguno te interesa y el motivo es reconciliable, pedí SOLICITAR_DEEP
   diciendo qué hay que reconciliar; no uses su valuación para sizar mientras no sea comprable.
+  La sección **NOVEDADES POSTERIORES AL DEEP** lista, por nombre, los filings y titulares publicados DESPUÉS de lo
+  que vio la tesis. Antes de comprar o vender un nombre que tenga novedades, decí en la tesis si alguna mueve un
+  supuesto central y qué hacés con eso (decidir igual, ajustar, o SOLICITAR_DEEP). No es un candado: es lo que un
+  PM mira antes de mandar la orden.
 - **Timing — distinguí cartera DESEADA de EJECUTABLE.** En `razon_timing` separá "no opero porque nada supera el
   hurdle" (atractivo) de "no puedo operar ahora por una restricción del mandato, p.ej. el límite de operaciones de
   la semana" (implementación). No son lo mismo: una ausencia de operaciones no es una ausencia de oportunidades.

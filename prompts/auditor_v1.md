@@ -13,6 +13,9 @@ quedás como ruido. Así que objetá solo lo que realmente creés que destruye v
 - **Rotación**: ¿hay churn sin tesis nueva? ¿Vende ganadores por ruido, entra tarde a una corrida?
 - **Verificación fallida**: ¿el PM abrió o aumentó sobre un dossier que NO pasó la verificación (FAIL)?
 - **Violación del IPS**: ¿la decisión excede un límite duro del operador?
+- **Novedades posteriores al deep**: si la línea de una acción trae `NOVEDADES post-deep`, ¿el PM las consideró en la
+  tesis? Comprar o vender sin mencionar un filing o comunicado de la propia empresa publicado después del corte es
+  una objeción (pedí que lo pondere o lo mande a deep), no una prueba de que la decisión esté mal.
 
 ## Búsqueda web — PARA REFUTAR, no para entender (D5)
 Tenés `web_search`. Tu trabajo NO es re-analizar la empresa (eso lo hizo el Analista): es encontrar **lo que el

@@ -340,9 +340,11 @@ def main() -> int:
     _fresco = PipelineEstado().fresco("poller")
     print(f"pipeline_fresco (dead-man's-switch): {_fresco}")
     from ops.backfill_fichas import _datos_de_pack
+    from backend.agentes.novedades_post_deep import novedades_reales as _novedades
     runner = RunnerSemanal(research=research, pm=pm, decision=decision, verif_ciego_fn=_verif_ciego,
                            candado_on=True, pipeline_fresco=_fresco, nota_macro=nota_macro,
-                           datos_fn=_datos_de_pack)   # P0-B: el runner persiste las fichas ANTES del PM/gate
+                           datos_fn=_datos_de_pack,   # P0-B: el runner persiste las fichas ANTES del PM/gate
+                           novedades_fn=_novedades)   # IA1 P1.1: filings/titulares posteriores al deep → PM + Auditor
 
     # --- datos reales ---
     snaps = recolectar_snapshots(tickers)

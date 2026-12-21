@@ -64,6 +64,8 @@ def _render_decision(decision: PMDecision, traza: dict[str, dict] | None = None)
             out.append(f"Analista {float(tz['conviccion_analista']):.2f}")
         if tz.get("estado_ficha") and tz["estado_ficha"] != "VIGENTE":
             out.append(f"ficha {tz['estado_ficha']}")
+        if tz.get("novedades"):   # IA1 P1.1: qué salió DESPUÉS del deep (¿lo consideró el PM?)
+            out.append("NOVEDADES post-deep: " + " | ".join(str(x)[:110] for x in tz["novedades"]))
         return (" · " + " · ".join(out)) if out else ""
     return "\n".join(
         f"- {a.ticker}: {a.accion} → peso_objetivo {a.peso_objetivo:.1%} (convicción PM {a.conviccion_0_1:.2f}"

@@ -56,6 +56,7 @@ class PaquetePM:
     exposicion_supuestos: list = field(default_factory=list)             # D3: ExposicionFactor por supuesto (% NAV)
     correlaciones: list = field(default_factory=list)                    # D3: (a, b, r, ventana, n_obs) pares corr.
     track_decisiones: list = field(default_factory=list)                 # C3: track por tipo de decisión (aprendizaje)
+    novedades: dict = field(default_factory=dict)                        # TK → filings/titulares POSTERIORES al deep
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -105,7 +106,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      presupuesto: dict | None = None, concentraciones: dict | None = None,
                      tickers_etf: set[str] | None = None, as_of: date | None = None,
                      data_cutoff: str | None = None, exposicion_supuestos=None,
-                     correlaciones=None, track_decisiones=None, dossiers: dict | None = None) -> PaquetePM:
+                     correlaciones=None, track_decisiones=None, dossiers: dict | None = None,
+                     novedades: dict | None = None) -> PaquetePM:
     """Arma el packet. `fichas`: {ticker: Ficha}. `posiciones`: {ticker: peso} del ledger. `scores`: FilaScore
     de P1 (oportunidades ficha-less). `dossiers`: {ticker: {fecha, veredicto}} del cache del comité → los que YA
     se analizaron pero NO son ficha viva comprable, para que el PM pida SOLICITAR_DEEP. TODO con un solo corte."""
@@ -120,7 +122,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      decisiones_previas=list(decisiones_previas or []), presupuesto=presupuesto or {},
                      exposicion_supuestos=list(exposicion_supuestos or []),
                      correlaciones=list(correlaciones or []),
-                     track_decisiones=list(track_decisiones or []))
+                     track_decisiones=list(track_decisiones or []),
+                     novedades={t.upper(): list(v) for t, v in (novedades or {}).items() if v})
 
     # 1 página por TENENCIA (con ficha) + alertas de posición.
     for tk, w in sorted(pos_u.items(), key=lambda x: -x[1]):
@@ -296,6 +299,17 @@ def render_packet(pack: PaquetePM) -> str:
                  "posición competitiva está enmarcada en 'cuello', NO en sector/cadena de valor. Su economía y "
                  "falsador son válidos; tratá su contexto de sector/competencia con cautela y pedí un re-deep "
                  "(SOLICITAR_DEEP) si ese contexto es decisivo para sizar. NO es lo mismo que las fichas nuevas.")
+    if pack.novedades:
+        # Auditoría tanda 2 (IA1 P1.1, caso ERO/Tucumã): lo publicado DESPUÉS del corte del deep. INFORMACIÓN, no
+        # candado: el ruido de agregadores ya se filtró; vos juzgás si mueve un supuesto central (→ SOLICITAR_DEEP o
+        # ajustar la decisión). Una decisión sobre un nombre con novedades que no mencionás es la que el Auditor objeta.
+        L.append("NOVEDADES POSTERIORES AL DEEP (filings y titulares publicados después de lo que vio la tesis; "
+                 "el mismo día del corte se incluye):")
+        for tk in sorted(pack.novedades):
+            L.append(f"- {tk}:")
+            for linea in pack.novedades[tk]:
+                L.append(f"    · {linea}")
+        L.append("")
     L.append("TENENCIAS (1 línea c/u — tesis / zona / retorno esperado / pérdida bear / falsador / edad de la tesis):")
     for r in pack.posiciones:
         L.append(f"- {r.ticker} {r.peso:.1%} [{r.estado_tesis}/{r.zona}] ret_esp "

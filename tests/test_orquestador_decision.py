@@ -756,3 +756,42 @@ def test_suficiencia_que_me_haria_vender_concreto_no_marca(tmp_path):
         update={"que_me_haria_vender": "cae el margen bruto bajo 10% dos trimestres seguidos"})
     res = orq.procesar(_decision([buena]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(), ciclo="c")
     assert not any("que_me_haria_vender" in a for a in res.alertas)
+
+
+# --------------------------------------------------------------------------- traza (auditoría tanda 2, IA1 P0.3 / IA2 #6)
+def test_venta_sobre_ficha_en_revision_queda_con_hash_veredicto_y_estado(tmp_path):
+    # Caso HIMS/OSCR 21-12: el PM vendió con el análisis nuevo, pero la ficha estaba EN_REVISION → `verifs`/`hashes`
+    # (que solo traen las VIGENTES) venían vacíos y el ledger quedó con dossier_hash=None y verif_veredicto=None.
+    orq = _orq(tmp_path)
+    orq.procesar(_decision([_accion("MP", 0.0, "vender")]), cartera_actual={"MP": 0.03}, caja_actual=0.97,
+                 contexto=_ctx(), ciclo="c", precios={"MP": 20.0},
+                 traza_por_ticker={"MP": {"hash": "h-mp", "verif": "pass", "estado_ficha": "EN_REVISION",
+                                          "conviccion_analista": 0.4}})
+    d = orq.ledger.decisiones()[0]
+    assert (d.dossier_hash, d.verif_veredicto, d.estado_ficha_al_decidir) == ("h-mp", "pass", "EN_REVISION")
+
+
+def test_traza_no_es_autoridad_de_verificacion(tmp_path):
+    # la traza es REGISTRO: un "fail" en la traza no bloquea y un "pass" no habilita — la autoridad sigue siendo
+    # `verif_por_ticker` (el candado del gate no se afloja por tener rastro de una ficha no VIGENTE).
+    res = _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
+                                  contexto=_ctx(), ciclo="c", verif_por_ticker={"OKLO": "fail"},
+                                  traza_por_ticker={"OKLO": {"verif": "pass"}})
+    assert "OKLO" not in res.pesos_finales
+
+
+def test_lo_de_este_ciclo_manda_sobre_la_traza(tmp_path):
+    orq = _orq(tmp_path)
+    orq.procesar(_decision([_accion("OKLO", 0.1)]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(), ciclo="c",
+                 dossier_hash_por_ticker={"OKLO": "nuevo"}, verif_por_ticker={"OKLO": "review"},
+                 traza_por_ticker={"OKLO": {"hash": "viejo", "verif": "pass"}})
+    d = orq.ledger.decisiones()[0]
+    assert (d.dossier_hash, d.verif_veredicto) == ("nuevo", "review")
+
+
+def test_auditor_ve_conviccion_del_pm_y_del_analista_y_la_ficha_no_vigente():
+    from backend.agentes.auditor import _render_decision
+    txt = _render_decision(_decision([_accion("MP", 0.0, "vender")]),
+                           {"MP": {"conviccion_analista": 0.4, "estado_ficha": "EN_REVISION"}})
+    assert "convicción PM 0.70" in txt and "Analista 0.40" in txt and "ficha EN_REVISION" in txt
+    assert "Analista" not in _render_decision(_decision([_accion("MP", 0.0, "vender")]))   # sin traza: como antes

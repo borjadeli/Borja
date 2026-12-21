@@ -49,12 +49,25 @@ EMITIR_AUDITORIA_TOOL = {
 }
 
 
-def _render_decision(decision: PMDecision) -> str:
+def _render_decision(decision: PMDecision, traza: dict[str, dict] | None = None) -> str:
+    """Una línea por acción. Con `traza` (auditoría tanda 2): la convicción del ANALISTA junto a la del PM (IA2: el
+    Auditor citaba 0,60 del PM como si fuera la del memo, 0,40) y el estado de la ficha si NO es VIGENTE (IA1 §9:
+    una venta sobre una ficha en revisión merece la pregunta de sobre qué evidencia se decidió)."""
     if not decision.acciones:
         return "(sin acciones — el PM no opera)"
+    traza = traza or {}
+
+    def _extra(tk: str) -> str:
+        tz = traza.get(tk.upper(), {})
+        out = []
+        if tz.get("conviccion_analista") is not None:
+            out.append(f"Analista {float(tz['conviccion_analista']):.2f}")
+        if tz.get("estado_ficha") and tz["estado_ficha"] != "VIGENTE":
+            out.append(f"ficha {tz['estado_ficha']}")
+        return (" · " + " · ".join(out)) if out else ""
     return "\n".join(
-        f"- {a.ticker}: {a.accion} → peso_objetivo {a.peso_objetivo:.1%} (convicción {a.conviccion_0_1:.2f}); "
-        f"tesis: {a.tesis}" for a in decision.acciones)
+        f"- {a.ticker}: {a.accion} → peso_objetivo {a.peso_objetivo:.1%} (convicción PM {a.conviccion_0_1:.2f}"
+        f"{_extra(a.ticker)}); tesis: {a.tesis}" for a in decision.acciones)
 
 
 class Auditor:
@@ -64,7 +77,8 @@ class Auditor:
     def auditar(self, decision: PMDecision, *, cartera_actual: dict[str, float], caja_actual: float,
                 memo_macro: str = "", verif_por_ticker: dict[str, str] | None = None,
                 ips_violaciones: list[Violacion] | None = None, cartera_analisis: str = "",
-                controles_deterministas: list[str] | None = None, max_tokens: int = 8192) -> AuditReport:
+                controles_deterministas: list[str] | None = None, max_tokens: int = 8192,
+                traza_por_ticker: dict[str, dict] | None = None) -> AuditReport:
         cartera_txt = ("\n".join(f"- {t}: {w:.1%}" for t, w in sorted(cartera_actual.items()))
                        or "(cartera vacía)")
         _v = {t: (v or "").lower() for t, v in (verif_por_ticker or {}).items()}
@@ -83,7 +97,7 @@ class Auditor:
             f"Fecha de hoy: {date.today().isoformat()}\n\n"
             f"=== CARTERA ACTUAL (caja {caja_actual:.1%}) ===\n{cartera_txt}\n\n"
             f"=== MEMO MACRO ===\n{memo_macro or '(sin memo)'}\n\n"
-            f"=== DECISIÓN DEL PM (operar_ahora={decision.operar_ahora}) ===\n{_render_decision(decision)}\n"
+            f"=== DECISIÓN DEL PM (operar_ahora={decision.operar_ahora}) ===\n{_render_decision(decision, traza_por_ticker)}\n"
             f"Timing: {decision.razon_timing}\n\n"
             f"=== NOMBRES CON VERIFICACIÓN FALLIDA (FAIL) ===\n{fails_txt}\n\n"
             f"=== NOMBRES EN REVIEW (verificación PARCIAL — el PM NO debe tratarlos como PASS) ===\n{reviews_txt}\n\n"

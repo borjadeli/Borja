@@ -81,6 +81,8 @@ class RegistroDecision(BaseModel):
     precio: float | None = None
     dossier_hash: str | None = None
     verif_veredicto: str | None = None        # pass/review/fail
+    estado_ficha_al_decidir: str | None = None  # VIGENTE / EN_REVISION / … (auditoría tanda 2: vender sobre una ficha
+    #   en revisión es válido, pero queda RASTRO de sobre qué evidencia se decidió)
     ips_hash: str = ""
     prompt_version: str = ""
     metodo_version: str = ""                   # epoch del método (doc 93 §5): separa antes/después al medir
@@ -191,7 +193,8 @@ class LedgerDecisiones:
                             prompt_version: str = "", metodo_version: str = "", model: str = "",
                             auditoria: AuditReport | None = None, bull: dict | None = None,
                             fuera_de_zona: bool = False, zona_al_entrar: str | None = None,
-                            reevaluado: bool = False, falsador_dossier: dict | None = None) -> str:
+                            reevaluado: bool = False, falsador_dossier: dict | None = None,
+                            estado_ficha: str | None = None) -> str:
         """Append de una decisión del PM. Devuelve `decision_id`. `peso_resultante` = objetivo si no hubo clip.
 
         La convicción (P tesis se sostiene, insumo del Brier) la lleva la propia `PMAccion`. `bull` = snapshot
@@ -211,7 +214,7 @@ class LedgerDecisiones:
             conviccion_0_1=accion.conviccion_0_1, precio=precio, dossier_hash=accion.dossier_hash,
             zona_al_entrar=zona_al_entrar, fuera_de_zona=fuera_de_zona,
             justificacion_zona=(accion.por_que_ese_tamano if fuera_de_zona else None),
-            verif_veredicto=verif_veredicto, ips_hash=ips_hash,
+            verif_veredicto=verif_veredicto, estado_ficha_al_decidir=estado_ficha, ips_hash=ips_hash,
             prompt_version=prompt_version, metodo_version=metodo_version, model=model, objeciones_auditor=objeciones,
             prob_bull=b.get("prob"), prob_bull_implicita=b.get("prob_implicita"),
             horizonte_bull_fecha=b.get("horizonte_fecha"), escenarios=b.get("escenarios") or [])

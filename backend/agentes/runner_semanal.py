@@ -492,6 +492,28 @@ class RunnerSemanal:
         except Exception:  # noqa: BLE001 — contexto auxiliar; no afecta la admisibilidad
             _log.warning("no pude computar filings_nuevos (contexto cambios_opinion)", exc_info=True)
 
+        # TRAZA para el ledger y el Auditor (auditoría tanda 2, IA1 P0.3 / IA2 #6): hash + veredicto + estado de ficha +
+        # convicción del Analista de TODO lo que tiene dossier (no solo las VIGENTES). NO toca `verifs` (gate).
+        traza: dict[str, dict] = {}
+        try:
+            from backend.agentes.ficha_store import StoreFichas as _SFt
+            _estados = {tk.upper(): getattr(f, "estado", None) for tk, f in _SFt().todos().items()}
+            _cache = getattr(self.research, "cache", None)
+            for tk, e in ((_cache.todos() if _cache is not None else {}) or {}).items():
+                tku = tk.upper()
+                traza[tku] = {"hash": getattr(e, "hash", None),
+                              "verif": getattr(getattr(e, "verif", None), "veredicto", None),
+                              "conviccion_analista": getattr(getattr(e, "dossier", None), "conviccion_0_1", None),
+                              "estado_ficha": _estados.get(tku)}
+            for tku, est in _estados.items():
+                traza.setdefault(tku, {"estado_ficha": est})
+            for tku in hashes:                                  # lo de ESTE ciclo manda sobre el cache
+                traza.setdefault(tku, {})["hash"] = hashes[tku]
+            for tku in verifs:
+                traza.setdefault(tku, {})["verif"] = verifs[tku]
+        except Exception:  # noqa: BLE001 — la traza es registro, no admisibilidad: un fallo no frena la decisión
+            _log.warning("no pude armar la traza de dossiers para el ledger", exc_info=True)
+
         # 4. Gate duro del IPS + Auditor + ledger; re-propuesta UNA vez si el gate rechaza aumentos (1d). Y, si el
         # Auditor objeta (media+), el PM REEVALÚA una vez (doc 85): mantiene refutando o modifica (reevaluar_auditor_fn).
         res_dec = self.decision.procesar(
@@ -505,7 +527,7 @@ class RunnerSemanal:
             memo_macro=memo_txt, repropuesta_fn=lambda holg: _pm(feedback=_fmt_holguras(holg)),
             reevaluar_auditor_fn=lambda objs: _pm(feedback=_fmt_objeciones(objs)),
             zonas_por_ticker=zonas_tk, clase_por_ticker=clase_tk_ficha,
-            falsador_dossier_por_ticker=fals_dossier, filings_nuevos=filings_nuevos)
+            falsador_dossier_por_ticker=fals_dossier, filings_nuevos=filings_nuevos, traza_por_ticker=traza)
 
         # 4-bucle. Los deeps de la decisión FINAL (tras re-evaluar por el Auditor / re-propuesta) también van a la cola.
         self._encolar_solicitudes(getattr(res_dec, "solicitudes_deep_final", None) or [], _encolados_pm)

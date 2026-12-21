@@ -138,8 +138,14 @@ class OrquestadorDecision:
                  zonas_por_ticker: dict[str, str] | None = None,
                  clase_por_ticker: dict[str, str] | None = None,
                  falsador_dossier_por_ticker: dict[str, dict] | None = None,
-                 filings_nuevos: dict[str, bool] | None = None) -> ResultadoDecision:
+                 filings_nuevos: dict[str, bool] | None = None,
+                 traza_por_ticker: dict[str, dict] | None = None) -> ResultadoDecision:
         hoy = hoy or date.today()
+        # TRAZA (auditoría tanda 2, IA1 P0.3 / IA2 #6): hash + veredicto + estado de la ficha + convicción del Analista
+        # de TODO lo que tiene dossier, incluidas las fichas NO VIGENTES. Solo para el LEDGER y el Auditor — NO entra a
+        # `verifs` (que autoriza compras en el gate: ampliarlo aflojaría el candado). Las ventas de HIMS/OSCR del 21-12
+        # quedaron sin dossier_hash ni verif_veredicto porque `verifs`/`hashes` solo traían las VIGENTES.
+        self._traza = {t.upper(): dict(v) for t, v in (traza_por_ticker or {}).items()}
         # P0.2 (doc 91): falsador ESTRUCTURADO del dossier por ticker (fuente de verdad, no el texto libre del PM).
         fals_dossier = {t.upper(): v for t, v in (falsador_dossier_por_ticker or {}).items()}
         cartera = {t.upper(): w for t, w in cartera_actual.items() if w > 0}
@@ -479,7 +485,7 @@ class OrquestadorDecision:
         return self.auditor.auditar(
             decision, cartera_actual=cartera, caja_actual=caja_actual,
             memo_macro=memo_macro, verif_por_ticker=verifs, ips_violaciones=viol,
-            cartera_analisis=cartera_analisis,
+            cartera_analisis=cartera_analisis, traza_por_ticker=getattr(self, "_traza", {}),
             controles_deterministas=list(getattr(res, "alertas", []) or []))   # P1.4: capa 1 → el auditor
 
     def _sizing_shadow(self, pesos: dict, clasif: dict | None, factores: dict | None) -> str:
@@ -522,10 +528,12 @@ class OrquestadorDecision:
             # aunque el peso resultante diera cambio. Si no, la memoria la muestra como comprada (el PM cree que
             # tiene algo que nunca compró) y cuenta como op. El ticker demorado NO cuenta como ejecutado.
             ejecutada = tk not in res.demoradas and abs(resultante - cartera.get(tk, 0.0)) > 1e-9
+            tz = getattr(self, "_traza", {}).get(tk, {})
             did = self.ledger.registrar_decision(
-                a.model_copy(update={"dossier_hash": hashes.get(tk, a.dossier_hash)}),
+                a.model_copy(update={"dossier_hash": hashes.get(tk) or a.dossier_hash or tz.get("hash")}),
                 ciclo=ciclo, peso_resultante=resultante, ejecutada=ejecutada, clip=res.clip,
-                precio=precios.get(tk), verif_veredicto=verifs.get(tk), ips_hash=self.ips.hash(),
+                precio=precios.get(tk), verif_veredicto=verifs.get(tk) or tz.get("verif"),
+                estado_ficha=tz.get("estado_ficha"), ips_hash=self.ips.hash(),
                 prompt_version=decision.meta.prompt_version,
                 metodo_version=str(self.ips.cfg.get("metodo_version", "")), model=decision.meta.model,
                 auditoria=res.auditoria if i == 0 else None, bull=bull.get(tk),

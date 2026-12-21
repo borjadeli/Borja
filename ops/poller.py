@@ -33,7 +33,7 @@ def _posiciones() -> set[str]:
 
 
 def correr(dias: int = 7) -> None:
-    from backend.services.edgar import get_recent_filings
+    from backend.services.edgar import filings_poller
     store = StoreFichas()
     fichas = store.todos()
     if not fichas:
@@ -47,7 +47,7 @@ def correr(dias: int = 7) -> None:
     def filings_fn(tk):
         if not get_cik(tk):
             raise RuntimeError(f"no se pudo resolver CIK de {tk} (EDGAR caído / nombre no-SEC)")
-        return get_recent_filings(tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4"), dias=dias)
+        return filings_poller(tk, dias=dias)   # US + extranjeras (6-K/20-F/40-F/F-1/F-3); 6-K clasificado
     res = pollear(fichas, filings_fn=filings_fn, hoy=date.today())
     for tk in res.en_revision:              # persistir las que pasaron a EN_REVISION
         store.set(fichas[tk]) if tk in fichas else None

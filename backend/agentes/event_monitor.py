@@ -19,8 +19,10 @@ _ITEMS_DURO = {"1.03", "4.02"}                # quiebra · non-reliance/restatem
 _ITEMS_REVISION = {"2.02", "2.06", "5.02", "2.04", "3.01", "1.01", "1.02", "2.01", "4.01"}
 _ITEMS_DILUCION = {"3.02"}                     # venta de equity no registrada (dilución)
 _ITEMS_TRIAGE = {"8.01", "7.01"}              # otros eventos / Reg FD → triage
-FORMS_DILUCION = {"S-1", "S-3", "424B5", "424B3", "424B4"}
-FORMS_PERIODICOS = {"10-Q", "10-K", "10-Q/A", "10-K/A", "20-F", "40-F", "6-K"}
+FORMS_DILUCION = {"S-1", "S-3", "424B5", "424B3", "424B4", "F-1", "F-3"}   # F-1/F-3 = los registros de extranjeras
+FORMS_PERIODICOS = {"10-Q", "10-K", "10-Q/A", "10-K/A", "20-F", "40-F"}
+# 6-K (extranjeras): comodín. Con `items` 'FS' (resultados / estados financieros, lo marca edgar.filings_poller) es
+# un periódico → REVISION; un comunicado suelto es TRIAGE (como un 8-K 8.01). Auditoría tanda 2, punto 8.
 
 TIERS = ("DURO", "REVISION", "DILUCION", "TRIAGE", "IGNORAR")
 
@@ -49,6 +51,10 @@ def clasificar_filing(tipo: str, items=None) -> tuple[str, str]:
     its = _items_set(items)
     if tipo in FORMS_PERIODICOS:
         return "REVISION", "reporte periódico → invalida vigencia (EN_REVISION)"
+    if tipo == "6-K":
+        if "FS" in its:
+            return "REVISION", "6-K con resultados / estados financieros (≈ 10-Q) → invalida vigencia (EN_REVISION)"
+        return "TRIAGE", "6-K comunicado (no trae estados financieros) → triage (¿toca la tesis?)"
     if tipo in FORMS_DILUCION:
         return "DILUCION", f"{tipo} → recalcular share count + zona"
     if tipo == "8-K":

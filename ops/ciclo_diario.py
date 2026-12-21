@@ -137,7 +137,7 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
             from backend.agentes.reglas_salida import evaluar_reglas_salida
             from backend.agentes.falsadores import confirmados_para_salida
             from backend.agentes.datos_reales import valor_fn_falsadores
-            from backend.services.edgar import get_recent_filings
+            from backend.services.edgar import filings_poller
             store = StoreFichas(); fichas = store.todos()
             # F5 (2ª IA): distinguir 'sin filings' de 'EDGAR caído'. get_recent_filings devuelve [] en ambos; el wrapper
             # chequea que el CIK resuelva — si no, LANZA → pollear lo cuenta como error (baja la cobertura).
@@ -146,7 +146,7 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
             def _filings(tk):
                 if not get_cik(tk):
                     raise RuntimeError(f"no se pudo resolver CIK de {tk} (EDGAR caído / nombre no-SEC)")
-                return get_recent_filings(tk, tipos=("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4"), dias=7)
+                return filings_poller(tk, dias=7)   # US + extranjeras (6-K/20-F/40-F/F-1/F-3); 6-K clasificado
             rp = pollear(fichas, filings_fn=_filings, hoy=date.today())
             for tk in rp.en_revision:
                 store.set(fichas[tk])

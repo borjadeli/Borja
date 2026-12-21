@@ -945,6 +945,71 @@ def holding_parent_10k(ticker: str, as_of: str | None = None) -> dict | None:
     return None
 
 
+# --------------------------------------------------------------------------- filings del POLLER (candado)
+# Auditoría tanda 2 (IA1 P1 / punto 8, caso ERO): el poller pedía solo formularios US → los 6-K/20-F/40-F de los
+# emisores extranjeros nunca llegaban (el clasificador ya los sabía tratar). El 6-K es COMODÍN: el de resultados
+# (estados financieros / MD&A) equivale a un 10-Q y debe cerrar el candado; un comunicado suelto (ERO ~1 cada 2-3
+# semanas) es TRIAGE, como un 8-K 8.01 — si cerrara el candado, ERO viviría EN_REVISION con re-deeps en loop.
+FORMS_POLLER = ("8-K", "10-Q", "10-K", "S-1", "S-3", "424B5", "424B3", "424B4",
+                "6-K", "20-F", "40-F", "F-1", "F-3")
+# Medido sobre los 6-K reales de ERO y SHMD (2025-12 → 2026-12): índice → los trimestrales de ERO (q1..q4, MD&A + FS)
+# y el "third quarter" de SHMD; sin falsos positivos (la convocatoria a la asamblea de ERO tenía 5 exhibits: por eso
+# NO se cuenta la cantidad de exhibits). Si el índice no alcanza, se lee el comienzo del EX-99.
+_RE_6K_FIN_IDX = re.compile(r"(financial statements|interim|md&a|management.?s discussion|discussion and analysis"
+                            r"|q[1-4]x|\bq[1-4]\b|quarter|half.?year|semi.?annual|annual.?report"
+                            r"|financial (results|report)|fsx\d{4})", re.I)
+_RE_6K_FIN_DOC = re.compile(r"(statements? of financial position|balance sheets?|condensed (consolidated )?interim"
+                            r"|three months ended|six months ended|nine months ended"
+                            r"|statements? of (income|operations|cash flows|comprehensive))", re.I)
+_RE_FILA_INDICE = re.compile(r'<td scope="row">([^<]*)</td>\s*<td scope="row"><a href="[^"]+">([^<]+)</a></td>'
+                             r'\s*<td scope="row">([^<]*)</td>')
+
+
+def _clasificar_6k(indice_html: str, leer_doc) -> str:
+    """'FS' si el 6-K trae estados financieros / resultados (≈ periódico), '' si es un comunicado suelto. Puro salvo
+    `leer_doc(nombre) -> str` (el comienzo del primer EX-99). El exhibit cuenta si trae ≥2 marcas distintas."""
+    filas = _RE_FILA_INDICE.findall(indice_html or "")
+    if _RE_6K_FIN_IDX.search(" ".join(f"{d} {n}" for d, n, _t in filas)):
+        return "FS"
+    ex99 = [n for _d, n, t in filas if t.strip().upper().startswith("EX-99")]
+    if ex99:
+        marcas = {m.group(0).lower() for m in _RE_6K_FIN_DOC.finditer(leer_doc(ex99[0]) or "")}
+        if len(marcas) >= 2:
+            return "FS"
+    return ""
+
+
+def clase_6k(ticker: str, accession: str) -> str:
+    """Clasificación de un 6-K ('FS' | ''), cacheada por accession. Lanza si EDGAR falla (el poller lo cuenta)."""
+    key = f"clase_6k_v1_{accession}"
+    cached = _cache_read(key)
+    if cached is not None:
+        return cached.get("clase", "")
+    cik = get_cik(ticker)
+    base = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accession.replace('-', '')}/"
+    idx = _fetch_text(f"{base}{accession}-index.htm") or ""
+    clase = _clasificar_6k(idx, lambda nombre: _fetch_text(base + nombre, max_chars=400_000))
+    _cache_write(key, {"clase": clase})
+    return clase
+
+
+def filings_poller(ticker: str, dias: int = 7) -> list["RecentFiling"]:
+    """Filings que vigila el poller (US + extranjeras). Los 6-K salen con `items='FS'` si son de resultados."""
+    out = get_recent_filings(ticker, tipos=FORMS_POLLER, dias=dias)
+    for f in out:
+        if f.tipo == "6-K":
+            try:
+                f.items = clase_6k(ticker, f.accession_number)
+            except Exception as e:  # noqa: BLE001
+                # fail-closed POR NOMBRE, no global: un 6-K que no se pudo clasificar se trata como de resultados
+                # (cierra el candado de ESE nombre). Si lanzara, el poller lo contaría como error → baja la cobertura
+                # → el dead-man's-switch frenaría TODAS las compras por un documento raro. No se cachea: reintenta.
+                log.warning("no pude clasificar el 6-K %s de %s (%s) → se trata como de resultados",
+                            f.accession_number, ticker, e)
+                f.items = "FS"
+    return out
+
+
 def get_recent_filings(ticker: str, tipos: tuple[str, ...] = ("10-Q", "10-K", "8-K", "4"),
                        dias: int = 90) -> list[RecentFiling]:
     """Filings recientes filtrados por tipo."""

@@ -27,6 +27,11 @@ REPO = Path(__file__).resolve().parent.parent.parent
 GOTEO_COLA_DIR = REPO / "data" / "goteo" / "cola"
 PROMPT_GOTEO = "ops/prompts_programados/goteo_cola.md"
 MAX_POR_CORRIDA = 3      # ~19 min por deep en effort high; la ventana de 5h del plan da ~1h de trabajo útil
+# RETOMA SOLA (operador 2026-12-21: "se acaban los créditos; a las horas que se renueva, que corran de vuelta sin que
+# yo escriba"). El plan corta por ventana de 5h y el corte trae la hora exacta de renovación (`resetsAt`).
+CUPO_VENTANA_H = 5       # respaldo si el corte no trae la hora: la ventana del plan
+MARGEN_RESET_MIN = 10    # arrancar un poco después de la renovación (no en el borde)
+CONTINUAR_MIN = 10       # terminó bien y quedan pedidos → la siguiente tanda arranca a los 10'
 
 
 def deeps_via(cfg: dict | None = None) -> str:
@@ -159,9 +164,17 @@ def razones_despertar_goteo(tickers: list[str], fichas: dict, tenencias: set[str
 # --------------------------------------------------------------------------- agenda (lo llaman ciclo y comité)
 
 
-def agendar_goteo(queue=None, *, ahora: datetime | None = None, agendar_fn=None) -> str | None:
-    """Si hay pedidos PENDIENTE en la cola, agenda UNA corrida de goteo para ya (el tick de `claude_agenda`, cada
-    10', la lanza). Una por día (id `goteo_cola_<fecha>`); si ya hay una activa, no duplica. Devuelve el id o None."""
+def _goteo_activo(agenda: list[dict]) -> dict | None:
+    """Una corrida de goteo ya agendada o corriendo (cualquier id) → no se agenda otra."""
+    return next((e for e in agenda if e.get("prompt") == PROMPT_GOTEO and e.get("estado") in ("pendiente", "lanzado")),
+                None)
+
+
+def agendar_goteo(queue=None, *, ahora: datetime | None = None, agendar_fn=None, agenda_fn=None,
+                  cuando: datetime | None = None) -> str | None:
+    """Si hay pedidos PENDIENTE en la cola, agenda UNA corrida de goteo (para ya, o para `cuando`; el tick de
+    `claude_agenda`, cada 10', la lanza). Si ya hay una corrida de goteo activa (agendada o corriendo), no duplica.
+    Devuelve el id o None."""
     from backend.agentes.research_queue import ResearchQueue
     q = queue or ResearchQueue()
     if not q.pendientes():
@@ -169,10 +182,55 @@ def agendar_goteo(queue=None, *, ahora: datetime | None = None, agendar_fn=None)
     ahora = ahora or datetime.now(timezone.utc)
     if agendar_fn is None:
         from ops.claude_programado import agendar as agendar_fn
-    id_ = f"goteo_cola_{ahora.date().isoformat()}"
+    if agenda_fn is None:
+        from ops.claude_programado import cargar_agenda as agenda_fn
     try:
-        agendar_fn(PROMPT_GOTEO, ahora + timedelta(minutes=1), id_=id_)
+        activo = _goteo_activo(agenda_fn() or [])
+    except Exception:  # noqa: BLE001 — sin agenda legible, el id único + el ValueError de agendar evitan duplicar
+        activo = None
+    if activo is not None:
+        _log.info("goteo ya agendado/corriendo (%s) → no duplico", activo.get("id"))
+        return None
+    cuando = cuando or (ahora + timedelta(minutes=1))
+    id_ = f"goteo_cola_{cuando.astimezone(timezone.utc):%Y-%m-%dT%H%MZ}"
+    try:
+        agendar_fn(PROMPT_GOTEO, cuando, id_=id_)
     except ValueError as e:                     # ya hay una activa con ese id → no duplicar
         _log.info("goteo ya agendado (%s): %s", id_, e)
         return None
     return id_
+
+
+def pendientes_ids(queue=None) -> set[str]:
+    from backend.agentes.research_queue import ResearchQueue
+    return {r.id for r in (queue or ResearchQueue()).pendientes()}
+
+
+def tras_corrida(*, ok: bool, corte_cupo: bool, reset_at: datetime | None, antes: set[str] | None,
+                 queue=None, ahora: datetime | None = None, agendar_fn=None, agenda_fn=None) -> tuple[str | None, str]:
+    """Después de cada corrida de goteo: ¿hay que seguir solo? Devuelve (id agendado | None, motivo).
+    - Cola vacía → nada.
+    - CORTE DE CUPO → re-agenda para cuando se renueva (`reset_at` + margen; sin hora → ventana de 5h). Lo que quedó a
+      medias está en su carpeta y el pedido sigue PENDIENTE: la corrida nueva lo completa.
+    - Terminó bien y quedan pedidos (la corrida hace hasta 3) → la siguiente tanda en 10', SOLO si hubo avance (algún
+      pedido se cerró): si nada avanzó, seguir sería un loop (un ticker que siempre falla) → espera al ciclo diario.
+    - Falló por otra cosa (timeout, error) → no se reintenta solo (espera al ciclo diario): no loopear sobre un bug."""
+    from backend.agentes.research_queue import ResearchQueue
+    q = queue or ResearchQueue()
+    ahora = ahora or datetime.now(timezone.utc)
+    quedan = pendientes_ids(q)
+    if not quedan:
+        return None, "cola vacía"
+    kw = {"queue": q, "ahora": ahora, "agendar_fn": agendar_fn, "agenda_fn": agenda_fn}
+    if corte_cupo:
+        cuando = (reset_at or (ahora + timedelta(hours=CUPO_VENTANA_H))) + timedelta(minutes=MARGEN_RESET_MIN)
+        cuando = max(cuando, ahora + timedelta(minutes=1))
+        gid = agendar_goteo(cuando=cuando, **kw)
+        return gid, (f"corte de cupo → retoma {cuando:%Y-%m-%d %H:%M} UTC "
+                     f"({'renovación informada' if reset_at else 'sin hora: ventana de 5h'}); {len(quedan)} pendiente(s)")
+    if not ok:
+        return None, "la corrida falló (no por cupo) → no se reintenta sola; la retoma el ciclo diario"
+    if antes is not None and not (antes - quedan):
+        return None, "terminó sin cerrar ningún pedido → no sigo (evita loop); la retoma el ciclo diario"
+    gid = agendar_goteo(cuando=ahora + timedelta(minutes=CONTINUAR_MIN), **kw)
+    return gid, f"quedan {len(quedan)} pedido(s) → siguiente tanda en {CONTINUAR_MIN}'"

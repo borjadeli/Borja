@@ -326,14 +326,15 @@ def test_agendar_goteo_una_por_dia_y_solo_con_pendientes(tmp_path):
     llamadas = []
     fn = lambda prompt, cuando, id_=None: llamadas.append((prompt, id_))  # noqa: E731
     ahora = datetime(2026, 12, 21, 21, 50, tzinfo=timezone.utc)
-    assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=fn) is None and not llamadas    # cola vacía
+    vacia = lambda: []  # noqa: E731
+    assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=fn, agenda_fn=vacia) is None and not llamadas    # cola vacía
     q.encolar("KLIC", origen="PM")
-    assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=fn) == "goteo_cola_2026-12-21"
-    assert llamadas == [("ops/prompts_programados/goteo_cola.md", "goteo_cola_2026-12-21")]
+    assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=fn, agenda_fn=vacia) == "goteo_cola_2026-12-21T2151Z"
+    assert llamadas == [("ops/prompts_programados/goteo_cola.md", "goteo_cola_2026-12-21T2151Z")]
 
     def _ya(prompt, cuando, id_=None):
         raise ValueError("ya hay una entrada activa")
-    assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=_ya) is None                    # no duplica
+    assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=_ya, agenda_fn=vacia) is None                    # no duplica
 
 
 def test_prompt_de_goteo_es_agendable():
@@ -396,3 +397,79 @@ def test_deep_fresco_no_se_repite_salvo_pedido_del_operador(tmp_path):
     assert cubierto_por_deep_posterior(req, {"IREN": f}, hoy=_date(2026, 12, 29)) is None   # ≥7 días → corre
     q.encolar("IREN", origen="OPERADOR")
     assert cubierto_por_deep_posterior(q._reqs[0], {"IREN": f}, hoy=_date(2026, 12, 21)) is None
+
+
+# ── RETOMA SOLA por cupo (operador 2026-12-21: "a las horas que se renueva, que corran de vuelta sin que yo escriba")
+
+def _q_con(tmp_path, *tickers):
+    q = ResearchQueue(tmp_path / "q.json")
+    for tk in tickers:
+        q.encolar(tk, origen="PM")
+    return q
+
+
+def test_corte_por_cupo_lee_el_stream_real():
+    import json as _j
+    from datetime import datetime, timezone
+
+    from ops.claude_programado import corte_por_cupo
+    rl = {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 1797831000,
+                                                          "rateLimitType": "five_hour"}}
+    res = {"type": "result", "is_error": True, "api_error_status": 429, "api_error": "usage_limit_reached",
+           "result": "You've hit your 5-hour limit · resets 5:30am (UTC) · out of usage credits"}
+    cortado, reset = corte_por_cupo([_j.dumps(rl), _j.dumps(res)])
+    assert cortado and reset == datetime(2026, 12, 21, 5, 30, tzinfo=timezone.utc)
+    # una advertencia "rejected" de la ventana semanal con overage permitido NO es un corte (la corrida siguió bien)
+    ok = {"type": "result", "is_error": False, "result": "OK"}
+    sem = {"type": "rate_limit_event", "rate_limit_info": {"status": "rejected", "resetsAt": 1797811200,
+                                                           "rateLimitType": "seven_day", "overageStatus": "allowed"}}
+    assert corte_por_cupo([_j.dumps(sem), _j.dumps(ok)]) == (False, None)
+    # el prompt del goteo menciona "usage limit": no cuenta como corte
+    assert corte_por_cupo(['{"type":"user","text":"si aparece (429/\\"usage limit\\") no reintentes"}', _j.dumps(ok)])[0] is False
+
+
+def test_tras_corrida_retoma_al_renovarse_el_cupo(tmp_path):
+    from datetime import datetime, timezone
+    q = _q_con(tmp_path, "KLIC", "AAOI")
+    llam = []
+    fn = lambda prompt, cuando, id_=None: llam.append((cuando, id_))  # noqa: E731
+    ahora = datetime(2026, 12, 21, 1, 40, tzinfo=timezone.utc)
+    reset = datetime(2026, 12, 21, 5, 30, tzinfo=timezone.utc)
+    gid, motivo = gt.tras_corrida(ok=False, corte_cupo=True, reset_at=reset, antes=gt.pendientes_ids(q), queue=q,
+                                  ahora=ahora, agendar_fn=fn, agenda_fn=lambda: [])
+    assert llam[0][0] == datetime(2026, 12, 21, 5, 40, tzinfo=timezone.utc) and gid == "goteo_cola_2026-12-21T0540Z"
+    assert "corte de cupo" in motivo
+    llam.clear()                                             # sin hora informada → la ventana de 5h del plan
+    gt.tras_corrida(ok=False, corte_cupo=True, reset_at=None, antes=None, queue=q, ahora=ahora, agendar_fn=fn,
+                    agenda_fn=lambda: [])
+    assert llam[0][0] == datetime(2026, 12, 21, 6, 50, tzinfo=timezone.utc)
+
+
+def test_tras_corrida_sigue_si_avanzo_y_no_loopea_si_no(tmp_path):
+    from datetime import datetime, timezone
+    q = _q_con(tmp_path, "KLIC", "AAOI", "LITE", "COHR")
+    antes = gt.pendientes_ids(q)
+    llam = []
+    fn = lambda prompt, cuando, id_=None: llam.append(cuando)  # noqa: E731
+    ahora = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+    kw = dict(queue=q, ahora=ahora, agendar_fn=fn, agenda_fn=lambda: [])
+    assert gt.tras_corrida(ok=True, corte_cupo=False, reset_at=None, antes=antes, **kw)[0] is None   # nada se cerró
+    q.marcar(sorted(antes)[0], "HECHO")
+    gid, _ = gt.tras_corrida(ok=True, corte_cupo=False, reset_at=None, antes=antes, **kw)
+    assert gid and llam == [datetime(2026, 12, 21, 12, 10, tzinfo=timezone.utc)]                    # siguiente tanda
+    assert gt.tras_corrida(ok=False, corte_cupo=False, reset_at=None, antes=antes, **kw)[0] is None  # fallo ≠ cupo
+    for r in list(q.pendientes()):
+        q.marcar(r.id, "HECHO")
+    assert gt.tras_corrida(ok=True, corte_cupo=True, reset_at=None, antes=antes, **kw) == (None, "cola vacía")
+
+
+def test_no_duplica_si_ya_hay_un_goteo_activo(tmp_path):
+    from datetime import datetime, timezone
+    q = _q_con(tmp_path, "KLIC")
+    llam = []
+    fn = lambda prompt, cuando, id_=None: llam.append(id_)  # noqa: E731
+    activo = [{"id": "goteo_cola_2026-12-21T0540Z", "prompt": gt.PROMPT_GOTEO, "estado": "pendiente"}]
+    ahora = datetime(2026, 12, 21, 21, 50, tzinfo=timezone.utc)
+    assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=fn, agenda_fn=lambda: activo) is None and not llam
+    terminado = [dict(activo[0], estado="ok")]
+    assert gt.agendar_goteo(q, ahora=ahora, agendar_fn=fn, agenda_fn=lambda: terminado) == "goteo_cola_2026-12-21T2151Z"

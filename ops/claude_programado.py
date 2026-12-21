@@ -98,6 +98,35 @@ def _ahora() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def corte_por_cupo(lineas: list[str]) -> tuple[bool, datetime | None]:
+    """¿La corrida se cortó por el límite de uso del plan? + cuándo se renueva. Marcas REALES del stream-json (logs de
+    la tanda 2, 2026-12-21): el result trae `api_error: "usage_limit_reached"` (429) y el texto "You've hit your 5-hour
+    limit · resets 5:30am (UTC)"; los `rate_limit_event` con status "rejected" traen `resetsAt` (epoch). Un sub-agente
+    cortado deja el mismo texto en su notificación. (No se busca "usage limit" suelto: el prompt del goteo lo menciona.)"""
+    import re
+    cortado, reset = False, None
+    for ln in lineas:
+        ln = ln.strip()
+        if "usage_limit_reached" in ln or "hit your" in ln:
+            cortado = True
+        if '"rate_limit_event"' in ln and '"rejected"' in ln:
+            try:
+                info = json.loads(ln).get("rate_limit_info") or {}
+            except json.JSONDecodeError:
+                continue
+            if info.get("status") == "rejected" and info.get("resetsAt"):
+                reset = datetime.fromtimestamp(int(info["resetsAt"]), tz=timezone.utc)
+    if cortado and reset is None:                     # respaldo: la hora del texto ("resets 5:30am (UTC)")
+        texto = "\n".join(lineas[-50:])
+        m = re.search(r"resets (\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(UTC\)", texto, re.I)
+        if m:
+            h = int(m.group(1)) % 12 + (12 if m.group(3).lower() == "pm" else 0)
+            ahora = _ahora()
+            cand = ahora.replace(hour=h, minute=int(m.group(2) or 0), second=0, microsecond=0)
+            reset = cand if cand > ahora else cand + timedelta(days=1)
+    return cortado, (reset if cortado else None)
+
+
 def _parse_utc(txt: str) -> datetime:
     """ISO-8601; sin zona → UTC ('2026-12-21T00:25Z', '2026-12-21 00:25', '2026-12-21T00:25:00+00:00')."""
     dt = datetime.fromisoformat(txt.strip().replace("Z", "+00:00"))
@@ -279,6 +308,14 @@ def main(argv: list[str] | None = None) -> int:
             _actualizar(a.agenda_id, estado="pendiente")            # carrera con el tick: que reintente después
         return 3
 
+    es_goteo = a.prompt_file is not None and Path(a.prompt_file).stem == Path("ops/prompts_programados/goteo_cola.md").stem
+    antes = None
+    if es_goteo:
+        try:
+            from backend.agentes.goteo import pendientes_ids
+            antes = pendientes_ids()
+        except Exception as e:  # noqa: BLE001 — sin la foto de la cola, la continuación igual decide por cupo/ok
+            print(f"aviso: no pude leer la cola antes de correr ({e})", file=sys.stderr)
     log = LOG_DIR / f"{datetime.now(timezone.utc):%Y-%m-%dT%H%M%SZ}_{nombre}.log"
     print(f"corriendo '{nombre}' (timeout {a.timeout_h}h, effort {a.effort}) → log {log}", flush=True)
     rc = 0
@@ -289,8 +326,18 @@ def main(argv: list[str] | None = None) -> int:
         except subprocess.TimeoutExpired:
             rc = 124
             fh.write(f"\n[claude_programado] TIMEOUT tras {a.timeout_h}h → corrida cortada\n")
-    res = resultado_final(log.read_text(encoding="utf-8", errors="replace").splitlines())
+    lineas_log = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    res = resultado_final(lineas_log)
     print(f"terminó rc={rc} · {'resultado: ' + str((res or {}).get('result', ''))[:500] if res else 'sin resultado'}")
+    if es_goteo:                                      # RETOMA SOLA: re-agenda por cupo o sigue con la próxima tanda
+        try:
+            from backend.agentes.goteo import tras_corrida
+            cortado, reset = corte_por_cupo(lineas_log)
+            gid, motivo = tras_corrida(ok=(rc == 0 and bool(res) and not res.get("is_error")), corte_cupo=cortado,
+                                       reset_at=reset, antes=antes)
+            print(f"goteo: {motivo}" + (f" · agendado {gid}" if gid else ""), flush=True)
+        except Exception as e:  # noqa: BLE001 — la continuación es best-effort: no rompe el cierre de la corrida
+            print(f"aviso: no pude decidir la continuación del goteo ({e})", file=sys.stderr)
     if a.agenda_id:
         _actualizar(a.agenda_id, estado="ok" if rc == 0 and res and not res.get("is_error") else "fallo",
                     rc=rc, fin_at=_ahora().isoformat(), log=str(log.relative_to(REPO)))

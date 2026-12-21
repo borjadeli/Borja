@@ -169,11 +169,12 @@ def _fetch(url: str) -> dict | None:
     retry=retry_if_exception_type((Exception,)),
     reraise=False,
 )
-def _fetch_text(url: str) -> str | None:
+def _fetch_text(url: str, max_chars: int = 5_000_000) -> str | None:
     """Como _fetch pero devuelve el cuerpo crudo (HTML/texto) de un documento.
 
     Para los documentos de filing (10-K), que no son JSON. Trunca a ~5 MB para
-    no cargar a memoria un documento patológico en el thread único.
+    no cargar a memoria un documento patológico en el thread único. Los lectores de inline XBRL (portada, balance,
+    holding) piden `_MAX_INLINE`: un 10-K grande pasa los 5 MB y el corte caía antes del balance/Schedule II.
     """
     _rate_limit()
     settings = get_settings()
@@ -187,7 +188,7 @@ def _fetch_text(url: str) -> str | None:
     if r.status_code == 429:
         raise RuntimeError("EDGAR 429 Too Many Requests")
     r.raise_for_status()
-    return (r.text or "")[:5_000_000]
+    return (r.text or "")[:max_chars]
 
 
 # ---------- Ticker → CIK ----------
@@ -668,6 +669,14 @@ def _get_submissions(cik10: str) -> dict | None:
 
 
 _FORMS_PORTADA = ("10-Q", "10-K", "20-F", "40-F")
+_MAX_INLINE = 30_000_000          # revisión 2026-12-21: el 10-Q de MKSI ya pesa 4,6 MB; un 10-K grande pasa los 5 MB
+
+
+def _sin_autocerrados(html: str) -> str:
+    """Saca los `<ix:nonFraction …/>` auto-cerrados (facts nil): con la regex de apertura/cierre se 'comerían' el fact
+    SIGUIENTE y le asignarían su valor a otro concepto. Hoy los nil vienen con contenido vacío (ya se saltean), pero
+    el formato auto-cerrado es válido en inline XBRL."""
+    return re.sub(r"<ix:nonFraction\b[^>]*/>", "", html, flags=re.I)
 
 
 def _parse_portada_acciones(html: str) -> list[dict]:
@@ -677,6 +686,7 @@ def _parse_portada_acciones(html: str) -> list[dict]:
     dei:LegalEntityAxis de un co-registrante) es OTRA entidad → se descarta; (2) si conviven un fact SIN dimensión y
     facts por clase, y el primero ≈ la suma de las clases (±1%), es el TOTAL ya sumado → se descarta."""
     import re as _re
+    html = _sin_autocerrados(html)
     ctx_clase: dict[str, str | None] = {}
     ctx_ajeno: set[str] = set()
     for m in _re.finditer(r'<xbrli:context\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</xbrli:context>', html, _re.S):
@@ -729,7 +739,7 @@ def conteo_portada(ticker: str, as_of: str | None = None) -> dict | None:
         if cached is None:
             url = (f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/"
                    f"{rec['primaryDocument'][i]}")
-            filas = _parse_portada_acciones(_fetch_text(url) or "")
+            filas = _parse_portada_acciones(_fetch_text(url, max_chars=_MAX_INLINE) or "")
             cached = {"clases": filas, "form": form, "fecha_filing": fecha, "accn": accn}
             _cache_write(key, cached)
         if not cached.get("clases"):
@@ -776,7 +786,7 @@ def _ultimo_periodico(ticker: str, as_of: str | None) -> dict | None:
 
 def _html_periodico(url: str) -> str:
     if url not in _html_periodico_cache:                  # una sola descarga por proceso (portada + balance)
-        _html_periodico_cache[url] = _fetch_text(url) or ""
+        _html_periodico_cache[url] = _fetch_text(url, max_chars=_MAX_INLINE) or ""
     return _html_periodico_cache[url]
 
 
@@ -784,6 +794,7 @@ def _parse_balance_inline(html: str) -> dict:
     """Del inline XBRL de un periódico: fecha del balance (instant más frecuente entre los facts us-gaap sin
     dimensión), deuda us-gaap a esa fecha (si un concepto solo viene con dimensión, suma un valor por miembro del eje
     de instrumento) y pasivos/compromisos en tags PROPIOS sin dimensión."""
+    html = _sin_autocerrados(html)
     ctx: dict[str, tuple[str | None, dict]] = {}
     for m in re.finditer(r'<xbrli:context\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</xbrli:context>', html, re.S):
         inst = re.search(r"<xbrli:instant>([^<]+)<", m.group(2))
@@ -880,6 +891,7 @@ _HOLDING_DEUDA = ("LongTermDebt", "LongTermDebtNoncurrent")
 
 
 def _parse_holding(html: str) -> dict:
+    html = _sin_autocerrados(html)
     ctx: dict[str, str] = {}
     for m in re.finditer(r'<xbrli:context\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</xbrli:context>', html, re.S):
         mems = re.findall(r"<xbrldi:explicitMember[^>]*>([^<]+)</xbrldi:explicitMember>", m.group(2))
@@ -925,7 +937,8 @@ def holding_parent_10k(ticker: str, as_of: str | None = None) -> dict | None:
         if cached is None:
             url = (f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{accn.replace('-', '')}/"
                    f"{rec['primaryDocument'][i]}")
-            cached = {**_parse_holding(_fetch_text(url) or ""), "form": form, "fecha_filing": rec["filingDate"][i],
+            cached = {**_parse_holding(_fetch_text(url, max_chars=_MAX_INLINE) or ""), "form": form,
+                      "fecha_filing": rec["filingDate"][i],
                       "accn": accn}
             _cache_write(key, cached)
         return cached if cached.get("caja") is not None else None

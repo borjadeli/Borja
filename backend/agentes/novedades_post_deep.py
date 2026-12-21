@@ -27,6 +27,7 @@ _RUIDO = re.compile(
     re.I)
 _FORMS = ("8-K", "6-K", "10-Q", "10-K", "20-F", "40-F", "S-3", "424B5", "SC 13D", "SC 13D/A")
 MAX_TITULARES = 5
+MAX_FILINGS = 6                  # revisión 2026-12-21: una ficha con deep viejo no debe llenar el packet de 8-K/424B5
 
 
 def _ref(f) -> str:
@@ -41,7 +42,7 @@ def _iso(x) -> str | None:
 
 
 def novedades_post_deep(fichas: dict, *, news_fn, filings_fn, hoy: date | None = None,
-                        max_titulares: int = MAX_TITULARES) -> dict[str, list[str]]:
+                        max_titulares: int = MAX_TITULARES, max_filings: int = MAX_FILINGS) -> dict[str, list[str]]:
     """{TICKER: [líneas]} con lo publicado DESPUÉS del corte del deep de cada ficha. `news_fn(ticker, nombre)` →
     NewsItem; `filings_fn(ticker)` → RecentFiling (inyectables). Best-effort por nombre: un fallo de red en uno no
     tumba al resto. Solo devuelve los nombres que TIENEN novedades."""
@@ -51,12 +52,17 @@ def novedades_post_deep(fichas: dict, *, news_fn, filings_fn, hoy: date | None =
         tku, ref = tk.upper(), _ref(f)
         lineas: list[str] = []
         try:
+            fls = []
             for fl in filings_fn(tku) or []:
                 fiso = _iso(getattr(fl, "fecha", None))
                 tipo = getattr(fl, "tipo", "") or ""
                 if tipo in _FORMS and fiso and (not ref or fiso >= ref):
                     its = getattr(fl, "items", "") or ""
-                    lineas.append(f"{fiso} filing {tipo}" + (f" ítems {its}" if its else ""))
+                    fls.append((fiso, f"{fiso} filing {tipo}" + (f" ítems {its}" if its else "")))
+            fls.sort(reverse=True)
+            lineas += [t for _f, t in fls[:max_filings]]
+            if len(fls) > max_filings:
+                lineas.append(f"(+{len(fls) - max_filings} filings más desde {ref or 'el corte'})")
         except Exception:  # noqa: BLE001
             pass
         try:

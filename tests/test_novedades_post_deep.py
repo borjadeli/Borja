@@ -108,3 +108,11 @@ def test_runner_pide_novedades_de_tenencias_y_vigentes_y_las_pone_en_el_packet(t
     assert pedidos == [["MP", "OKLO"]]                     # ICHR EN_REVISION no es operable hoy → no se pide
     assert "NOVEDADES POSTERIORES AL DEEP" in out and "filing 8-K ítems 1.01" in out
     assert runner._novedades == {"MP": ["2026-12-21 filing 8-K ítems 1.01"]}
+
+
+def test_filings_con_tope_y_aviso_del_resto():
+    fls = [_fl("8-K", datetime(2026, 12, d)) for d in range(1, 11)]
+    out = novedades_post_deep({"A": _f(fecha_deep="2026-11-01", conocido_hasta="2026-09-30")},
+                              news_fn=lambda t, n: [], filings_fn=lambda t: fls, max_filings=3)
+    assert out["A"][:3] == ["2026-12-10 filing 8-K", "2026-12-09 filing 8-K", "2026-12-08 filing 8-K"]
+    assert out["A"][3] == "(+7 filings más desde 2026-11-01)"

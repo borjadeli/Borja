@@ -219,6 +219,16 @@ def test_portada_descarta_contexto_de_otra_entidad():
     assert [f["valor"] for f in edgar._parse_portada_acciones(html)] == [100_000_000.0]
 
 
+def test_fact_nil_autocerrado_no_se_come_al_siguiente():
+    """Revisión 2026-12-21: un `<ix:nonFraction …/>` auto-cerrado (nil) hacía que la regex de apertura/cierre tomara
+    el contenido del fact SIGUIENTE → la clase B quedaba con el valor de la A y la A desaparecía."""
+    nil = '<ix:nonFraction name="dei:EntityCommonStockSharesOutstanding" contextRef="b" unitRef="shares" xsi:nil="true"/>'
+    html = (_ctx("a", (_AX, "us-gaap:CommonClassAMember")) + _ctx("b", (_AX, "us-gaap:CommonClassBMember"))
+            + nil + _fact("a", "275,510,000"))
+    assert [(f["clase"], f["valor"]) for f in edgar._parse_portada_acciones(html)] == [("CommonClassAMember",
+                                                                                         275_510_000.0)]
+
+
 def test_portada_sin_inline_xbrl_devuelve_vacio():
     assert edgar._parse_portada_acciones("<html><body>10-Q sin inline XBRL</body></html>") == []
 

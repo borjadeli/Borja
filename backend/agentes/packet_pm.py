@@ -33,6 +33,7 @@ class ResumenPosicion:
     variant: dict | None = None         # D5 (doc 95 §5): dónde el análisis difiere del consenso
     contexto_sectorial_legacy: bool = False   # doc 99: tesis anterior al marco sectorial → contexto sector/competencia con cautela
     notas_verificador: list[str] = field(default_factory=list)   # observaciones que NO gatean (procedencia no ideal, etc.) → contexto para el PM
+    motivos_revision: list[str] = field(default_factory=list)    # POR QUÉ la ficha no es comprable (EN_REVISION/conflicted)
 
 
 @dataclass
@@ -48,6 +49,7 @@ class PaquetePM:
     radar: list[ResumenPosicion] = field(default_factory=list)           # VIGENTE no-tenencia FUERA de zona COMPRA
     oportunidades_top: list[dict] = field(default_factory=list)          # top score ficha-less (nuevas)
     dossiers_sin_ficha: list[dict] = field(default_factory=list)         # YA analizados por el comité, SIN ficha viva → SOLICITAR_DEEP refresca
+    fichas_no_comprables: list[ResumenPosicion] = field(default_factory=list)   # TODA ficha que no es tenencia/banca/radar
     alertas: list[dict] = field(default_factory=list)                    # recorte/rotación/deterioro/falsador
     decisiones_previas: list[dict] = field(default_factory=list)         # última acción del PM + por qué
     presupuesto: dict = field(default_factory=dict)
@@ -74,7 +76,28 @@ def _resumen_de_ficha(f, *, peso: float) -> ResumenPosicion:
         tesis=(f.tesis_resumen or "")[:240], fecha_deep=getattr(f, "fecha_deep", None),
         variant=getattr(f, "variant", None),
         contexto_sectorial_legacy=bool(getattr(f, "contexto_sectorial_legacy", False)),
-        notas_verificador=list(getattr(f, "notas_verificador", []) or []))
+        notas_verificador=list(getattr(f, "notas_verificador", []) or []),
+        motivos_revision=_motivos_no_comprable(f))
+
+
+def _motivos_no_comprable(f) -> list[str]:
+    """Por qué la ficha NO es comprable hoy (vacío si es VIGENTE y limpia). Usa los motivos registrados por cada regla
+    (`motivos_revision`); para fichas escritas antes de que existiera ese registro, lo dice explícitamente en vez de
+    callar (el PM debe saber que hay un bloqueo aunque no se sepa el detalle)."""
+    estado = getattr(f, "estado", None)
+    mot = list(getattr(f, "motivos_revision", None) or [])
+    if getattr(f, "extraccion_incompleta", False) and not any("truncado" in m for m in mot):
+        mot.append("memo del Turno 1 truncado/incompleto")
+    if getattr(f, "datos_conflicted", False) and not mot:
+        mot.append("datos no reconciliados (motivo no registrado: ficha anterior al registro de motivos — queda "
+                   "registrado desde el próximo deep)")
+    if estado == "ROTA" and not mot:
+        mot.append("Verificador FAIL → tesis ROTA (no compromete capital)")
+    elif estado == "VENCIDA" and not mot:
+        mot.append("tesis VENCIDA (tope de vigencia) → hace falta re-deep")
+    elif estado == "EN_REVISION" and not mot:
+        mot.append("EN_REVISION (motivo no registrado: marcada antes del registro de motivos)")
+    return mot
 
 
 def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: float, equity: float,
@@ -149,6 +172,23 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
     # RADAR ordenado por CERCANÍA al gatillo de compra (lo más cerca de entrar, primero).
     pack.radar.sort(key=lambda r: (r.precio / r.gatillo_compra) if (r.precio and r.gatillo_compra) else 9e9)
 
+    # FICHAS NO COMPRABLES (2026-12-21): TODA ficha que no quedó en tenencias/banca/radar — EN_REVISION, VENCIDA, ROTA,
+    # VIGENTE en COMPRA con datos conflicted, VIGENTE en SALIDA o sin zona. Antes se caían de TODAS las secciones (el
+    # radar mira solo VIGENTE y dossiers_sin_ficha excluye a todo nombre con ficha) → el PM decidía sin saber que
+    # existían (caso IREN/SHMD: deep fresco del 21-12, invisibles). Regla: el PM ve TODO lo que tiene ficha, con el
+    # motivo por el que no puede comprarlo; decide si pedir SOLICITAR_DEEP para reconciliar.
+    mostradas = {r.ticker.upper() for r in pack.posiciones + pack.banca_en_zona + pack.radar}
+    _orden_estado = {"VIGENTE": 0, "EN_REVISION": 1, "VENCIDA": 2, "ROTA": 3}
+    for tk, f in fichas.items():
+        if tk.upper() in mostradas or tk.upper() in pos_u:
+            continue
+        r = _resumen_de_ficha(f, peso=0.0)
+        if f.estado == "VIGENTE" and not r.motivos_revision:
+            r.motivos_revision = [f"VIGENTE en zona {r.zona or 'sin calcular'} (sin gatillo de compra activo)"]
+        pack.fichas_no_comprables.append(r)
+    pack.fichas_no_comprables.sort(key=lambda r: (_orden_estado.get(r.estado_tesis, 9),
+                                                  -(r.retorno_esperado if r.retorno_esperado is not None else -9e9)))
+
     # Oportunidades NUEVAS (ficha-less) — top del score de P1.
     con_ficha = {t.upper() for t in fichas}
     for fs in (scores or []):
@@ -164,8 +204,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
         if len(pack.oportunidades_top) >= 15:     # 10→15 (operador 2026-11-24): más candidatos para ampliar
             break
 
-    # DOSSIERS YA ANALIZADOS sin ficha viva (doc 85 F2): el comité investigó el nombre pero no es ficha viva
-    # comprable (nunca se promovió, o la ficha quedó EN_REVISION/VENCIDA). El PM NO puede comprarlos, pero los VE
+    # DOSSIERS YA ANALIZADOS sin ficha (doc 85 F2): el comité investigó el nombre pero nunca se promovió a ficha (las
+    # que SÍ tienen ficha no comprable van a `fichas_no_comprables`, arriba). El PM NO puede comprarlos, pero los VE
     # para pedir SOLICITAR_DEEP y refrescarlos a ficha viva. Ordenados por dossier MÁS VIEJO primero (los primeros
     # candidatos a refrescar). Excluye los que ya son ficha viva (los ve por banca/radar) y las tenencias.
     for tk, info in sorted((dossiers or {}).items(),
@@ -295,6 +335,27 @@ def render_packet(pack: PaquetePM) -> str:
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
                      + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
+            for nota in (r.notas_verificador or []):
+                L.append(f"    ⓘ obs. Verificador: {nota}")
+    if pack.fichas_no_comprables:
+        L.append("\nFICHAS NO COMPRABLES HOY (tienen deep y ficha, pero el candado NO deja abrir posición — leé el "
+                 "MOTIVO: si la tesis te interesa, SOLICITAR_DEEP para reconciliar; su valuación puede NO ser limpia, "
+                 "no la uses para sizar). Están acá para que decidas con TODO a la vista:")
+        for r in pack.fichas_no_comprables:
+            dist = (f" ({(r.precio / r.gatillo_compra - 1) * 100:+.0f}% del gatillo)"
+                    if (r.precio and r.gatillo_compra) else "")
+            L.append(f"- {r.ticker} [{r.estado_tesis}/{r.zona or '—'}] precio {r.precio if r.precio is not None else '—'}"
+                     f" vs compra {r.gatillo_compra if r.gatillo_compra is not None else '—'}{dist} · ret_esp "
+                     f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · bear "
+                     f"{r.perdida_bear if r.perdida_bear is not None else '—'}"
+                     + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
+                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
+            for m in (r.motivos_revision or []):
+                L.append(f"    ⛔ motivo: {m}")
+            if r.tesis:
+                L.append(f"    tesis: {r.tesis[:200]}")
+            if r.falsador:
+                L.append(f"    falsador: {r.falsador}")
             for nota in (r.notas_verificador or []):
                 L.append(f"    ⓘ obs. Verificador: {nota}")
     if pack.oportunidades_top:

@@ -47,6 +47,9 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
         except (ValueError, TypeError):
             pass
     conflicted = bool(feed_sh and xbrl_sh and abs(feed_sh - xbrl_sh) / max(feed_sh, xbrl_sh) > 0.25)
+    motivos: list[str] = []   # POR QUÉ queda conflicted (viaja a la ficha → el PM lo ve; 2026-12-21)
+    if conflicted:
+        motivos.append(f"acciones feed ({feed_sh/1e6:,.1f}M) vs XBRL ({xbrl_sh/1e6:,.1f}M) difieren >25%")
     # DIVERGENCIA EXTREMA (>3x): un split normal no mueve las acciones 3-8x → casi seguro es ERROR DE FEED
     # (caso SNDK: feed 1.14B vs XBRL 142M = 8x). Preferir XBRL (auditado) para no valuar 8x mal; sigue conflicted
     # (no comprable hasta reconciliar). Las divergencias de split/dilución reales (IESC 2x) NO entran acá.
@@ -56,8 +59,10 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     # P0.5 (doc 91): flags de VALUACIÓN ROTA (market cap que no reconcilia con precio×acciones, o escala errada)
     # → datos_conflicted. IA2: la falta de reconciliación del equity debe BLOQUEAR la valuación/compra (caso GLXY).
     _duros = {"flag_balance_desactualizado", "flag_market_cap_no_reconcilia", "flag_market_cap_escala"}
-    if any(p.metric in _duros for p in puntos):
+    _flags = sorted({p.metric for p in puntos if p.metric in _duros})
+    if _flags:
         conflicted = True
+        motivos.append("flags del pack: " + ", ".join(_flags))
     if feed_error_extremo:
         acciones = xbrl_sh or feed_sh          # divergencia absurda → el feed es basura, confiar en el XBRL auditado
     else:
@@ -75,6 +80,9 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     if (_mc and _p0 and _p0.value and getattr(_p0, "currency", "USD") in (None, "USD")):
         _implied = _mc / _p0.value
         if _implied > 0 and abs(_implied - acciones) / _implied > 0.03:
+            motivos.append(f"conteo de acciones no reconciliado: market_cap/precio implica {_implied/1e6:,.1f}M vs "
+                           f"{acciones/1e6:,.1f}M del conteo ({abs(_implied - acciones) / _implied:.0%}; ¿dual-class "
+                           f"o conteo XBRL viejo?) → se usó el implícito")
             acciones = _implied          # total económico implícito (evita sobreestimar el EV/valor-por-acción)
             # Re-audit dual-class (IA1+IA2, 2026-12-17): market_cap/precio es una APROXIMACIÓN del total, NO la
             # reconciliación real por clase (sumar dei:EntityCommonStockSharesOutstanding de cada clase). Que diverja
@@ -94,6 +102,7 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
             deuda = _val("long_term_debt")
         if deuda is None or liquidez is None:
             conflicted = True
+            motivos.append("deuda o liquidez AUSENTE en el pack (se sustituiría por 0)")
         deuda_neta = (deuda or 0.0) - (liquidez or 0.0)
     # PRECIO EN USD para el puente: el feed deja el precio por acción en MONEDA LOCAL (extranjeras), pero el
     # puente/zona razona en USD (deuda/caja/market_cap ya son USD). Si se comparaba el precio local (p.ej. HKD 83
@@ -107,7 +116,7 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     knowns = [p.known_at for p in puntos if p.known_at and "xbrl" in (p.source.name or "").lower()]
     conocido = max(knowns).isoformat() if knowns else None
     return {"acciones": acciones, "deuda_neta": deuda_neta, "caja": liquidez, "precio": precio,
-            "datos_conflicted": conflicted,
+            "datos_conflicted": conflicted, "motivos_conflicted": motivos,
             "cuello": (cuello_fn(ticker) if cuello_fn else None), "conocido_hasta": conocido,
             "cobertura": "PARCIAL" if "." in ticker else "FULL"}
 

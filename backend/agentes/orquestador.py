@@ -27,9 +27,10 @@ from backend.agentes.verificador import verificar as _verificar_det
 
 # Peor-caso por nombre (para reservar antes de correr). Sobre-estima a propósito (el loop acumula input).
 log = logging.getLogger("agentes.orquestador")
-# max_tokens 16384 (no 8192): con los claims numéricos + ref el dossier se agrandó y topaba el límite ANTES
-# del falsador (regresión del smoke #6/7). Opus 5.5 lo soporta de sobra.
-ANALISTA_MODEL, ANALISTA_MAXTOK, ANALISTA_USES, ANALISTA_IN = "claude-opus-5-5", 16384, 6, 200_000
+# max_tokens 64000 (antes 16384; incidente 2026-12-21): con effort high el thinking + web_search cuentan contra el
+# tope y el dossier se truncaba ANTES de terminar de emitirse → deep pago descartado. Ver base.MAX_TOKENS_PISO.
+# USES = 10 (= WEB_SEARCH_TOOL del deep full) para que la reserva de peor-caso no subestime.
+ANALISTA_MODEL, ANALISTA_MAXTOK, ANALISTA_USES, ANALISTA_IN = "claude-opus-5-5", 64000, 10, 200_000
 BEAR_MODEL, BEAR_MAXTOK, BEAR_USES, BEAR_IN = "claude-sonnet-5-5", 4096, 3, 60_000
 TTL_REUSO_DIAS = 100   # ~1 trimestre + colchón: entre earnings (cada ~90d) se REUSA el deep. Es la red de atrás:
                        # un filing material (incl. el 10-Q de earnings) cambia el hash y re-deepea igual, sin mirar el TTL.
@@ -91,6 +92,25 @@ class _Entrada:
 
 
 _CACHE_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "cache_dossiers_v2.json"
+# Registro APPEND-ONLY del resultado de CADA nombre que el comité analiza con LLM (incluidos los que NO dejan dossier:
+# sin_dossier / fail / error). Incidente 2026-12-21: el comité del domingo gastó $4,5 en 7 deltas, se quedó sin
+# crédito antes del PM y el resultado por nombre (que vivía solo en memoria) se perdió → no se podía saber qué pasó.
+REGISTRO_NOMBRES_PATH = _CACHE_PATH.parent / "corridas" / "comite_por_nombre.jsonl"
+
+
+def registrar_resultado_nombre(path: Path | None, fila: dict) -> None:
+    """Agrega una línea JSON al registro por nombre. Best-effort: nunca tumba el comité. `path=None` → no-op."""
+    if path is None:
+        return
+    try:
+        import json as _json
+        from datetime import datetime as _dt, timezone as _tz
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as fh:
+            fh.write(_json.dumps({"ts": _dt.now(_tz.utc).isoformat(timespec="seconds"), **fila},
+                                 ensure_ascii=False, default=str) + "\n")
+    except Exception:  # noqa: BLE001
+        log.warning("no pude registrar el resultado por nombre (%s)", fila.get("ticker"), exc_info=True)
 
 
 class CacheDossiers:
@@ -148,7 +168,7 @@ class CacheDossiers:
 @dataclass
 class DecisionOrq:
     ticker: str
-    accion: str                 # analizado | reutilizado | saltado_presupuesto | saltado_degradacion | triage_descarta | sin_dossier
+    accion: str                 # analizado | reutilizado | saltado_presupuesto | saltado_degradacion | triage_descarta | sin_dossier | encolado_goteo
     triage: TriageDecision
     dossier: Dossier | None = None
     bear: BearAttack | None = None
@@ -171,8 +191,14 @@ class ResultadoSemana:
 class Orquestador:
     def __init__(self, *, triage, analista, bear, ledger: LedgerPresupuesto,
                  verificar_fn: Callable = _verificar_det, nota_macro: str = "", cache: CacheDossiers | None = None,
-                 data_pack_fn: Callable[[str], DataPack], contexto_fn: Callable[[str], str] | None = None):
+                 data_pack_fn: Callable[[str], DataPack], contexto_fn: Callable[[str], str] | None = None,
+                 registro_nombres: Path | None = None,
+                 encolar_fn: Callable[[str, str], None] | None = None):
         self.triage = triage
+        # DEEPS POR GOTEO (operador 2026-12-21): con `encolar_fn` el comité NO analiza con la API — encola el nombre en
+        # la Research Queue (motivo = el del triage) y lo hace el goteo (plan flat). None → deep pago (modo `api`).
+        self.encolar_fn = encolar_fn
+        self.registro_nombres = registro_nombres   # None (tests) → no persiste; prod pasa REGISTRO_NOMBRES_PATH
         self.analista = analista
         self.bear = bear
         self.verificar_fn = verificar_fn
@@ -236,7 +262,7 @@ class Orquestador:
                 continue
 
             modo = self.ledger.modo()
-            if modo == "corte":
+            if modo == "corte" and self.encolar_fn is None:   # en goteo el deep no gasta API → el corte no aplica
                 res.decisiones.append(DecisionOrq(ticker=td.ticker, accion="saltado_presupuesto", triage=td))
                 continue
 
@@ -253,6 +279,16 @@ class Orquestador:
                                                   dossier=vig.dossier, verif=vig.verif, hash=h,
                                                   revenue_fy=rev_fy, runway_meses=rw_m, fcf_negativo=fcf_neg))
                 continue
+            if self.encolar_fn is not None:   # modo goteo: $0 de API — no reserva presupuesto, no degrada
+                try:
+                    self.encolar_fn(td.ticker, (getattr(td, "motivo", "") or "research del comité semanal")[:200])
+                    res.decisiones.append(DecisionOrq(ticker=td.ticker, accion="encolado_goteo", triage=td))
+                    registrar_resultado_nombre(self.registro_nombres, {"ticker": td.ticker, "origen": "comite",
+                                                                       "resultado": "encolado_goteo"})
+                except Exception as e:  # noqa: BLE001 — un nombre que no se pudo encolar no tumba el comité
+                    log.warning("orquestador: no pude encolar %s para goteo (%s)", td.ticker, e)
+                    res.decisiones.append(DecisionOrq(ticker=td.ticker, accion="error_analisis", triage=td))
+                continue
             if modo == "solo_reuso" or (modo == "restringido" and not para_evento):
                 res.decisiones.append(DecisionOrq(ticker=td.ticker, accion="saltado_degradacion", triage=td))
                 continue
@@ -267,48 +303,62 @@ class Orquestador:
 
             # 2c. Analista → Verificador (el Bear se sacó, doc 87). Una falla en UN nombre (LLM flojo, red,
             #     validación) no debe tumbar el ciclo entero → se saltea y se sigue (resiliencia; smoke #6).
+            from backend.agentes.base import con_ticker
+            _reg = {"ticker": td.ticker, "origen": "comite"}
             try:
-                # DELTA-DEEP (doc 76): si hay dossier PREVIO → re-análisis barato (tesis previa + lo nuevo,
-                # web acotada); si es un nombre nuevo → análisis FULL. Baja el costo por nombre ya visto.
-                prev = self.cache.ultimo(td.ticker)
-                if prev is not None and prev.dossier is not None:
-                    r_an = self.analista.actualizar(td.ticker, prev.dossier, data_pack=pack,
-                                                    evento_resumen=resumen_ev, contexto_cuello=self.contexto_fn(td.ticker),
-                                                    memo_macro=memo_txt, max_tokens=ANALISTA_MAXTOK)
-                    accion_tipo = "actualizado"
-                else:
-                    # doc 101: el análisis FULL usa el dos-turnos PENSAR→EXTRAER (el memo viaja en dossier.memo →
-                    # el PM lo lee con leer_memo). El delta (arriba) sigue siendo el camino viejo (a revisar, IA1).
-                    r_an = self.analista.analizar_profundo(td.ticker, data_pack=pack,
-                                                           contexto_cuello=self.contexto_fn(td.ticker),
-                                                           memo_macro=memo_txt, max_tokens_memo=ANALISTA_MAXTOK)
-                    accion_tipo = "analizado"
-                costo = r_an.meta.cost_usd
-                if r_an.dossier is None:
+                with con_ticker(td.ticker):
+                    # DELTA-DEEP (doc 76): si hay dossier PREVIO → re-análisis barato (tesis previa + lo nuevo,
+                    # web acotada); si es un nombre nuevo → análisis FULL. Baja el costo por nombre ya visto.
+                    prev = self.cache.ultimo(td.ticker)
+                    if prev is not None and prev.dossier is not None:
+                        r_an = self.analista.actualizar(td.ticker, prev.dossier, data_pack=pack,
+                                                        evento_resumen=resumen_ev, contexto_cuello=self.contexto_fn(td.ticker),
+                                                        memo_macro=memo_txt, max_tokens=ANALISTA_MAXTOK)
+                        accion_tipo = "actualizado"
+                    else:
+                        # doc 101: el análisis FULL usa el dos-turnos PENSAR→EXTRAER (el memo viaja en dossier.memo →
+                        # el PM lo lee con leer_memo). El delta (arriba) sigue siendo el camino viejo (a revisar, IA1).
+                        r_an = self.analista.analizar_profundo(td.ticker, data_pack=pack,
+                                                               contexto_cuello=self.contexto_fn(td.ticker),
+                                                               memo_macro=memo_txt, max_tokens_memo=ANALISTA_MAXTOK)
+                        accion_tipo = "analizado"
+                    costo = r_an.meta.cost_usd
+                    _reg.update(modo=accion_tipo, costo_usd=round(costo, 6),
+                                stop_reason=getattr(r_an.meta, "stop_reason", None),
+                                web_searches=getattr(r_an.meta, "web_searches", None),
+                                output_tokens=getattr(r_an.meta, "output_tokens", None))
+                    if r_an.dossier is None:
+                        self.ledger.confirmar(peor, costo)
+                        res.decisiones.append(DecisionOrq(ticker=td.ticker, accion="sin_dossier", triage=td,
+                                                          costo_usd=costo))
+                        registrar_resultado_nombre(self.registro_nombres, {**_reg, "resultado": "sin_dossier"})
+                        continue
+                    # el verificador recibe el pack (para contraste XBRL) + el known_at más nuevo de los datos de
+                    # FILING (XBRL), para la regla de vigencia 1d, + hoy (falsador vencido 1e). OJO: NO usar el
+                    # max del pack entero — los datos de mercado (Yahoo) tienen known_at=hoy y contaminarían el
+                    # proxy del "último filing" (bug detectado en el smoke #3: todo quedaba "dato viejo").
+                    from backend.agentes.data_pack import ultimo_filing_periodico as _ult_filing
+                    # B6 p2: un delta (re-análisis) que no hizo NINGUNA búsqueda web no pudo re-verificar frescura →
+                    # el Verificador capa el PASS a REVIEW (no certifica lo nuevo arrastrando el deep anterior).
+                    delta_sin_web = accion_tipo == "actualizado" and (r_an.meta.web_searches or 0) == 0
+                    verif = self.verificar_fn(r_an.dossier, r_an.fuentes,
+                                              pack={p.metric: p for p in pack.puntos},
+                                              ultimo_filing_periodico=_ult_filing(pack.puntos), hoy=hoy,
+                                              delta_sin_web=delta_sin_web,
+                                              citas_nativas=getattr(r_an, "citas", None))
+                    costo += verif.meta.cost_usd
                     self.ledger.confirmar(peor, costo)
-                    res.decisiones.append(DecisionOrq(ticker=td.ticker, accion="sin_dossier", triage=td,
-                                                      costo_usd=costo))
-                    continue
-                # el verificador recibe el pack (para contraste XBRL) + el known_at más nuevo de los datos de
-                # FILING (XBRL), para la regla de vigencia 1d, + hoy (falsador vencido 1e). OJO: NO usar el
-                # max del pack entero — los datos de mercado (Yahoo) tienen known_at=hoy y contaminarían el
-                # proxy del "último filing" (bug detectado en el smoke #3: todo quedaba "dato viejo").
-                from backend.agentes.data_pack import ultimo_filing_periodico as _ult_filing
-                # B6 p2: un delta (re-análisis) que no hizo NINGUNA búsqueda web no pudo re-verificar frescura →
-                # el Verificador capa el PASS a REVIEW (no certifica lo nuevo arrastrando el deep anterior).
-                delta_sin_web = accion_tipo == "actualizado" and (r_an.meta.web_searches or 0) == 0
-                verif = self.verificar_fn(r_an.dossier, r_an.fuentes,
-                                          pack={p.metric: p for p in pack.puntos},
-                                          ultimo_filing_periodico=_ult_filing(pack.puntos), hoy=hoy,
-                                          delta_sin_web=delta_sin_web,
-                                          citas_nativas=getattr(r_an, "citas", None))
-                costo += verif.meta.cost_usd
-                self.ledger.confirmar(peor, costo)
             except Exception as e:  # noqa: BLE001
                 log.warning("orquestador: falló el análisis de %s (%s) → saltado", td.ticker, e)
                 self.ledger.confirmar(peor, 0.0)   # libera la reserva de peor-caso
                 res.decisiones.append(DecisionOrq(ticker=td.ticker, accion="error_analisis", triage=td))
+                registrar_resultado_nombre(self.registro_nombres,
+                                           {**_reg, "resultado": "error_analisis", "error": str(e)[:300]})
                 continue
+            registrar_resultado_nombre(self.registro_nombres, {
+                **_reg, "resultado": accion_tipo, "veredicto": verif.veredicto, "costo_usd": round(costo, 6),
+                "motivos": list(getattr(verif, "motivos", []) or [])[:12],
+                "flags": list(getattr(verif, "flags_supervivencia", []) or [])[:12]})
 
             if verif.veredicto != "fail":      # un dossier fail no se cachea como usable
                 self.cache.guardar(td.ticker, h, r_an.dossier, verif, hoy)

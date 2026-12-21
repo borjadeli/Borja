@@ -127,6 +127,9 @@ class Ficha:
                                         # (procedencia no ideal, etc.) → viajan al PM como CONTEXTO; el PM decide (operador 2026-12-17)
     contexto_sectorial_legacy: bool = False   # doc 99: dossier anterior al marco sectorial (posición en 'cuello', NO en
                                         # sector/cadena de valor) → el PM lo trata con cautela y puede pedir re-deep
+    motivos_revision: list[str] = field(default_factory=list)   # POR QUÉ quedó datos_conflicted / EN_REVISION (cada
+                                        # regla que la marcó deja su motivo) → el PM lo ve en el packet (2026-12-21:
+                                        # antes la ficha decía "EN_REVISION" sin decir por qué)
     # reloj RÁPIDO (del código) — None hasta recalcular
     puente: Puente | None = None
     gatillos: Gatillos | None = None
@@ -437,10 +440,14 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                            cuello: str | None = None, nivel: str = "BANCA", cobertura: str = "FULL",
                            visto_hasta: str | None = None, conocido_hasta: str | None = None,
                            datos_conflicted: bool = False, caja: float | None = None,
-                           dossier_id: str | None = None, hoy: date | None = None, **pol) -> Ficha:
+                           dossier_id: str | None = None, hoy: date | None = None,
+                           motivos_datos: list[str] | None = None, **pol) -> Ficha:
     """Construye la ficha desde un Dossier ya cacheado ($0). Reloj lento = escenarios/clase/falsador del dossier;
     reloj rápido = calculado con el precio actual. `dossier` = schemas.Dossier (o stub con los mismos campos)."""
     hoy = hoy or date.today()
+    motivos: list[str] = list(motivos_datos or [])
+    if datos_conflicted and not motivos:
+        motivos.append("datos del pack no reconciliados (motivo no detallado por el caller)")
     inv = getattr(dossier, "invertibilidad", None)
     # C1 (auditoría IA1+IA2, 2026-12-17): clase AUSENTE ≠ "la más restrictiva en silencio". Antes `or "especulativa"`
     # forzaba la regla V_bull≥5×P + cap 10% SIN que el Analista la fundamentara (caso BELFB/ICHR/SHMD por goteo:
@@ -452,6 +459,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     clase = _clase_declarada or "sin_clasificar"
     if clase_ausente:
         datos_conflicted = True
+        motivos.append("clase de invertibilidad AUSENTE (el Analista no la emitió)")
     escen = [EscenarioF(nombre=e.nombre, metrica_terminal=e.metrica_terminal, multiplo_salida=e.multiplo_salida,
                         anios=e.anios, prob=e.prob,
                         fcf_cumulative=getattr(e, "fcf_cumulative", 0.0) or 0.0,
@@ -479,6 +487,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
             (getattr(e, "new_equity_shares", 0.0) or 0.0) > 0 for e in (getattr(dossier, "escenarios", None) or []))
         if _dilucion_material:
             datos_conflicted = True
+            motivos.append("dilución esperada SIN cuantificar (hay convertibles/warrants o emisión en escenarios)")
     else:
         dil = (float(_dil_raw) / 100.0) if _dil_raw > 1.5 else float(_dil_raw)  # % → fracción si vino en %
     instrumentos = [Instrumento(
@@ -501,12 +510,15 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         if d_inv > 0 and d_inv > d_pack_gross * 1.20:
             deuda_neta = d_inv - caja
             datos_conflicted = True
+            motivos.append(f"deuda del inventario del Analista (${d_inv/1e6:,.0f}M) >20% sobre la del pack "
+                           f"(${d_pack_gross/1e6:,.0f}M) → se usó la mayor; reconciliar")
     # P0.3 (doc 101): si el memo del Turno 1 se truncó o no cerró COMPROMISOS, los campos estructurados pueden no
     # reflejar el análisis completo → la ficha NO debe figurar como valuación limpia/comprable. Cae en el carril
     # datos_conflicted (nace EN_REVISION, el packet la marca "NO entrada", el candado la excluye de comprable).
     extraccion_incompleta = bool(getattr(dossier, "memo_incompleto", False))
     if extraccion_incompleta:
         datos_conflicted = True
+        motivos.append("memo del Turno 1 truncado/incompleto → los campos pueden no reflejar el análisis")
     # re-audit doc 101 (IA1): persistir TODOS los falsadores del memo (principal + secundarios), no solo uno. Cada
     # uno lleva `clase`: "mecanico" (DURO reducible a métrica+operador+umbral → puede disparar la regla de salida) o
     # "revision" (compuesto/cualitativo → DESPIERTA al PM, no auto-ejecuta). `principal` marca el falsador central.
@@ -556,7 +568,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
         instrumentos=instrumentos,
         falsadores=falsadores, conocido_hasta=conocido_hasta, fecha_deep=fdeep,
         datos_conflicted=datos_conflicted, extraccion_incompleta=extraccion_incompleta,
-        contexto_sectorial_legacy=legacy_sector,
+        contexto_sectorial_legacy=legacy_sector, motivos_revision=list(dict.fromkeys(motivos)),
         factores_carga={c.factor: c.intensidad for c in (getattr(dossier, "factores_carga", None) or [])},
         variant=(_variant_a_dict(getattr(dossier, "variant", None))),
         historial=[{"fecha": hoy.isoformat(), "evento": "backfill", "motivo_codigo": "DESDE_DOSSIER"}])
@@ -584,6 +596,9 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
             if gap > 0.05:
                 ficha.datos_conflicted = True
                 ficha.estado = "EN_REVISION"
+                ficha.motivos_revision = list(ficha.motivos_revision) + [
+                    f"puente↔memo ('{getattr(e, 'nombre', '?')}'): el puente valúa {gap * 100:.0f}% POR ENCIMA del "
+                    f"memo (${vb:.2f} vs ${vm:.2f}) → valuación posiblemente inflada; reconciliar"]
                 peor = None
                 break
             # pesimista: el puente queda MÁS por DEBAJO del memo (vb < vm) → candidato a la nota + bloqueo (abajo).
@@ -598,6 +613,9 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
             # (no actuar a ciegas) hasta reconciliar — el motivo exacto se ve en el re-deep.
             ficha.datos_conflicted = True
             ficha.estado = "EN_REVISION"
+            ficha.motivos_revision = list(ficha.motivos_revision) + [
+                f"puente↔memo ('{peor[1]}'): el puente valúa {abs(peor[0]) * 100:.0f}% POR DEBAJO del memo "
+                f"(${peor[2]:.2f} vs ${peor[3]:.2f}) → zona indeterminada hasta reconciliar"]
             ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
                 f"puente↔memo ('{peor[1]}'): el puente valúa {abs(peor[0]) * 100:.0f}% por DEBAJO del memo "
                 f"(${peor[2]:.2f} vs ${peor[3]:.2f}) — la extracción perdió un insumo (FCF/flujo/dilución); "

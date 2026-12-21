@@ -357,7 +357,7 @@ class Analista:
         self.ag = agente
 
     def analizar(self, ticker: str, *, data_pack: DataPack, contexto_cuello: str = "",
-                 memo_macro: str = "", max_tokens: int = 16384) -> ResultadoAnalista:
+                 memo_macro: str = "", max_tokens: int = 64000) -> ResultadoAnalista:
         user = (
             f"Fecha de hoy: {date.today().isoformat()}\n"
             f"Empresa a analizar: {ticker}\n\n"
@@ -375,8 +375,8 @@ class Analista:
         return _finalizar(payload, fuentes, meta, ticker)
 
     def analizar_profundo(self, ticker: str, *, data_pack: DataPack, contexto_cuello: str = "",
-                          memo_macro: str = "", max_tokens_memo: int = 16384,
-                          max_tokens_extraccion: int = 16384) -> ResultadoAnalista:
+                          memo_macro: str = "", max_tokens_memo: int = 64000,
+                          max_tokens_extraccion: int = 64000) -> ResultadoAnalista:
         """doc 101 PENSAR→EXTRAER (camino v2, paralelo a `analizar`): Turno 1 investiga y escribe el MEMO en prosa
         (sin schema) → Turno 2 EXTRAE el dossier del memo (sin web). El memo queda en `dossier.memo`. Una
         truncación de la extracción NO pierde la investigación (el memo ya está) — arregla el bug de MKSI."""
@@ -466,7 +466,7 @@ class Analista:
 
     def actualizar(self, ticker: str, dossier_previo: Dossier, *, data_pack: DataPack,
                    evento_resumen: str = "", contexto_cuello: str = "", memo_macro: str = "",
-                   max_tokens: int = 16384) -> ResultadoAnalista:
+                   max_tokens: int = 64000) -> ResultadoAnalista:
         """DELTA-DEEP (doc 76): re-análisis BARATO sobre la tesis previa + lo nuevo. Menos web (2 vs 6): no
         re-investiga desde cero, solo valida el evento/los números nuevos y ACTUALIZA lo que cambió. Emite el
         dossier COMPLETO y actualizado (mismo schema → el Verificador/PM lo tratan igual)."""

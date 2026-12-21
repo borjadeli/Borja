@@ -13,3 +13,16 @@ import pytest
 def _aislar_store_fichas(monkeypatch, tmp_path):
     import backend.agentes.ficha_store as fs
     monkeypatch.setattr(fs, "_FICHAS_PATH", tmp_path / "fichas_v2.json")
+
+
+@pytest.fixture(autouse=True)
+def _aislar_cola_y_registros(monkeypatch, tmp_path):
+    """Mismo riesgo que el store de fichas (2026-12-21): la ingesta real ahora CIERRA pedidos de la Research Queue y
+    escribe el registro por nombre del comité; el goteo prepara carpetas en data/goteo/cola. Ningún test debe tocar
+    los archivos de PROD → defaults a tmp por test."""
+    import backend.agentes.goteo as gt
+    import backend.agentes.orquestador as orq
+    import backend.agentes.research_queue as rq
+    monkeypatch.setattr(rq, "_DEFAULT_PATH", tmp_path / "research_queue.json")
+    monkeypatch.setattr(orq, "REGISTRO_NOMBRES_PATH", tmp_path / "corridas" / "comite_por_nombre.jsonl")
+    monkeypatch.setattr(gt, "GOTEO_COLA_DIR", tmp_path / "goteo" / "cola")

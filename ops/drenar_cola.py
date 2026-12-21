@@ -26,14 +26,50 @@ def _deep_real(ticker: str, *, ciego: bool = False) -> dict:
     en el cache, hace el re-análisis BARATO (`Analista.actualizar`, ~2 búsquedas vs 6; el Bear solo corre si los
     escenarios se movieron) en vez del deep completo. Un nombre NUEVO → deep full. La ficha queda VIGENTE SOLO si el
     Verificador NO da FAIL (un FAIL → ROTA, no compromete capital). Persiste el dossier al cache (así un deep pedido
-    por el PM llega al wake). Devuelve {estado_ficha, zona, costo, veredicto, modo}. `ciego` = deep en frío (F3)."""
+    por el PM llega al wake). Devuelve {estado_ficha, zona, costo, veredicto, modo, motivos|stop_reason}. `ciego` =
+    deep en frío (F3). El resultado de cada nombre queda además en el registro append-only del comité."""
+    from backend.agentes.base import con_ticker
+    from backend.agentes.orquestador import REGISTRO_NOMBRES_PATH, registrar_resultado_nombre
+    with con_ticker(ticker):       # cada llamada LLM queda en llm_calls CON el ticker (incidente 2026-12-21)
+        out = _deep_real_nombre(ticker, ciego=ciego)
+    registrar_resultado_nombre(REGISTRO_NOMBRES_PATH, {"ticker": ticker.upper(), "origen": "cola",
+                                                       "resultado": out.get("veredicto"), **out})
+    return out
+
+
+def cubierto_por_deep_posterior(req, fichas: dict) -> str | None:
+    """¿La solicitud ya quedó cubierta por un deep HECHO DESPUÉS de pedirla? (p.ej. un deep por goteo, que escribe la
+    ficha por `ops.ingestar_dossier` sin pasar por la cola). Regla estricta: fecha_deep de la ficha POSTERIOR al día
+    en que se creó el pedido (el mismo día es ambiguo → se corre). Un pedido EN FRÍO (ciego) nunca se da por cubierto:
+    pide un análisis sin la tesis previa, que un deep normal no satisface."""
+    if getattr(req, "ciego_a_ficha_previa", False):
+        return None
+    f = (fichas or {}).get(str(req.ticker).upper())
+    fd = getattr(f, "fecha_deep", None) if f is not None else None
+    if not fd:
+        return None
+    pedido = max(str(req.creado)[:10], str(getattr(req, "ultimo_pedido", None) or "")[:10])   # el re-pedido cuenta
+    if str(fd)[:10] > pedido:
+        return f"deep del {str(fd)[:10]} posterior al pedido del {pedido} (ficha {f.estado})"
+    return None
+
+
+def cubierto_fn_real():
+    """`cubierto_fn` para `drenar` leyendo el store de fichas UNA vez (best-effort: sin store → no cubre nada)."""
+    try:
+        from backend.agentes.ficha_store import StoreFichas
+        fichas = {tk.upper(): f for tk, f in StoreFichas().todos().items()}
+    except Exception:  # noqa: BLE001
+        fichas = {}
+    return lambda req: cubierto_por_deep_posterior(req, fichas)
+
+
+def _deep_real_nombre(ticker: str, *, ciego: bool = False) -> dict:
     from datetime import date as _d
 
     from backend.agentes import data_pack as dp
     from backend.agentes.analista import Analista, PROMPT_VERSION
     from backend.agentes.base import Agente
-    from backend.agentes.ficha import backfill_desde_dossier
-    from backend.agentes.ficha_store import StoreFichas
     from backend.agentes.orquestador import CacheDossiers, _CACHE_PATH, hash_pack
     from backend.agentes.verificador import verificar
     from ops.backfill_fichas import _datos_de_pack
@@ -55,7 +91,8 @@ def _deep_real(ticker: str, *, ciego: bool = False) -> dict:
         modo = "full"
     costo = float(getattr(r.meta, "cost_usd", 0.0) or 0.0)
     if r.dossier is None:
-        return {"estado_ficha": None, "zona": None, "costo": costo, "veredicto": "sin_dossier", "modo": modo}
+        return {"estado_ficha": None, "zona": None, "costo": costo, "veredicto": "sin_dossier", "modo": modo,
+                "stop_reason": getattr(r.meta, "stop_reason", None)}
     # (El Bear se sacó — doc 87: era decorativo, write-only.) Analista → Verificador. doc 101: proxy "último filing"
     # ESTRUCTURAL (por document_type, no "xbrl in source.name") + chequeo literal de las citas nativas, igual que el
     # orquestador (re-audit doc 101: este camino autónomo había quedado atrás).
@@ -78,7 +115,8 @@ def _deep_real(ticker: str, *, ciego: bool = False) -> dict:
                                      notas=list(getattr(verif, "notas", []) or []),
                                      central_sin_verificar=bool(getattr(verif, "central_numerico_sin_verificar", False)))
     zona = f.latido.zona if (f and f.latido) else None
-    return {"estado_ficha": f.estado, "zona": zona, "costo": costo, "veredicto": verif.veredicto, "modo": modo}
+    return {"estado_ficha": f.estado, "zona": zona, "costo": costo, "veredicto": verif.veredicto, "modo": modo,
+            "motivos": list(getattr(verif, "motivos", []) or [])[:12]}
 
 
 def correr(presupuesto: float = 8.0, max_n: int | None = None) -> None:
@@ -88,7 +126,8 @@ def correr(presupuesto: float = 8.0, max_n: int | None = None) -> None:
         print("cola vacía — nada que drenar")
         return
     print(f"pendientes: {[(r.ticker, r.prioridad, r.origen) for r in pend]}")
-    res = drenar(q, deep_fn=_deep_real, presupuesto_disponible=presupuesto, costo_estimado=2.0, max_n=max_n)
+    res = drenar(q, deep_fn=_deep_real, presupuesto_disponible=presupuesto, costo_estimado=2.0, max_n=max_n,
+                 cubierto_fn=cubierto_fn_real())
     print(f"\ndrenaje: {len(res.corridos)} corridos · costo ${res.costo_total:.4f}")
     for c in res.corridos:
         print(f"  {c['ticker']:6} → {c['estado_ficha']}/{c['zona']}  (${c['costo']:.2f})")
@@ -100,5 +139,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--presupuesto", type=float, default=8.0)
     ap.add_argument("--max", type=int, default=None)
+    ap.add_argument("--api", action="store_true",
+                    help="forzar el deep PAGO aunque config/ips.yaml diga deeps_via: goteo (override explícito)")
     a = ap.parse_args()
+    from backend.agentes.goteo import deeps_via
+    if deeps_via() == "goteo" and not a.api:
+        print("deeps_via: goteo (config/ips.yaml) → los deeps NO corren por la API. La cola la drena el goteo:\n"
+              "  .venv/bin/python -m ops.goteo_cola estado      # qué hay pendiente\n"
+              "  .venv/bin/python -m ops.goteo_cola agendar     # agenda la corrida de goteo ya\n"
+              "Para forzar el deep pago igual: --api")
+        raise SystemExit(2)
     correr(a.presupuesto, a.max)

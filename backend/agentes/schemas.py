@@ -60,6 +60,8 @@ class AgentMeta(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     web_searches: int = 0
+    stop_reason: str | None = None      # de la ÚLTIMA respuesta (max_tokens = salida cortada) → llm_calls
+    sin_resultado: bool = False         # la llamada se pagó pero no dejó salida usable (truncada / sin emitir)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 

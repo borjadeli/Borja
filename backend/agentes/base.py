@@ -8,6 +8,8 @@ Opus/Sonnet 5.5, 10% en Haiku 5.5 (si se hardcodea 5% se subestima Haiku).
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import logging
 from dataclasses import dataclass, field
@@ -19,18 +21,36 @@ from backend.agentes.schemas import AgentMeta
 
 _log = logging.getLogger("agentes.base")
 
+# Ticker en curso (lo fijan el orquestador / el drenaje alrededor del análisis de UN nombre) → cada llamada LLM queda
+# registrada en `llm_calls` CON su ticker. Antes no se guardaba: un deep pago que no dejaba resultado era imposible
+# de atribuir (incidente 2026-12-21: ~$8 de deeps truncados sin saber de qué nombre eran).
+_TICKER_ACTUAL: contextvars.ContextVar[str | None] = contextvars.ContextVar("ticker_llm", default=None)
+
+
+@contextlib.contextmanager
+def con_ticker(ticker: str | None):
+    """`with con_ticker("NVMI"): ...` → las llamadas LLM de adentro se registran con ese ticker."""
+    tok = _TICKER_ACTUAL.set((ticker or "").upper() or None)
+    try:
+        yield
+    finally:
+        _TICKER_ACTUAL.reset(tok)
+
 
 def _persistir_costo(meta: AgentMeta) -> None:
     """Registra una invocación de agente en `llm_calls` (para /costos + presupuesto mensual). Fail-silent.
-    Solo se llama con el cliente REAL (no en tests con ScriptedLLM) — ver Agente._log_costo."""
+    Solo se llama con el cliente REAL (no en tests con ScriptedLLM) — ver Agente._log_costo. Guarda también el
+    ticker en curso y el `stop_reason` de la última respuesta (un `max_tokens` = salida cortada → $ sin resultado)."""
     try:
         from backend.database import session_scope
         from backend.models import LLMCall
         with session_scope() as s:
             s.add(LLMCall(agent=meta.agent, model=meta.model, tokens_input=meta.input_tokens,
                           tokens_output=meta.output_tokens, web_searches=meta.web_searches,
-                          cost_usd=meta.cost_usd,
-                          metadata_json={"prompt_version": meta.prompt_version}))
+                          cost_usd=meta.cost_usd, ticker_o_sector=_TICKER_ACTUAL.get(),
+                          stop_reason=(meta.stop_reason or None),
+                          metadata_json={"prompt_version": meta.prompt_version,
+                                         **({"sin_resultado": True} if meta.sin_resultado else {})}))
     except Exception as e:  # noqa: BLE001 — el tracking no debe tumbar al agente
         _log.warning("no pude registrar costo del agente %s: %s", meta.agent, e)
         # P0 presupuesto (triangulación): un registro fallido NO debe hacer subestimar el gasto → cuenta en memoria.
@@ -160,6 +180,31 @@ def _tools_cache(tools: list) -> list:
     return out
 
 
+# PISO de max_tokens (incidente 2026-12-21). En Opus/Sonnet 5.5 el thinking (adaptive, siempre on) y los bloques de
+# web_search/code_execution CUENTAN contra max_tokens. Con 16384 el Analista (effort high) se quedaba sin tope ANTES
+# de terminar de emitir el dossier → stop_reason=max_tokens → la emisión truncada se descarta → la llamada se paga
+# entera y no deja NADA (reproducido en el delta de NVMI: 17.164 tokens de salida contra un tope de 16.384). El tope
+# NO es el costo (se factura lo generado, no el tope): subirlo solo evita tirar lo que ya se pagó. 64k = ~3,5x el
+# máximo observado; el techo de los modelos 5.5 es 128k. Requiere STREAMING: el SDK rechaza requests no-streaming
+# con max_tokens grande (pueden pasar los 10 min de timeout HTTP).
+MAX_TOKENS_PISO = 64000
+
+
+def _llamar(cli: Any, **kw) -> Any:
+    """Una llamada a la Messages API. Con el cliente real usa STREAMING + `get_final_message()` (mismo Message que
+    `create`, sin el límite de tiempo del request no-streaming → permite el piso de max_tokens). Los fakes de test
+    (ScriptedLLM) no tienen `.stream` → `create`."""
+    msgs = cli.messages
+    if hasattr(type(msgs), "stream") or "stream" in getattr(msgs, "__dict__", {}):
+        with msgs.stream(**kw) as st:
+            return st.get_final_message()
+    return msgs.create(**kw)
+
+
+def _tope(max_tokens: int) -> int:
+    return max(int(max_tokens or 0), MAX_TOKENS_PISO)
+
+
 class Agente:
     """Transporte de un agente: una llamada LLM con salida estructurada → (payload dict, AgentMeta).
 
@@ -190,19 +235,22 @@ class Agente:
                      max_tokens: int = 1024) -> tuple[dict, AgentMeta]:
         if self._cliente is None:            # solo con cliente real: el backstop del tope global del mes
             _gate_presupuesto(self.nombre)
-        resp = self._cli().messages.create(
-            model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
+        resp = _llamar(
+            self._cli(), model=self.model, max_tokens=_tope(max_tokens), system=_sys_cache(system),
             messages=[{"role": "user", "content": user}],
             output_config={"format": {"type": "json_schema", "schema": payload_schema},
                            **({"effort": self.effort} if self.effort else {})},
         )
         meta = construir_meta(self.nombre, self.prompt_version, resp)
-        self._log_costo(meta)
+        meta.stop_reason = getattr(resp, "stop_reason", None)
         try:
             payload = json.loads(_primer_texto(resp))
         except json.JSONDecodeError as e:   # salida truncada (p.ej. max_tokens) → no tumbar el ciclo
-            _log.warning("%s: salida JSON inválida/truncada (%s) → payload vacío", self.nombre, e)
+            _log.warning("%s [%s]: salida JSON inválida/truncada (stop=%s, %s) → payload vacío",
+                         self.nombre, _TICKER_ACTUAL.get(), meta.stop_reason, e)
             payload = {}
+            meta.sin_resultado = True
+        self._log_costo(meta)
         return payload, meta
 
     def agentico(self, *, system: str, user: str, tools: list, emisor: str,
@@ -222,24 +270,25 @@ class Agente:
         while True:
             if self._cliente is None:        # backstop en CADA vuelta del loop agéntico (varias llamadas)
                 _gate_presupuesto(self.nombre)
-            resp = cli.messages.create(model=mdl, max_tokens=max_tokens, system=_sys_cache(system),
-                                       messages=messages, tools=_tools_cache(tools), **self._kw_effort())
+            resp = _llamar(cli, model=mdl, max_tokens=_tope(max_tokens), system=_sys_cache(system),
+                           messages=messages, tools=_tools_cache(tools), **self._kw_effort())
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
             acc["searches"] += int(getattr(stu, "web_search_requests", 0) or 0) if stu else 0
             acc["cost"] += costo_usd(getattr(resp, "model", mdl), u)
             acc["model"] = getattr(resp, "model", mdl)
+            acc["stop"] = getattr(resp, "stop_reason", None)
             fuentes.extend(_urls_de(resp))
 
             tu = _buscar_tool_use(resp, emisor)
             if tu is not None:
-                if getattr(resp, "stop_reason", None) == "max_tokens":   # tool_use truncado → input parcial
-                    _log.warning("%s: tool '%s' truncado por max_tokens=%s → descarto (sin emisión)",
-                                 self.nombre, emisor, max_tokens)
-                    return None, list(dict.fromkeys(fuentes)), self._meta_acc(acc)
+                if acc["stop"] == "max_tokens":   # tool_use truncado → input parcial
+                    _log.error("%s [%s]: tool '%s' TRUNCADO por max_tokens=%s (salida %s) → descarto (sin emisión)",
+                               self.nombre, _TICKER_ACTUAL.get(), emisor, _tope(max_tokens), acc["out"])
+                    return None, list(dict.fromkeys(fuentes)), self._meta_acc(acc, sin_resultado=True)
                 return tu.input, list(dict.fromkeys(fuentes)), self._meta_acc(acc)
-            if getattr(resp, "stop_reason", None) == "pause_turn":
+            if acc["stop"] == "pause_turn":
                 messages.append({"role": "assistant", "content": resp.content})
                 continue
             if nudges < max_nudges:                       # terminó sin emitir → empujón (cache-hit, barato)
@@ -248,7 +297,9 @@ class Agente:
                                  "content": f"Emití el dossier ahora llamando a la tool {emisor}."})
                 nudges += 1
                 continue
-            return None, list(dict.fromkeys(fuentes)), self._meta_acc(acc)
+            _log.error("%s [%s]: terminó SIN emitir '%s' (stop=%s) tras %s empujón(es)",
+                       self.nombre, _TICKER_ACTUAL.get(), emisor, acc["stop"], nudges)
+            return None, list(dict.fromkeys(fuentes)), self._meta_acc(acc, sin_resultado=True)
 
     def investigar(self, *, system: str, user: str, tools: list, max_tokens: int = 16384,
                    max_pausas: int = 8) -> tuple[str, list[str], list[dict], bool, AgentMeta]:
@@ -267,14 +318,15 @@ class Agente:
         while True:
             if self._cliente is None:        # backstop en cada vuelta del loop (varias llamadas)
                 _gate_presupuesto(self.nombre)
-            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
-                                       messages=messages, tools=_tools_cache(tools), **self._kw_effort())
+            resp = _llamar(cli, model=self.model, max_tokens=_tope(max_tokens), system=_sys_cache(system),
+                           messages=messages, tools=_tools_cache(tools), **self._kw_effort())
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
             acc["searches"] += int(getattr(stu, "web_search_requests", 0) or 0) if stu else 0
             acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)
             acc["model"] = getattr(resp, "model", self.model)
+            acc["stop"] = getattr(resp, "stop_reason", None)
             fuentes.extend(_urls_de(resp))
             for b in resp.content:
                 if getattr(b, "type", None) != "text":
@@ -294,12 +346,18 @@ class Agente:
         # INCOMPLETO si el Turno 1 se cortó por tokens o por agotar las pausas (sigue en pause_turn) — NO es una
         # investigación que terminó honestamente; el memo puede estar cortado antes de COMPROMISOS (IA1/IA2 P0.2).
         incompleto = ultimo_stop in ("max_tokens", "pause_turn")
+        memo_txt = "".join(textos).strip()
+        if incompleto or not memo_txt:
+            _log.error("%s [%s]: Turno 1 %s (stop=%s, salida %s tokens, memo %s chars)", self.nombre,
+                       _TICKER_ACTUAL.get(), "SIN MEMO" if not memo_txt else "INCOMPLETO", ultimo_stop, acc["out"],
+                       len(memo_txt))
         vistas: set = set()
         citas_u = [c for c in citas if (c["url"], c["cited_text"]) not in vistas    # dedup preservando orden
                    and not vistas.add((c["url"], c["cited_text"]))]
         # SIN separador: la API parte una misma oración en bloques de texto separados (los tramos citados) — unir
         # con "\n\n" cortaba oraciones al medio (los saltos raros del memo). "" reconstruye el texto original (IA2).
-        return "".join(textos).strip(), list(dict.fromkeys(fuentes)), citas_u, incompleto, self._meta_acc(acc)
+        return memo_txt, list(dict.fromkeys(fuentes)), citas_u, incompleto, self._meta_acc(acc,
+                                                                                        sin_resultado=not memo_txt)
 
     def conversacion_tools(self, *, system: str, user: str, tools: list, emisor: str,
                            manejadores: dict, max_tokens: int = 4096,
@@ -315,21 +373,22 @@ class Agente:
         while True:
             if self._cliente is None:        # backstop en cada vuelta
                 _gate_presupuesto(self.nombre)
-            resp = cli.messages.create(model=self.model, max_tokens=max_tokens, system=_sys_cache(system),
-                                       messages=messages, tools=_tools_cache(tools), **self._kw_effort())
+            resp = _llamar(cli, model=self.model, max_tokens=_tope(max_tokens), system=_sys_cache(system),
+                           messages=messages, tools=_tools_cache(tools), **self._kw_effort())
             u = resp.usage
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
             acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)
             acc["model"] = getattr(resp, "model", self.model)
+            acc["stop"] = getattr(resp, "stop_reason", None)
 
             usos = [b for b in resp.content
                     if getattr(b, "type", None) == "tool_use"]
             emit = next((b for b in usos if getattr(b, "name", None) == emisor), None)
             if emit is not None:
-                if getattr(resp, "stop_reason", None) == "max_tokens":   # tool_use truncado → input parcial
-                    _log.warning("%s: tool '%s' truncado por max_tokens=%s → descarto (sin emisión)",
-                                 self.nombre, emisor, max_tokens)
-                    return None, self._meta_acc(acc)
+                if acc["stop"] == "max_tokens":   # tool_use truncado → input parcial
+                    _log.error("%s [%s]: tool '%s' TRUNCADO por max_tokens=%s (salida %s) → descarto (sin emisión)",
+                               self.nombre, _TICKER_ACTUAL.get(), emisor, _tope(max_tokens), acc["out"])
+                    return None, self._meta_acc(acc, sin_resultado=True)
                 return emit.input, self._meta_acc(acc)
             if getattr(resp, "stop_reason", None) == "pause_turn":
                 messages.append({"role": "assistant", "content": resp.content})
@@ -349,12 +408,15 @@ class Agente:
                                  "content": f"Emití la decisión ahora llamando a la tool {emisor}."})
                 nudges += 1
                 continue
-            return None, self._meta_acc(acc)
+            _log.error("%s [%s]: terminó SIN emitir '%s' (stop=%s)", self.nombre, _TICKER_ACTUAL.get(), emisor,
+                       acc["stop"])
+            return None, self._meta_acc(acc, sin_resultado=True)
 
-    def _meta_acc(self, acc: dict) -> AgentMeta:
+    def _meta_acc(self, acc: dict, *, sin_resultado: bool = False) -> AgentMeta:
         meta = AgentMeta(agent=self.nombre, prompt_version=self.prompt_version, model=acc["model"],
                          cost_usd=round(acc["cost"], 6), input_tokens=acc["in"],
-                         output_tokens=acc["out"], web_searches=acc["searches"])
+                         output_tokens=acc["out"], web_searches=acc["searches"],
+                         stop_reason=acc.get("stop"), sin_resultado=sin_resultado)
         self._log_costo(meta)
         return meta
 

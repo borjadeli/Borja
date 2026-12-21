@@ -143,6 +143,10 @@ falsarse).
   **DOSSIERS YA ANALIZADOS** del packet lista los nombres que el comité YA investigó pero que NO son ficha viva
   comprable (tesis sin promover o vencida, con su antigüedad): son candidatos directos a SOLICITAR_DEEP para
   refrescarlos — priorizá los más viejos y los que tu hipótesis toca, no los refresques todos.
+  La sección **FICHAS NO COMPRABLES HOY** lista los nombres que SÍ tienen deep y ficha pero que el candado no deja
+  comprar (EN_REVISION, datos sin reconciliar, tesis rota o vencida), cada uno con su **motivo**. Miralos igual: son
+  parte de tu universo analizado. Si la tesis de alguno te interesa y el motivo es reconciliable, pedí SOLICITAR_DEEP
+  diciendo qué hay que reconciliar; no uses su valuación para sizar mientras no sea comprable.
 - **Timing — distinguí cartera DESEADA de EJECUTABLE.** En `razon_timing` separá "no opero porque nada supera el
   hurdle" (atractivo) de "no puedo operar ahora por una restricción del mandato, p.ej. el límite de operaciones de
   la semana" (implementación). No son lo mismo: una ausencia de operaciones no es una ausencia de oportunidades.

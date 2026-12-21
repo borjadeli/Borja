@@ -111,6 +111,9 @@ class ResultadoDecision:
     decision_ids: list[str] = field(default_factory=list)
     decision_id_por_ticker: dict[str, str] = field(default_factory=dict)   # ticker→decision_id (link fill↔decisión, I2/I3)
     reevaluado_por_auditor: bool = False     # el PM re-decidió tras una objeción media+ del Auditor (doc 85)
+    # deeps de la decisión FINAL (tras re-propuesta/re-evaluación): el runner encola también estos (bug 2026-12-21:
+    # solo se encolaban los de la 1ª propuesta → MOD, pedido tras aceptar al Auditor, no entraba a la cola).
+    solicitudes_deep_final: list = field(default_factory=list)
 
 
 class OrquestadorDecision:
@@ -533,6 +536,7 @@ class OrquestadorDecision:
             res.decision_id_por_ticker[tk] = did    # link fill↔decisión (I2/I3): el último gana si un tk se repite
         # B5 (triangulación 2026-12-09 + directiva 'la caja se justifica igual que una empresa'): persistir la
         # decisión a nivel CARTERA (razon_timing + plan + deeps) que antes solo vivía en el stdout y se perdía.
+        res.solicitudes_deep_final = list(decision.solicitudes_deep or [])
         self.ledger.registrar_cartera(
             ciclo=ciclo, operar_ahora=decision.operar_ahora, razon_timing=decision.razon_timing,
             cartera_previa=cartera, cartera_deseada=res.pesos_objetivo, cartera_autorizada=res.pesos_finales,

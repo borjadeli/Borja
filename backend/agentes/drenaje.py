@@ -36,13 +36,34 @@ class ResultadoDrenaje:
     costo_total: float = 0.0
 
 
+# Campos del resultado de un deep que se PERSISTEN en la solicitud (incidente 2026-12-21: antes se guardaba solo
+# {estado_ficha, zona} y se tiraban veredicto/motivos/modo que el deep SÍ devolvía → un FAIL o un deep sin dossier
+# quedaba "HECHO" sin rastro de por qué).
+_CAMPOS_RESULTADO = ("estado_ficha", "zona", "veredicto", "modo", "motivos", "flags", "stop_reason")
+
+
 def drenar(queue, *, deep_fn, presupuesto_disponible: float, costo_estimado: float = 2.0,
-           max_n: int | None = None) -> ResultadoDrenaje:
-    """`queue` = ResearchQueue. `deep_fn(ticker, *, ciego) -> {estado_ficha, zona, costo}`. Reserva el costo
-    estimado ANTES de cada deep (no rompe el presupuesto). Devuelve el resultado; marca las solicitudes."""
+           max_n: int | None = None, cubierto_fn=None) -> ResultadoDrenaje:
+    """`queue` = ResearchQueue. `deep_fn(ticker, *, ciego) -> {estado_ficha, zona, costo, veredicto, modo, ...}`.
+    Reserva el costo estimado ANTES de cada deep (no rompe el presupuesto). Devuelve el resultado; marca las
+    solicitudes. `cubierto_fn(req) -> str | None`: si devuelve un motivo, la solicitud YA quedó cubierta por un deep
+    POSTERIOR a su creación (p.ej. un deep por goteo) → se cierra HECHO a $0 sin volver a pagar el mismo análisis."""
     res = ResultadoDrenaje(corridos=[], saltados=[])
     restante = float(presupuesto_disponible or 0.0)
     pend = queue.pendientes()
+    if cubierto_fn is not None:
+        quedan = []
+        for req in pend:
+            try:
+                motivo = cubierto_fn(req)
+            except Exception:  # noqa: BLE001 — ante la duda, NO se cierra (se corre el deep)
+                motivo = None
+            if motivo:
+                queue.marcar(req.id, "HECHO", costo_usd=0.0, resultado={"cubierto_por": motivo})
+                res.saltados.append({"ticker": req.ticker, "motivo": f"cubierto: {motivo}"})
+            else:
+                quedan.append(req)
+        pend = quedan
     if max_n is not None:
         pend = pend[:max_n]
     for req in pend:
@@ -72,8 +93,7 @@ def drenar(queue, *, deep_fn, presupuesto_disponible: float, costo_estimado: flo
         costo = float(r.get("costo", 0.0) or 0.0)
         restante -= costo
         res.costo_total += costo
-        queue.marcar(req.id, "HECHO", costo_usd=costo,
-                     resultado={"estado_ficha": r.get("estado_ficha"), "zona": r.get("zona")})
-        res.corridos.append({"ticker": req.ticker, "estado_ficha": r.get("estado_ficha"),
-                             "zona": r.get("zona"), "costo": costo})
+        resultado = {k: r.get(k) for k in _CAMPOS_RESULTADO if r.get(k) not in (None, [], "")}
+        queue.marcar(req.id, "HECHO", costo_usd=costo, resultado=resultado)
+        res.corridos.append({"ticker": req.ticker, **resultado, "costo": costo})
     return res

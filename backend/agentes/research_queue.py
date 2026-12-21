@@ -37,6 +37,10 @@ class DeepRequest:
     creado: str = field(default_factory=_ahora)
     terminado: str | None = None
     resultado: dict | None = None            # {estado_ficha, zona} tras el deep
+    # Último momento en que ALGUIEN volvió a pedir este deep (consolidación). La regla "cubierto por un deep posterior"
+    # compara contra esto, no contra `creado`: si el PM re-pide un nombre DESPUÉS de leer su ficha nueva, el pedido es
+    # nuevo de verdad (bug 2026-12-21: IREN re-pedido hoy quedaba "cubierto" por el deep de hoy vs el pedido del 12-14).
+    ultimo_pedido: str | None = None
 
 
 def _min_prio(a: str, b: str) -> str:
@@ -64,6 +68,7 @@ class ResearchQueue:
                 activa.origen.append(origen)
             activa.prioridad = _min_prio(activa.prioridad, prioridad)
             activa.ciego_a_ficha_previa = activa.ciego_a_ficha_previa or ciego
+            activa.ultimo_pedido = _ahora()
             self._guardar()
             return activa
         req = DeepRequest(ticker=tk, origen=[origen], prioridad=prioridad, motivo=motivo, ciego_a_ficha_previa=ciego)

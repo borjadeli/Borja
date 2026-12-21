@@ -64,5 +64,9 @@ def noticias_materiales(fichas: dict, *, news_fn, hoy: date | None = None) -> tu
                 keywords=list(getattr(it, "keywords_match", None) or []), url=getattr(it, "url", "") or ""))
         if getattr(f, "estado", None) == "VIGENTE":
             f.estado = "EN_REVISION"
+            _it, _fiso = nuevos[-1]
+            f.motivos_revision = list(getattr(f, "motivos_revision", None) or []) + [
+                f"noticia material ({getattr(_it, 'categoria', '?')}, {_fiso or hoy.isoformat()}): "
+                f"{(getattr(_it, 'titulo', '') or '')[:120]}"]
             en_revision.append(tk.upper())
     return en_revision, eventos

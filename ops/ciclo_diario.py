@@ -202,7 +202,10 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                     def _cerrar_candado(tk):   # review IA1 #10.2: revalidar DEBE cerrar el candado (EN_REVISION)
                         f = fichas.get(tk)
                         if f is not None and getattr(f, "estado", None) == "VIGENTE":
-                            f.estado = "EN_REVISION"; store.set(f); store.guardar()
+                            f.estado = "EN_REVISION"
+                            f.motivos_revision = list(getattr(f, "motivos_revision", None) or []) + [
+                                "evaluador de eventos: lead material → revalidar"]
+                            store.set(f); store.guardar()
 
                     def _alerta_pm(txt):       # review IA1 #10.1: las alertas DEBEN llegar al PM (persistir, no imprimir)
                         import json as _json
@@ -246,7 +249,10 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
 
                     def _cerrar(tk, motivo):
                         if fichas[tk].estado == "VIGENTE":
-                            fichas[tk].estado = "EN_REVISION"; store.set(fichas[tk]); store.guardar()
+                            fichas[tk].estado = "EN_REVISION"
+                            fichas[tk].motivos_revision = list(getattr(fichas[tk], "motivos_revision", None)
+                                                               or []) + [str(motivo)[:200]]
+                            store.set(fichas[tk]); store.guardar()
                         q.encolar(tk, origen="REVALIDACION", prioridad="P1", motivo=motivo[:160])
 
                     # #11.3 + review IA2 #6: no re-chequear si (a) ya se vio esta versión de tesis, o (b) la ficha se
@@ -299,9 +305,24 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                 return []
             from backend.agentes.drenaje import drenar
             from backend.agentes.research_queue import ResearchQueue
-            from ops.drenar_cola import _deep_real
+            from ops.drenar_cola import _deep_real, cubierto_fn_real
             q = ResearchQueue()
             if not q.pendientes():
+                return []
+            # DEEPS POR GOTEO (operador 2026-12-21): no se drena con la API — se cierran a $0 los pedidos ya cubiertos
+            # por un deep posterior y se AGENDA la corrida de goteo (Claude Code en plan flat, la lanza el tick de
+            # claude_agenda). El PM lo despierta el propio goteo al terminar (deep → COMPRA o tenencia).
+            from backend.agentes.goteo import agendar_goteo, deeps_via
+            if deeps_via() == "goteo":
+                from backend.agentes.ficha_store import StoreFichas
+                from backend.agentes.goteo import seleccionar
+                try:
+                    seleccionar(q, {tk.upper(): f for tk, f in StoreFichas().todos().items()}, max_n=0)
+                except Exception as e:  # noqa: BLE001 — cerrar cubiertos es higiene; no frena el agendado
+                    print(f"  aviso: no pude cerrar pedidos cubiertos: {e}")
+                gid = agendar_goteo(q)
+                print(f"  cola → goteo: {len(q.pendientes())} pedido(s) pendiente(s); "
+                      + (f"agendado {gid}" if gid else "sin agendar (vacía o ya hay una corrida activa hoy)"))
                 return []
             # F3 (2ª IA): el drenaje NO puede gastar $6/día ciego (~$126/mes vs tope $100) — mata el sobre del comité
             # semanal, que entra en modo corte y saltea el deep por evento de las TENENCIAS. Capea contra lo que queda
@@ -321,7 +342,9 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
             if disponible < 2.0:
                 print(f"  drenaje saltado: presupuesto del mes agotado (disponible ${disponible:.2f} para la cola)")
                 return []
-            r = drenar(q, deep_fn=_deep_real, presupuesto_disponible=disponible, costo_estimado=2.0)
+            # cubierto_fn: un pedido que ya tuvo un deep POSTERIOR (p.ej. por goteo) se cierra a $0, no se re-paga.
+            r = drenar(q, deep_fn=_deep_real, presupuesto_disponible=disponible, costo_estimado=2.0,
+                       cubierto_fn=cubierto_fn_real())
             return r.corridos
 
         res = correr_ciclo(poller_fn=_poller, latido_fn=_latido, drenar_fn=_drenar, pm_fn=None)

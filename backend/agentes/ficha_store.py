@@ -76,14 +76,18 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
     import math
     acc = float(datos.get("acciones") or 0.0)
     # review IA1 #7: exigir acciones FINITAS y > 0 (un NaN no cumple acc<=0 y se colaría como 'limpio').
-    conflicted = bool(datos.get("datos_conflicted")) or not (math.isfinite(acc) and acc > 0)
+    acciones_ok = math.isfinite(acc) and acc > 0
+    conflicted = bool(datos.get("datos_conflicted")) or not acciones_ok
+    motivos_datos = list(datos.get("motivos_conflicted") or [])
+    if not acciones_ok:
+        motivos_datos.append("acciones en circulación AUSENTES/inválidas en el pack")
     f = backfill_desde_dossier(tk, dossier, deuda_neta=float(datos.get("deuda_neta") or 0.0),
                                acciones=acc or 1.0, precio=datos.get("precio"),
                                caja=datos.get("caja"), cuello=datos.get("cuello"),
                                # 4b (auditoría 2026-11-27): sin esto la ficha queda con conocido_hasta=None → el poller
                                # la marca EN_REVISION ante cualquier filing (incluido el 10-Q que el dossier acaba de leer).
                                conocido_hasta=datos.get("conocido_hasta"),
-                               datos_conflicted=conflicted)
+                               datos_conflicted=conflicted, motivos_datos=motivos_datos)
     # observaciones que NO gatean → viajan al PM como contexto. EXTIENDE (no reemplaza): el backfill puede haber
     # dejado notas (p.ej. puente↔memo pesimista, auditoría IA2) que deben sobrevivir junto a las del Verificador.
     f.notas_verificador = list(getattr(f, "notas_verificador", None) or []) + list(notas or [])
@@ -94,6 +98,8 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
         f.datos_conflicted = True
         if f.estado == "VIGENTE":
             f.estado = "EN_REVISION"
+        f.motivos_revision = list(f.motivos_revision) + [
+            "dato CENTRAL numérico de fuente no primaria sin contraste XBRL (Verificador)"]
         f.notas_verificador = f.notas_verificador + [
             "dato CENTRAL numérico de fuente no-primaria sin contraste XBRL → no verificable; ficha no VIGENTE "
             "hasta reconciliar contra fuente primaria (auditoría IA2)"]
@@ -118,6 +124,7 @@ def backfill_fichas(cache_entries: dict, *, datos_fn: Callable[[str], dict | Non
             tk, dossier, deuda_neta=float(datos.get("deuda_neta") or 0.0), acciones=float(datos["acciones"]),
             precio=datos.get("precio"), cuello=datos.get("cuello"), cobertura=datos.get("cobertura", "FULL"),
             conocido_hasta=datos.get("conocido_hasta"), datos_conflicted=bool(datos.get("datos_conflicted")),
+            motivos_datos=list(datos.get("motivos_conflicted") or []),
             caja=datos.get("caja"), dossier_id=getattr(e, "hash", None), hoy=hoy, **pol)
         if store is not None:
             store.set(f)

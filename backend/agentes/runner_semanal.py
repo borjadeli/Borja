@@ -100,6 +100,26 @@ class RunnerSemanal:
                 return []
         return []
 
+    @staticmethod
+    def _encolar_solicitudes(solicitudes, ya: set[str]) -> None:
+        """SOLICITAR_DEEP (F2, doc 85 §4): el PM pide investigar nombres → Research Queue (origen PM, P2). El motivo se
+        guarda pero NO se le pasa al Analista (pedido ciego). `ya` evita re-encolar el mismo ticker en la corrida."""
+        for sd in solicitudes:
+            tk = str(getattr(sd, "ticker", "") or "").upper()
+            if not tk or tk in ya:
+                continue
+            try:
+                from backend.agentes.research_queue import ResearchQueue
+                ResearchQueue().encolar(tk, origen="PM", prioridad="P2", motivo=sd.motivo)
+                ya.add(tk)
+                # ① (auditoría): el pedido del PM también entra al universo (antes iba solo a la cola→ficha).
+                from backend.agentes.universo import asegurar_candidata
+                from backend.database import session_scope
+                with session_scope() as s:
+                    asegurar_candidata(s, tk, fuente="pm_deep")
+            except Exception as e:  # noqa: BLE001 — encolar no debe tumbar el ciclo
+                _log.warning("no pude encolar SOLICITAR_DEEP %s: %s", tk or "?", e)
+
     def _guardar_alertas(self, alertas: list[str]) -> None:
         if not self.alertas_path:
             return
@@ -412,17 +432,8 @@ class RunnerSemanal:
 
         # 3-bucle. SOLICITAR_DEEP (F2, doc 85 §4): el PM pide investigar nombres de su packet sin ficha vigente →
         # a la Research Queue (origen PM, P2). El motivo se guarda pero NO se le pasa al Analista (pedido ciego).
-        for sd in getattr(decision, "solicitudes_deep", None) or []:
-            try:
-                from backend.agentes.research_queue import ResearchQueue
-                ResearchQueue().encolar(sd.ticker, origen="PM", prioridad="P2", motivo=sd.motivo)
-                # ① (auditoría): el pedido del PM también entra al universo (antes iba solo a la cola→ficha).
-                from backend.agentes.universo import asegurar_candidata
-                from backend.database import session_scope
-                with session_scope() as s:
-                    asegurar_candidata(s, sd.ticker, fuente="pm_deep")
-            except Exception as e:  # noqa: BLE001 — encolar no debe tumbar el ciclo
-                _log.warning("no pude encolar SOLICITAR_DEEP %s: %s", getattr(sd, "ticker", "?"), e)
+        _encolados_pm: set[str] = set()
+        self._encolar_solicitudes(getattr(decision, "solicitudes_deep", None) or [], _encolados_pm)
 
         # 3bis. Verificación CIEGA (F3, doc 83 §4): solo sobre los nombres que el PM quiere COMPRAR/AUMENTAR
         # (trigger por decisión de capital). El canal ciego re-extrae la evidencia primaria SIN ver el dossier;
@@ -495,6 +506,9 @@ class RunnerSemanal:
             reevaluar_auditor_fn=lambda objs: _pm(feedback=_fmt_objeciones(objs)),
             zonas_por_ticker=zonas_tk, clase_por_ticker=clase_tk_ficha,
             falsador_dossier_por_ticker=fals_dossier, filings_nuevos=filings_nuevos)
+
+        # 4-bucle. Los deeps de la decisión FINAL (tras re-evaluar por el Auditor / re-propuesta) también van a la cola.
+        self._encolar_solicitudes(getattr(res_dec, "solicitudes_deep_final", None) or [], _encolados_pm)
 
         # 4bis. NADA se invierte solo (directiva operador 2026-12-09): el código ya NO aparca el residual en
         # ETFs ("no comprar ETFs porque no sabemos qué hacer con la plata"). El PM decide TODO el capital —

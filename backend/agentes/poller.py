@@ -69,6 +69,10 @@ def pollear(fichas: dict, *, filings_fn, hoy: date | None = None) -> ResultadoPo
                      and (_fecha_de(e) is None or not ref or (e.fecha or "") > ref)]
         if recientes and getattr(f, "estado", None) == "VIGENTE":
             f.estado = "EN_REVISION"
+            ev = recientes[-1]
+            f.motivos_revision = list(getattr(f, "motivos_revision", None) or []) + [
+                f"filing {ev.tipo}{(' ' + ','.join(ev.items)) if ev.items else ''} del {ev.fecha or '?'} "
+                f"({ev.tier}) posterior a la tesis → revalidar"]
             res.en_revision.append(tk.upper())
     return res
 
@@ -96,15 +100,34 @@ def _neg_fecha(fecha_iso: str):
     return tuple(-x for x in partes)
 
 
-def revalidaciones_a_encolar(fichas, *, posiciones, cap: int = 3) -> list[str]:
+def _deep_reciente(f, hoy: date, min_dias: int) -> bool:
+    """¿La ficha se (re)escribió con un deep hace MENOS de `min_dias`? fecha_deep ausente/ilegible → no reciente."""
+    fd = getattr(f, "fecha_deep", None)
+    if not fd or min_dias <= 0:
+        return False
+    try:
+        return (hoy - date.fromisoformat(str(fd)[:10])).days < min_dias
+    except (ValueError, TypeError):
+        return False
+
+
+def revalidaciones_a_encolar(fichas, *, posiciones, cap: int = 3, hoy: date | None = None,
+                             min_dias_desde_deep: int = 7) -> list[str]:
     """Qué NO-tenencias mandar a REVALIDACIÓN (delta-deep barato). Por ESTADO (F1): TODA no-tenencia EN_REVISION, no
     solo las de esta llamada → cacha las trabadas; el dedup de la cola evita duplicados. Hasta `cap` por corrida,
     ordenadas por PRIORIDAD (clase × cercanía a zona; antigüedad desempata) — la obligación de las que no entran
-    PERSISTE (siguen EN_REVISION → el ciclo siguiente las toma). `fichas` = {ticker: Ficha}. Tenencias → la salida."""
+    PERSISTE (siguen EN_REVISION → el ciclo siguiente las toma). `fichas` = {ticker: Ficha}. Tenencias → la salida.
+
+    EXCLUYE las que tuvieron un deep hace < `min_dias_desde_deep` (incidente 2026-12-21): una ficha que sale de un
+    deep FRESCO todavía EN_REVISION no se arregla con OTRO deep idéntico (p.ej. la regla dual-class de OSCR/HIMS es
+    estructural) → re-encolarla cada día era un gasto diario sin fin. El PM las VE igual (sección de fichas no
+    comprables del packet) y puede pedir SOLICITAR_DEEP explícito; un evento material las re-encola por su lado."""
+    hoy = hoy or date.today()
     pos = {t.upper() for t in (posiciones or set())}
     cand = [(tk.upper(), prioridad_revalidacion(f))
             for tk, f in (fichas or {}).items()
-            if tk.upper() not in pos and getattr(f, "estado", None) == "EN_REVISION"]
+            if tk.upper() not in pos and getattr(f, "estado", None) == "EN_REVISION"
+            and not _deep_reciente(f, hoy, min_dias_desde_deep)]
     cand.sort(key=lambda x: x[1], reverse=True)   # mayor prioridad primero
     return [tk for tk, _ in cand[:max(0, cap)]]
 

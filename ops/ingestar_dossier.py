@@ -45,6 +45,26 @@ def _verificar_contra_pack(dossier: Dossier, fuentes: list[str], pack, hoy: date
                      citas_nativas=citas)
 
 
+def _cerrar_en_cola(ticker: str, res: dict, queue=None) -> list[str]:
+    """Goteo (operador 2026-12-21): una ingesta REAL cumple los pedidos de la cola para ese ticker → HECHO a $0 de API
+    con el resultado (veredicto/ficha/zona/motivos), y queda en el registro por nombre. Best-effort."""
+    try:
+        from backend.agentes.goteo import cerrar_pedidos
+        from backend.agentes.orquestador import REGISTRO_NOMBRES_PATH, registrar_resultado_nombre
+        from backend.agentes.research_queue import ResearchQueue
+        resultado = {k: res.get(k) for k in ("veredicto", "estado_ficha", "zona") if res.get(k) is not None}
+        if res.get("motivos"):
+            resultado["motivos"] = list(res["motivos"])[:12]
+        ids = cerrar_pedidos(queue or ResearchQueue(), ticker, resultado)
+        registrar_resultado_nombre(REGISTRO_NOMBRES_PATH, {"ticker": ticker.upper(), "origen": "goteo",
+                                                           "resultado": res.get("veredicto"), "pedidos": ids,
+                                                           **resultado})
+        return ids
+    except Exception as e:  # noqa: BLE001 — la ficha ya quedó escrita; cerrar el pedido es contabilidad
+        print(f"⚠️  no pude cerrar el pedido de la cola de {ticker}: {e}")
+        return []
+
+
 def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, citas: list[dict] | None = None,
              persistir: bool = True) -> dict:
     """Mismo camino que `_deep_real` salvo que el dossier viene dado (no se llama al Analista pago). `citas` = las
@@ -66,7 +86,9 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, citas: list[d
         return {**out, "verif": verif}
     if verif.veredicto == "fail":     # FAIL → ROTA (mismo contrato que el deep pago)
         escribir_ficha_desde_dossier(ticker, dossier, "fail")
-        return {**out, "estado_ficha": "ROTA", "zona": None}
+        res = {**out, "estado_ficha": "ROTA", "zona": None}
+        res["pedidos_cerrados"] = _cerrar_en_cola(ticker, res)
+        return res
     CacheDossiers(_CACHE_PATH).guardar(ticker, hash_pack(pack), dossier, verif, hoy)
     datos = _datos_de_pack(ticker, as_of=hoy) or {}
     # Fix B: sin citas nativas el goteo verifica MENOS que BORJA (el chequeo literal P1.2 no corre) → se marca
@@ -78,9 +100,11 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, citas: list[d
     f = escribir_ficha_desde_dossier(ticker, dossier, verif.veredicto, datos=datos,
                                      notas=notas,
                                      central_sin_verificar=bool(getattr(verif, "central_numerico_sin_verificar", False)))
-    return {**out, "estado_ficha": (f.estado if f else None),
-            "zona": (f.latido.zona if (f and f.latido) else None),
-            "datos_conflicted": (f.datos_conflicted if f else None)}
+    res = {**out, "estado_ficha": (f.estado if f else None),
+           "zona": (f.latido.zona if (f and f.latido) else None),
+           "datos_conflicted": (f.datos_conflicted if f else None)}
+    res["pedidos_cerrados"] = _cerrar_en_cola(ticker, res)
+    return res
 
 
 def _comparar(ticker: str, mio: dict) -> None:
@@ -143,6 +167,8 @@ def main(argv: list[str]) -> int:
               f"· conflicted={res.get('datos_conflicted')}")
         if res["motivos"]:
             print("  motivos:", "; ".join(res["motivos"][:4]))
+        if res.get("pedidos_cerrados"):
+            print(f"  cola: {len(res['pedidos_cerrados'])} pedido(s) cerrado(s) (HECHO, goteo)")
     return 0
 
 

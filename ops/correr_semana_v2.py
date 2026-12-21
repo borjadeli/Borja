@@ -29,7 +29,7 @@ from backend.agentes.data_pack import ensamblar
 from backend.agentes.datos_reales import abrir_paper, contexto_de, precios_de, recolectar_snapshots
 from backend.agentes.ips import IPS
 from backend.agentes.ledger_decisiones import LedgerDecisiones
-from backend.agentes.orquestador import CacheDossiers, Orquestador, _CACHE_PATH
+from backend.agentes.orquestador import REGISTRO_NOMBRES_PATH, CacheDossiers, Orquestador, _CACHE_PATH
 from backend.agentes.orquestador_decision import OrquestadorDecision
 from backend.agentes.pm import PM
 from backend.agentes.presupuesto import gastado_mes_usd, ledger_bootstrap, ledger_mensual
@@ -260,6 +260,17 @@ def _registrar_sombras(paper, precios, res) -> None:
         print(f"aviso: no se registraron carteras sombra: {e}")
 
 
+def _encolar_goteo_fn(cfg: dict):
+    """`deeps_via: goteo` (config/ips.yaml, operador 2026-12-21) → función que ENCOLA el nombre en la Research Queue
+    (lo analiza el goteo en plan flat). `api` → None (el comité hace el deep pago, comportamiento anterior)."""
+    from backend.agentes.goteo import deeps_via
+    if deeps_via(cfg) != "goteo":
+        return None
+    from backend.agentes.research_queue import ResearchQueue
+    q = ResearchQueue()
+    return lambda tk, motivo: q.encolar(tk, origen="COMITE", prioridad="P2", motivo=motivo)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Smoke real del ciclo semanal v2")
     ap.add_argument("tickers", nargs="*", default=["OKLO"], help="nombres a correr (default OKLO)")
@@ -311,6 +322,8 @@ def main() -> int:
         cache=CacheDossiers(_CACHE_PATH),                # reutilización PERSISTENTE a disco (P0.2b)
         data_pack_fn=lambda tk: ensamblar(tk),
         contexto_fn=_contexto_mapa_fn,                   # contexto del cuello desde nx_* (r3 #5)
+        registro_nombres=REGISTRO_NOMBRES_PATH,          # resultado de CADA nombre a disco (incl. fallas)
+        encolar_fn=_encolar_goteo_fn(ips.cfg),           # deeps_via: goteo → el comité ENCOLA, no analiza con la API
     )
     decision = OrquestadorDecision(ips, LedgerDecisiones(), auditor=auditor)
     # F3 (doc 83 §4): verificación ciega de los aumentos (canal de evidencia independiente). Opt-in explícito.
@@ -479,6 +492,16 @@ def main() -> int:
         _registrar_sombras(paper, precios, res)      # Fase 5: snapshot pm/ew_pass/ETFs del ciclo
     finally:
         paper.close()
+
+    # DEEPS POR GOTEO: lo que el comité encoló (y lo que ya estaba en la cola) lo analiza el goteo → agendarlo ya.
+    if not args.solo_pm:
+        try:
+            from backend.agentes.goteo import agendar_goteo, deeps_via
+            if deeps_via(ips.cfg) == "goteo":
+                gid = agendar_goteo()
+                print(f"goteo: {'agendado ' + gid if gid else 'sin agendar (cola vacía o ya hay una corrida activa hoy)'}")
+        except Exception as e:  # noqa: BLE001 — agendar es best-effort: la cola queda y el ciclo diario reintenta
+            print(f"aviso: no pude agendar el goteo: {e}")
 
     # Fase 5: baseline "Opus+web solo" (la vara que dice si el COMITÉ agrega). Gasta ~$0.5-1.
     # En solo-PM (DESPERTAR) NO corre: no hubo comité contra el cual medir, y un wake debe ser barato (r10 P0-3).

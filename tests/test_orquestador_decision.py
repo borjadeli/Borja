@@ -208,6 +208,19 @@ def test_reevaluacion_el_pm_se_baja_no_ejecuta_nada(tmp_path):
     assert any("NO operar" in a for a in res.alertas)
 
 
+def test_deeps_de_la_decision_final_quedan_expuestos(tmp_path):
+    # bug 2026-12-21: tras aceptar la objeción del Auditor el PM pidió MOD, pero solo se encolaban los deeps de la 1ª
+    # propuesta. El resultado expone los de la decisión FINAL para que el runner los encole.
+    from backend.agentes.schemas import SolicitudDeep
+    obj = AuditObjecion(tipo="coherencia", detalle="compra de precio", severidad="media")
+    orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
+    final = _decision([_accion("OKLO", 0.1, "comprar")], operar=False)
+    final.solicitudes_deep = [SolicitudDeep(ticker="MOD", motivo="diversificar el driver")]
+    res = orq.procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
+                       contexto=_ctx(), ciclo="c", reevaluar_auditor_fn=lambda objs: final)
+    assert [s.ticker for s in res.solicitudes_deep_final] == ["MOD"]
+
+
 def test_objecion_baja_NO_vuelve_al_pm(tmp_path):
     # una objeción "baja" es ruido → NO dispara reevaluación (umbral media+).
     obj = AuditObjecion(tipo="coherencia", detalle="menor", severidad="baja")

@@ -137,8 +137,9 @@ def test_reutiliza_dossier_vigente_sin_llamar_analista():
 
 def test_corte_de_presupuesto_salta_el_segundo():
     an = _Analista(cost=0.6)
-    # sobre para UN nombre (peor-caso ≈ $1.19/nombre solo-Analista, sin Bear — doc 87) pero no dos → el 2º se salta.
-    orq = _orq(LedgerPresupuesto(sobre_semanal=1.6, reserva_eventos_pct=0.0), analista=an)
+    # sobre para UN nombre (peor-caso ≈ $2.18/nombre solo-Analista con max_tokens 64k — incidente 2026-12-21) pero no
+    # dos: tras el 1º quedan 2.5−0.6 = 1.9 < 2.18 → el 2º se salta.
+    orq = _orq(LedgerPresupuesto(sobre_semanal=2.5, reserva_eventos_pct=0.0), analista=an)
     r = orq.correr_semana([("OKLO", _sen(), "h"), ("NNE", _sen(), "h")], hoy=HOY)
     acc = [d.accion for d in r.decisiones]
     assert acc[0] == "analizado" and acc[1] == "saltado_presupuesto" and an.llamadas == 1

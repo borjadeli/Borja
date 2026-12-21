@@ -140,6 +140,21 @@ números del deep nuevo) → ¿el PM debe poder vender sobre una ficha conflicte
 (2) IREN (MANTENER, 17%) y SHMD no entraron al packet por EN_REVISION: correcto por el candado, pero IREN es el único
 nombre de la tanda en zona MANTENER.
 
+**Qué más había en el packet del PM (NO son deeps de esta tanda):** el PM decidió sobre las fichas VIGENTES
+(ERO, HROW, ICHR, MKSI, POWL) más las 3 tenencias. Fuera de los 6 de arriba, entraron:
+
+| Ticker | Origen del análisis | Ficha | Zona | E[V]/precio · retorno (bear) | ¿Misma vara que el goteo? |
+|---|---|---|---|---|---|
+| ICHR | deep goteo-fiel tanda 1 (2026-12-18) | VIGENTE | MANTENER | 1.50x · 14.5% (−60%) | **Sí** — auditado en `auditoria_conjunto_4deeps_PM_2026-12-18.md` |
+| MKSI | deep goteo-fiel tanda 1 (2026-12-18) | VIGENTE | MANTENER | 1.31x · 9.3% (−43%) | **Sí** — ídem |
+| POWL | deep PAGO automático (`ciclo_diario` 2026-12-18, pedido por el PM) | VIGENTE | RECORTE | 0.97x · −1.0% (−73%) | **No** — ver abajo |
+
+POWL NO se suma como par de la tanda: mismo system prompt e input del Turno 1, pero ejecución distinta. El Turno 1
+es Opus con web_search topeado en 10 búsquedas, sin leer los filings completos. Es una sola pasada, la extracción
+(Turno 2) la hace Sonnet, y no itera contra el Verificador. El goteo, en cambio, usa búsqueda y lectura sin tope de
+10-K/10-Q/8-K, citas literales verificadas e itera con `--comparar` hasta validar. Se lista para que se sepa que
+estaba en el packet. Memo del Turno 1 de POWL: `data/memos_turno1/POWL_2026-12-18_0f2b1fa0.md`.
+
 **Auditor (independiente) — 1 objeción, severidad baja, el PM no reevaluó:**
 > evento_proximo: Predicción falsable: la salida de ERO se hace en el punto de máxima incertidumbre sobre Tucumã, y
 > el evento que resuelve esa incertidumbre cae probablemente dentro de los próximos 90 días. Tucumã está suspendida

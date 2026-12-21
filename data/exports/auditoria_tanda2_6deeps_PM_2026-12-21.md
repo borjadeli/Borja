@@ -137,8 +137,12 @@ que a los candidatos, con un retorno esperado explícito por tenencia. Justific�
 del operador), con falsador fechado. Dos observaciones: (1) HIMS y OSCR se decidieron con la ficha EN_REVISION (no
 entran a "dossiers considerados"; en el ledger `verif_veredicto`/`dossier_hash` quedan null aunque el texto usa los
 números del deep nuevo) → ¿el PM debe poder vender sobre una ficha conflicted cuyo motivo es solo dual-class?
-(2) IREN (MANTENER, 17%) y SHMD no entraron al packet por EN_REVISION: correcto por el candado, pero IREN es el único
-nombre de la tanda en zona MANTENER.
+(2) **CORRECCIÓN (2026-12-21, posterior al primer envío):** IREN (MANTENER, 17%) y SHMD **no fueron visibles para el
+PM**, y no por el candado: un bug del armado del packet omitía TODA ficha no VIGENTE que no fuera tenencia (el radar
+mira solo VIGENTE y la sección de dossiers excluía a todo nombre con ficha). El candado les impedía comprarlas, pero
+el PM ni siquiera sabía que existían ni podía pedir su refresco. Mismo caso: NRG, SYM, LMND, BELFB. Bug corregido
+(sección nueva "FICHAS NO COMPRABLES HOY", con el motivo de cada bloqueo). **La decisión del PM de abajo se tomó con
+ese packet incompleto.**
 
 **Qué más había en el packet del PM (NO son deeps de esta tanda):** el PM decidió sobre las fichas VIGENTES
 (ERO, HROW, ICHR, MKSI, POWL) más las 3 tenencias. Fuera de los 6 de arriba, entraron:
@@ -167,6 +171,57 @@ estaba en el packet. Memo del Turno 1 de POWL: `data/memos_turno1/POWL_2026-12-1
 
 (Nota: el falsador de la decisión de ERO YA declara la reanudación de Tucumã antes del 2027-03-31 como condición de
 error de la venta; lo que falta es convertirlo en gatillo de RE-COMPRA, que el sistema hoy no tiene.)
+
+## Decisión del PM con el packet COMPLETO (re-corrida solo-pm 2026-12-21, ~14:58Z) — la que vale
+
+Tras corregir el bug del packet, se re-corrió el PM por el entrypoint estándar (`ops.correr_semana_v2 --solo-pm`).
+Esta vez vio TODAS las fichas: las 5 VIGENTES (ERO, HROW, ICHR, MKSI, POWL) y las 8 NO COMPRABLES (IREN, SHMD,
+HIMS, OSCR, NRG, SYM, LMND, BELFB), cada una con el motivo del bloqueo. Cartera de entrada: 100% caja (las ventas de
+ERO/HIMS/OSCR de la corrida anterior ya estaban ejecutadas). Salida completa:
+`data/goteo/2026-12-18/_pm_tanda2_rerun_packet_completo.txt`.
+
+**1ª propuesta: COMPRAR ICHR 3% (conv 0,45), caja 97%.** "ICHR, a $30,69, es la única ficha admisible con E[V]/precio
+de ~1,56x sobre el hurdle. […] MKSI está fuera de zona (+14% sobre el gatillo de $183) y rinde bajo el hurdle (~10%/a)
+[…] HROW (1,9%) y ERO (0,8%) rinden bajo el hurdle con bears de −72%/−84%. POWL está sobrevaluada de verdad
+(ret_esp −1,5%, E[V] $162 < precio). […] IREN y el resto de las no comprables quedan bloqueadas por conteo/puente
+sin reconciliar → pido deep de IREN."
+
+**Auditor (independiente, Sonnet) — 2 objeciones MEDIA → el PM reevaluó:**
+- *verificacion_fallida:* "El PM abre ICHR (3%) con verificación PARCIAL (REVIEW) y con el control 'sin cargas de
+  factor – fail-closed' disparado. La justificación no menciona ninguno de los dos y trata el E[V] $47,75 / ret ~16%
+  como si fuera un dato firme. […] Si se abre, debe tratarse como opcionalidad sin derecho a crecer hasta resolver
+  el REVIEW y clasificar el factor."
+- *coherencia:* "Cambio de tesis sobre ICHR 'SIN dato nuevo: cambió de lectura'. El único fundamento nuevo es el
+  precio […]. Doble vara: MKSI, también semicap en REVIEW, se descarta con 'el precio ya descuenta el upcycle',
+  mientras ICHR […] se compra porque cayó. […] Una caída de precio no es una tesis."
+
+**Decisión FINAL: NO operar, 100% caja (conv 0,55).** Razón (textual): "Acepto las dos objeciones del auditor y retiro
+la compra de 3%. […] ICHR, la única en zona, cruzó el gatillo por un movimiento de precio de 7% sin dato nuevo, y con
+el mid-cycle corregido rinde ~13%. Mantener la cartera actual (100% caja) es superior a la propuesta anterior, porque
+la propuesta sumaba beta WFE en REVIEW con un exceso esperado sobre la caja nulo o negativo y un bear de −58%. Los
+próximos disparadores concretos son los deeps de IREN, EXE y MOD, y los resultados del 4T26 de semicap (feb-2027),
+con entrada a ICHR si GM ≥17% o precio ≤~$29, y a MKSI a ≤$183."
+- ICHR — caja. Falsador: "No entrar es un error si ICHR reporta GM non-GAAP ≥17% en el 4T26 y en el 1T27 con FCF
+  trimestral positivo sin emisión nueva, y la acción rinde >15% desde $30,69" (2027-06-30).
+- MKSI — caja. Falsador: "…si MKSI rinde >15% en 12 meses desde $209,73 sin tocar $183" (2027-12-21).
+- CAJA 100%. Falsador: "…si al 2027-03-31 la canasta benchmark sube >10% desde hoy Y alguna ficha que estaba
+  disponible hoy (ICHR/MKSI) rindió >20% en ese lapso."
+- Deeps pedidos (decisión final): IREN, EXE, ICHR, MOD (la 1ª propuesta además pidió CARR y MP). Fills: ninguno.
+
+**Lectura:** con el packet completo el resultado de cartera no cambió (100% caja), pero el razonamiento sí: el PM
+vio IREN/SHMD/etc. y pidió refrescar IREN en vez de ignorarla. El loop PM↔Auditor funcionó como se diseñó: el
+Auditor cazó una compra "de precio" sin dato nuevo y una doble vara ICHR/MKSI, y el PM se bajó. Para las IAs: ¿el
+retiro de ICHR es prudencia correcta o el Auditor está empujando al PM hacia la caja por default? (ICHR está en zona
+COMPRA con E[V]/precio ~1,5x según su propia ficha.)
+
+**Cambios de sistema hechos hoy a raíz de esta tanda** (sin push todavía):
+- Deeps pagos truncados (el `emitir_dossier` se cortaba a 16.384 tokens): streaming + piso de 64k + ticker y
+  stop_reason en cada llamada registrada.
+- El packet del PM ahora incluye TODA ficha: la sección "FICHAS NO COMPRABLES HOY" trae el motivo concreto de
+  cada bloqueo.
+- **Todos los deeps pasan a ser por goteo** (`deeps_via: goteo` en el IPS):
+  - la cola de research la drena Claude Code en el plan flat, con el mismo método y el mismo Verificador;
+  - el comité semanal encola en vez de analizar por la API.
 
 ## Preguntas para las IAs
 1. ¿La calidad de los 6 memos es consistente con la de ICHR/MKSI/LMND/BELFB en arquetipos tan distintos? ¿Algún

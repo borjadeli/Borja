@@ -363,6 +363,14 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
 
         print(f"EN_REVISION: {res.poller.get('en_revision')} · cambios de zona: {len(res.cambios_zona)} · "
               f"deeps: {len(res.deeps_hechos)}")
+        # IA1 §11 (auditoría tanda 2): un filing NUEVO de un nombre VENDIDO (periódico / 6-K / 8-K de negocio) despierta
+        # al PM para que lo contraste con la condición que dejó al vender. Nunca recompra: el PM decide SOLICITAR_DEEP.
+        try:
+            from backend.agentes.reconsideracion import motivos_reales as _motivos_vendidas
+            from ops.poller import _posiciones as _pos_rc
+            res.motivos_despertar += _motivos_vendidas(hoy=date.today(), tenencias=set(_pos_rc()))
+        except Exception as e:  # noqa: BLE001 — la reconsideración es contexto; no tumba el ciclo
+            print(f"  aviso: no pude revisar los nombres vendidos: {e}")
         motivos_nuevos = _dedup_motivos(res.motivos_despertar, date.today())   # P0-2b: no repetir el mismo motivo
         if motivos_nuevos:
             _DESPERTAR.write_text(json.dumps({"fecha": date.today().isoformat(),

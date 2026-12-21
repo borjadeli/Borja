@@ -70,7 +70,8 @@ class RunnerSemanal:
     def __init__(self, *, research: Orquestador, pm: PM, decision: OrquestadorDecision,
                  alertas_path: Path | str | None = _ALERTAS_PATH, verif_ciego_fn=None,
                  candado_on: bool = False, pipeline_fresco: bool = True, nota_macro: str = "",
-                 sombra_p1_on: bool = False, datos_fn=None, novedades_fn=None, costo_caja_fn=None):
+                 sombra_p1_on: bool = False, datos_fn=None, novedades_fn=None, costo_caja_fn=None,
+                 reconsideracion_fn=None):
         self.research = research
         self.pm = pm
         self.decision = decision          # su `.ledger` es el ledger de decisiones (fuente del hit-rate)
@@ -99,6 +100,9 @@ class RunnerSemanal:
         # canasta benchmark desde que la caja es material. OPT-IN (red): None en tests.
         self.costo_caja_fn = costo_caja_fn
         self._caja_info: dict = {}
+        # IA1 §11: `reconsideracion_fn(eventos_ledger, fichas, tenencias, precios) -> [Vendida]` = lo vendido con la
+        # condición que dejó el PM + novedades desde la venta. OPT-IN (red): None en tests.
+        self.reconsideracion_fn = reconsideracion_fn
 
     def _cargar_alertas(self) -> list[str]:
         if self.alertas_path and self.alertas_path.exists():
@@ -237,12 +241,19 @@ class RunnerSemanal:
                     self._caja_info = self.costo_caja_fn(self.decision.ips.cfg, self.decision.ledger._eventos()) or {}
                 except Exception:  # noqa: BLE001 — contexto; sin red el PM decide igual (y queda en el log)
                     _log.warning("no pude calcular el rendimiento/costo de la caja", exc_info=True)
+            vendidas = []
+            if self.reconsideracion_fn is not None:
+                try:
+                    vendidas = self.reconsideracion_fn(self.decision.ledger._eventos(), fichas,
+                                                       {t.upper() for t in pesos}, precios or {}) or []
+                except Exception:  # noqa: BLE001 — contexto; sin red el PM decide igual (y queda en el log)
+                    _log.warning("no pude armar la reconsideración de vendidas", exc_info=True)
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
                                     scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy,
                                     exposicion_supuestos=exposicion, correlaciones=correlaciones,
                                     track_decisiones=track, dossiers=dossiers, novedades=self._novedades,
-                                    caja_info=self._caja_info)
+                                    caja_info=self._caja_info, vendidas=vendidas)
             return render_packet(pack)
         except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio
             # Fix 0 (spec Parte C §0): el except mudo dejaba al PM decidir CIEGO sin que nadie se enterara.

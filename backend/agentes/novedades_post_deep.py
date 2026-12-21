@@ -86,10 +86,12 @@ def novedades_post_deep(fichas: dict, *, news_fn, filings_fn, hoy: date | None =
     return out
 
 
-def novedades_reales(fichas: dict, *, dias_noticias: int = 30, dias_filings: int = 120) -> dict[str, list[str]]:
+def novedades_reales(fichas: dict, *, dias_noticias: int = 30, dias_filings: int = 120,
+                     max_titulares: int = MAX_TITULARES, max_filings: int = MAX_FILINGS) -> dict[str, list[str]]:
     """El caller real (red, $0, sin LLM): RSS Yahoo+Google (`news.get_news_for_ticker`) + submissions de EDGAR."""
     from backend.services import edgar, news
     return novedades_post_deep(
         fichas,
         news_fn=lambda t, n: news.get_news_for_ticker(t, n, dias=dias_noticias, limit=100),
-        filings_fn=lambda t: edgar.get_recent_filings(t, tipos=_FORMS, dias=dias_filings))
+        filings_fn=lambda t: edgar.get_recent_filings(t, tipos=_FORMS, dias=dias_filings),
+        max_titulares=max_titulares, max_filings=max_filings)

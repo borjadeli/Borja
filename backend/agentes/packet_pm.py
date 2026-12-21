@@ -58,6 +58,7 @@ class PaquetePM:
     track_decisiones: list = field(default_factory=list)                 # C3: track por tipo de decisión (aprendizaje)
     novedades: dict = field(default_factory=dict)                        # TK → filings/titulares POSTERIORES al deep
     caja_info: dict = field(default_factory=dict)                        # IA2 #8: rendimiento + costo de oportunidad
+    vendidas: list = field(default_factory=list)                         # IA1 §11: vendidos + condición + novedades
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -108,7 +109,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      tickers_etf: set[str] | None = None, as_of: date | None = None,
                      data_cutoff: str | None = None, exposicion_supuestos=None,
                      correlaciones=None, track_decisiones=None, dossiers: dict | None = None,
-                     novedades: dict | None = None, caja_info: dict | None = None) -> PaquetePM:
+                     novedades: dict | None = None, caja_info: dict | None = None,
+                     vendidas: list | None = None) -> PaquetePM:
     """Arma el packet. `fichas`: {ticker: Ficha}. `posiciones`: {ticker: peso} del ledger. `scores`: FilaScore
     de P1 (oportunidades ficha-less). `dossiers`: {ticker: {fecha, veredicto}} del cache del comité → los que YA
     se analizaron pero NO son ficha viva comprable, para que el PM pida SOLICITAR_DEEP. TODO con un solo corte."""
@@ -125,7 +127,7 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      correlaciones=list(correlaciones or []),
                      track_decisiones=list(track_decisiones or []),
                      novedades={t.upper(): list(v) for t, v in (novedades or {}).items() if v},
-                     caja_info=dict(caja_info or {}))
+                     caja_info=dict(caja_info or {}), vendidas=list(vendidas or []))
 
     # 1 página por TENENCIA (con ficha) + alertas de posición.
     for tk, w in sorted(pos_u.items(), key=lambda x: -x[1]):
@@ -318,6 +320,9 @@ def render_packet(pack: PaquetePM) -> str:
             for linea in pack.novedades[tk]:
                 L.append(f"    · {linea}")
         L.append("")
+    if pack.vendidas:
+        from backend.agentes.reconsideracion import render_vendidas
+        L += render_vendidas(pack.vendidas)
     L.append("TENENCIAS (1 línea c/u — tesis / zona / retorno esperado / pérdida bear / falsador / edad de la tesis):")
     for r in pack.posiciones:
         L.append(f"- {r.ticker} {r.peso:.1%} [{r.estado_tesis}/{r.zona}] ret_esp "

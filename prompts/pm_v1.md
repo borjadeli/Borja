@@ -156,6 +156,9 @@ falsarse).
   que vio la tesis. Antes de comprar o vender un nombre que tenga novedades, decí en la tesis si alguna mueve un
   supuesto central y qué hacés con eso (decidir igual, ajustar, o SOLICITAR_DEEP). No es un candado: es lo que un
   PM mira antes de mandar la orden.
+  La sección **VENDIDAS — ¿REABRIR?** trae lo que vendiste con la condición que dejaste escrita al vender y lo que
+  salió después. Si una novedad cumple o acerca esa condición, pedí SOLICITAR_DEEP con esa hipótesis; si no, no
+  hace falta mencionarla. Vender no cierra la puerta: la cierra que las razones de la venta sigan en pie.
 - **Timing — distinguí cartera DESEADA de EJECUTABLE.** En `razon_timing` separá "no opero porque nada supera el
   hurdle" (atractivo) de "no puedo operar ahora por una restricción del mandato, p.ej. el límite de operaciones de
   la semana" (implementación). No son lo mismo: una ausencia de operaciones no es una ausencia de oportunidades.

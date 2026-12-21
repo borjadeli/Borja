@@ -371,6 +371,18 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
             res.motivos_despertar += _motivos_vendidas(hoy=date.today(), tenencias=set(_pos_rc()))
         except Exception as e:  # noqa: BLE001 — la reconsideración es contexto; no tumba el ciclo
             print(f"  aviso: no pude revisar los nombres vendidos: {e}")
+        # Deeps del GOTEO (operador 2026-12-21: el goteo ya no despierta al PM al final de cada tanda): el ciclo lo hace
+        # UNA vez con todos los deeps nuevos (ficha VIGENTE en COMPRA, o deep de una tenencia; estado actual).
+        try:
+            from backend.agentes.goteo import deeps_via, motivos_deeps_recientes, ultimo_pm
+            if deeps_via() == "goteo":
+                from backend.agentes.ficha_store import StoreFichas
+                from ops.poller import _posiciones as _pos_gt
+                res.motivos_despertar += motivos_deeps_recientes(
+                    fichas={tk.upper(): f for tk, f in StoreFichas().todos().items()},
+                    tenencias={t.upper() for t in _pos_gt()}, desde=ultimo_pm())
+        except Exception as e:  # noqa: BLE001 — un motivo de más/menos no tumba el ciclo
+            print(f"  aviso: no pude revisar los deeps del goteo: {e}")
         motivos_nuevos = _dedup_motivos(res.motivos_despertar, date.today())   # P0-2b: no repetir el mismo motivo
         if motivos_nuevos:
             _DESPERTAR.write_text(json.dumps({"fecha": date.today().isoformat(),

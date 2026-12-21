@@ -164,6 +164,58 @@ def razones_despertar_goteo(tickers: list[str], fichas: dict, tenencias: set[str
 # --------------------------------------------------------------------------- agenda (lo llaman ciclo y comité)
 
 
+_LEDGER = REPO / "data" / "ledger_decisiones_v2.jsonl"
+
+
+def ultimo_pm(path: Path | None = None) -> datetime | None:
+    """Momento de la última corrida del PM (último evento `cartera` del ledger). Lo que se cerró ANTES ya lo vio."""
+    p = path or _LEDGER
+    if not p.exists():
+        return None
+    ult = None
+    with p.open(encoding="utf-8") as fh:
+        for ln in fh:
+            if '"cartera"' not in ln:
+                continue
+            try:
+                ev = json.loads(ln)
+            except json.JSONDecodeError:
+                continue
+            if ev.get("tipo") == "cartera" and ev.get("ts"):
+                ult = ev["ts"]
+    if not ult:
+        return None
+    t = datetime.fromisoformat(str(ult).replace("Z", "+00:00"))
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def motivos_deeps_recientes(*, fichas: dict, tenencias: set[str], queue=None, ahora: datetime | None = None,
+                            horas: int = 72, desde: datetime | None = None) -> list[str]:
+    """Motivos de DESPERTAR del PM por los deeps del goteo cerrados en las últimas `horas` — lo usa el CICLO DIARIO.
+    Operador (2026-12-21): "no vayamos al PM al final de cada tanda, no tiene sentido" → con la cola encadenando tandas
+    (hasta 3 deeps por ventana de 5h) serían ~8 PMs por la API sobre una foto a medio cambiar. El goteo ya NO despierta
+    al PM: el ciclo diario (L-V) lo hace UNA vez con todos los deeps nuevos, con el MISMO criterio (ficha VIGENTE en
+    COMPRA, o deep de una tenencia) y el estado ACTUAL de la ficha. 72h cubren el fin de semana (el comité del domingo
+    corre el PM igual); el anti-repetición de 7 días del ciclo evita re-despertar por el mismo deep."""
+    from backend.agentes.research_queue import ResearchQueue
+    q = queue or ResearchQueue()
+    ahora = ahora or datetime.now(timezone.utc)
+    limite = ahora - timedelta(hours=horas)
+    if desde is not None:                 # solo lo cerrado DESPUÉS de la última corrida del PM (lo anterior ya lo vio)
+        limite = max(limite, desde)
+    tks = set()
+    for r in q._reqs:
+        if r.estado != "HECHO" or not r.terminado or (r.resultado or {}).get("modo") != "goteo":
+            continue
+        try:
+            t = datetime.fromisoformat(str(r.terminado).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if (t if t.tzinfo else t.replace(tzinfo=timezone.utc)) >= limite:
+            tks.add(r.ticker.upper())
+    return razones_despertar_goteo(sorted(tks), fichas, tenencias) if tks else []
+
+
 def _goteo_activo(agenda: list[dict]) -> dict | None:
     """Una corrida de goteo ya agendada o corriendo (cualquier id) → no se agenda otra."""
     return next((e for e in agenda if e.get("prompt") == PROMPT_GOTEO and e.get("estado") in ("pendiente", "lanzado")),

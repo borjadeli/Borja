@@ -70,6 +70,29 @@ Fecha: 2026-12-21 · rama `destete-v2-fase3` · commits 24db96c → 2c4c9e4 (loc
 10b. Los deeps de la tanda 1 del goteo (ICHR, MKSI, LMND, BELFB) no traían claims numéricos estructurados → el
    Verificador no contrastó NINGÚN número (PASS/REVIEW "solo documental"). Plantilla corregida + aviso en la ingesta.
 
+## Operación del goteo (deeps autónomos) — revisar el diseño Y las primeras corridas reales
+
+11. **Retoma sola al renovarse el cupo del plan** (35792c3 + e70a9ae). Al terminar cada corrida de goteo:
+   corte por cupo → re-agenda a la renovación informada (`resetsAt` de la ventana de 5h) + 10'; terminó bien y quedan
+   pedidos → siguiente tanda en 10', solo si cerró algún pedido; sin avance o falla que no es de cupo → espera al ciclo
+   diario (anti-loop). No duplica si ya hay un goteo agendado o corriendo.
+   Bug cazado en la revisión interna: la primera versión NUNCA re-agendaba (decidía antes de cerrar la entrada propia
+   y se veía a sí misma como "goteo activo"). Hay un test de circuito completo que falla contra esa versión.
+   *Preguntas:* ¿el anti-loop es suficiente? ¿algún caso donde encadene corridas sin fin o se frene sin avisar?
+12. **El PM ya no corre al final de cada tanda** (decisión del operador): con la cola encadenando tandas serían ~8 PMs
+   por la API sobre una foto a medio cambiar. El ciclo diario (L-V) lo despierta UNA vez con los deeps del goteo
+   cerrados después de la última corrida del PM (ficha VIGENTE en COMPRA, o deep de una tenencia). El comité del
+   domingo corre el PM igual.
+   *Pregunta:* ¿la latencia (un deep del lunes a la mañana lo ve el PM el lunes 16:50 ET) es aceptable para una
+   tenencia cuyo deep cambió la tesis?
+
+**Qué mirar en las primeras corridas reales** (agenda: `.venv/bin/python -m ops.claude_programado --agenda`; logs:
+`data/logs/claude_programado/*.lanzador.log`, línea "goteo: …"):
+- tras un corte de cupo, aparece UNA entrada `goteo_cola_<fecha>T<HHMM>Z` pendiente a la renovación + 10';
+- esa entrada se lanza sola y completa lo que quedó a medias (no rehace deeps ya validados);
+- con pedidos pendientes y una tanda que cerró algo, la siguiente arranca a los ~10';
+- el PM NO aparece en el log del goteo; aparece en el del ciclo diario, una vez, si algún deep quedó en COMPRA.
+
 ## Pendiente (no hecho)
 
 Puntos 1 y 4 (ajustes de balance fuera de `fcf_cumulative` y ancla de P(bear): tocan la salida del Analista),

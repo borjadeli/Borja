@@ -534,3 +534,45 @@ def test_circuito_completo_corte_de_cupo_reagenda_solo(tmp_path, monkeypatch):
     assert [e["estado"] for e in ag] == ["fallo", "pendiente"]
     assert ag[1]["cuando"] == "2026-12-21T05:40:00+00:00"            # la ventana de 5h que cortó (no la semanal) + 10'
     assert ag[1]["prompt"] == "ops/prompts_programados/goteo_cola.md"
+
+
+def test_el_goteo_no_despierta_al_pm_lo_hace_el_ciclo_diario(tmp_path):
+    """Operador 2026-12-21: "no vayamos al PM al final de cada tanda". El prompt del goteo ya no lo despierta; el ciclo
+    diario junta los deeps del goteo cerrados en las últimas 72h con el criterio de siempre (COMPRA o tenencia)."""
+    from datetime import datetime, timedelta, timezone
+    from pathlib import Path
+    from types import SimpleNamespace as NS
+    txt = Path(gt.REPO / gt.PROMPT_GOTEO).read_text()
+    assert "NO despiertes al PM" in txt and "goteo_cola despertar TK1" not in txt
+    q = ResearchQueue(tmp_path / "q.json")
+    for tk in ("ICHR", "MKSI", "ERO", "LMND"):
+        q.encolar(tk, origen="PM")
+    for tk in ("ICHR", "MKSI", "ERO"):
+        gt.cerrar_pedidos(q, tk, {"estado_ficha": "VIGENTE"})
+    viejo = next(r for r in q._reqs if r.ticker == "MKSI")
+    viejo.terminado = (datetime.now(timezone.utc) - timedelta(hours=80)).isoformat()      # fuera de la ventana
+    fichas = {"ICHR": NS(estado="VIGENTE", latido=NS(zona="COMPRA")),
+              "MKSI": NS(estado="VIGENTE", latido=NS(zona="COMPRA")),
+              "ERO": NS(estado="VIGENTE", latido=NS(zona="RECORTE")),
+              "LMND": NS(estado="VIGENTE", latido=NS(zona="COMPRA"))}                      # pedido sin cerrar
+    m = gt.motivos_deeps_recientes(fichas=fichas, tenencias={"ERO"}, queue=q)
+    assert any("ICHR" in x and "COMPRA" in x for x in m) and any("tenencia ERO" in x for x in m)
+    assert not any("MKSI" in x or "LMND" in x for x in m)
+
+
+def test_deeps_anteriores_al_ultimo_pm_no_despiertan(tmp_path):
+    import json as _j
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace as NS
+    q = ResearchQueue(tmp_path / "q.json")
+    q.encolar("ICHR", origen="PM")
+    gt.cerrar_pedidos(q, "ICHR", {"estado_ficha": "VIGENTE"})
+    fichas = {"ICHR": NS(estado="VIGENTE", latido=NS(zona="COMPRA"))}
+    led = tmp_path / "ledger.jsonl"
+    pm_ts = datetime.now(timezone.utc) + timedelta(minutes=5)          # el PM corrió DESPUÉS del deep
+    led.write_text(_j.dumps({"tipo": "decision", "ts": "2026-01-01T00:00:00Z"}) + "\n"
+                   + _j.dumps({"tipo": "cartera", "ts": pm_ts.isoformat()}) + "\n")
+    assert gt.ultimo_pm(led) == pm_ts
+    assert gt.motivos_deeps_recientes(fichas=fichas, tenencias=set(), queue=q, desde=gt.ultimo_pm(led)) == []
+    assert gt.motivos_deeps_recientes(fichas=fichas, tenencias=set(), queue=q,
+                                      desde=pm_ts - timedelta(hours=1)) != []

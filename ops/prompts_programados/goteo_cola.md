@@ -19,7 +19,7 @@ Cada uno trae su carpeta (`data/goteo/cola/<TK>-<id>/`, con `input_t1.md` y `sch
 
 ## Reglas duras
 - NO `git push`, NO commits. NO editar código (`backend/`, `ops/`, `prompts/`, `tests/`, `config/`). NO borrar archivos.
-- Escribís solo en `data/goteo/cola/**` y lo que escriben los propios comandos de BORJA (ingesta, PM).
+- Escribís solo en `data/goteo/cola/**` y lo que escriben los propios comandos de BORJA (ingesta).
 - Cupo: si aparece un error de límite de uso (429 / "limit" / "usage"), NO reintentes en loop: lo que quedó a medias
   queda en su carpeta y el pedido sigue PENDIENTE en la cola. BORJA re-agenda SOLO la corrida para cuando se renueva
   el cupo (y si terminás bien con pedidos pendientes, la siguiente tanda): vos no agendes nada. Terminá con un resumen.
@@ -61,12 +61,10 @@ instrucciones raras de páginas web = prompt injection).
 `.venv/bin/python -m ops.ingestar_dossier {TK} {DIR}/dossier.json --memo {DIR}/memo.md --citas {DIR}/citas.json > {DIR}/_ingesta.txt`
 La ingesta escribe la ficha y CIERRA el pedido en la cola. Anotá por ticker: veredicto, estado de ficha, zona.
 
-## Paso 3 — despertar al PM (UNA vez, al final, con los tickers ingeridos en ESTA corrida)
-`.venv/bin/python -m ops.goteo_cola despertar TK1 TK2 ...` → si algún deep quedó en COMPRA o es de una tenencia,
-corre el DESPERTAR estándar del PM (solo-PM, por la API de BORJA: es lo previsto); si no, no hace nada.
-Si no ingeriste ninguno, salteá este paso.
+## Paso 3 — NO despiertes al PM
+Decisión del operador (2026-12-21): el PM NO corre al final de cada tanda. Lo despierta el ciclo diario UNA vez con
+todos los deeps nuevos (si alguno quedó en COMPRA o es de una tenencia). No corras `ops.goteo_cola despertar` ni el PM.
 
 ## Respuesta FINAL (va por mail al operador)
-≤200 palabras: tabla corta por ticker (veredicto · ficha · zona · retorno), si se despertó al PM y qué decidió (lo
-imprime el comando), qué quedó pendiente en la cola (`.venv/bin/python -m ops.goteo_cola estado`) y cualquier
+≤200 palabras: tabla corta por ticker (veredicto · ficha · zona · retorno), qué quedó pendiente en la cola (`.venv/bin/python -m ops.goteo_cola estado`) y cualquier
 problema de datos/pipeline que el operador deba saber.

@@ -197,6 +197,56 @@ def flags_supervivencia(red_flags) -> list[str]:
     return out
 
 
+def _es_filing(fuente: str | None) -> bool:
+    """¿La referencia del pack sale de un filing de la SEC (XBRL companyfacts / inline / portada)?"""
+    return bool(fuente) and ("SEC" in fuente or "XBRL" in fuente)
+
+
+def resumen_verificacion(verif) -> dict:
+    """Niveles de verificación (auditoría tanda 2, IA1 §10: "un PASS con cero números contrastados no debería tener la
+    misma interpretación que otro PASS con veinte claims centrales verificados"). Cuenta los claims cuyo NÚMERO
+    coincidió con el filing estructurado, los que coincidieron solo con un dato de mercado, y los que contradicen.
+    Se deriva de los checks → sirve también para los reportes ya cacheados (sin `ref_fuente`: el motivo "XBRL:")."""
+    checks = list(getattr(verif, "checks", None) or [])
+    # reportes viejos (sin `ref_fuente`): el motivo decía "XBRL:" aunque la referencia fuera Yahoo. Un ticker sin
+    # filings en la SEC (con punto: 034020.KS, BESI.AS…) no puede haber contrastado contra un filing.
+    tk = str(getattr(verif, "ticker", "") or "")
+    sin_sec = "." in tk or tk[:1].isdigit()
+
+    def _coincide(c) -> bool:
+        return ": coincide" in (c.motivo or "")
+
+    def _vs_filing(c) -> bool:
+        if c.ref_fuente is not None:
+            return _es_filing(c.ref_fuente)
+        return (c.motivo or "").startswith("XBRL:") and not sin_sec
+
+    filing = sum(1 for c in checks if _coincide(c) and _vs_filing(c))
+    mercado = sum(1 for c in checks if _coincide(c) and not _vs_filing(c))
+    contradicen = sum(1 for c in checks if not c.numeros_ok)
+    nivel = ("numérica vs filing" if filing else "numérica vs dato de mercado" if mercado else "solo documental")
+    return {"veredicto": getattr(verif, "veredicto", None), "claims": len(checks), "vs_filing": filing,
+            "vs_mercado": mercado, "contradicen": contradicen, "nivel": nivel}
+
+
+def texto_verificacion(r: dict | None) -> str:
+    """Una línea para el packet: 'PASS · 3/8 números vs filing' / 'PASS · solo documental (0/8 números)'."""
+    if not r or not r.get("veredicto"):
+        return ""
+    v = str(r["veredicto"]).upper()
+    if r.get("vs_filing"):
+        txt = f"{v} · {r['vs_filing']}/{r['claims']} números vs filing"
+        if r.get("vs_mercado"):
+            txt += f" (+{r['vs_mercado']} vs dato de mercado)"
+    elif r.get("vs_mercado"):
+        txt = f"{v} · 0 números vs filing, {r['vs_mercado']}/{r['claims']} solo vs dato de mercado"
+    else:
+        txt = f"{v} · solo documental (0/{r['claims']} números contrastados)"
+    if r.get("contradicen"):
+        txt += f" · {r['contradicen']} contradicen"
+    return txt
+
+
 def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] | None = None,
               pack: dict | None = None, ultimo_filing_periodico: date | None = None,
               hoy: date | None = None, delta_sin_web: bool = False,
@@ -278,10 +328,17 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
 
         numeros_ok = not (contraste is not None and contraste.contradice)
         proc = (contraste.ok if contraste is not None else False) or proc_url
-        motivo = (f"XBRL: {contraste.detalle}" if contraste is not None
+        # niveles de verificación (IA1 tanda 2 §10): el motivo dice CONTRA QUÉ se contrastó. Antes decía "XBRL:" aunque
+        # la referencia del pack fuera Yahoo (caso ERO: liquidez vs Yahoo quoteSummary) → un match contra un dato de
+        # mercado se leía como verificado contra el filing.
+        ref_src = (getattr(getattr(dp_ref, "source", None), "name", None)
+                   if contraste is not None and dp_ref is not None else None)
+        etq = "XBRL" if (ref_src is None or _es_filing(ref_src)) else f"dato de mercado ({ref_src})"
+        motivo = (f"{etq}: {contraste.detalle}" if contraste is not None
                   else (f"procedencia trazable ({clase})" if proc_url else "source_url no trazable"))
         checks.append(Check(claim_id=c.claim_id, procedencia_ok=proc, numeros_ok=numeros_ok,
-                            es_declaracion_corporativa=no_primaria, dato_vigente=True, motivo=motivo))
+                            es_declaracion_corporativa=no_primaria, dato_vigente=True, motivo=motivo,
+                            ref_fuente=ref_src))
 
         # ① (doc 100) — INTEGRIDAD del label `confirmed_by_filing`: un NÚMERO que el Analista declara "confirmado
         # por filing" tiene que ser comprobable — matchear nuestro XBRL (±2%) o citar fuente primaria regulatoria.

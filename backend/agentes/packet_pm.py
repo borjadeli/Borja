@@ -34,6 +34,7 @@ class ResumenPosicion:
     contexto_sectorial_legacy: bool = False   # doc 99: tesis anterior al marco sectorial → contexto sector/competencia con cautela
     notas_verificador: list[str] = field(default_factory=list)   # observaciones que NO gatean (procedencia no ideal, etc.) → contexto para el PM
     motivos_revision: list[str] = field(default_factory=list)    # POR QUÉ la ficha no es comprable (EN_REVISION/conflicted)
+    verificacion: str | None = None     # nivel de verificación (IA1 tanda 2 §10): "PASS · 3/8 números vs filing"
 
 
 @dataclass
@@ -196,6 +197,12 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
     pack.fichas_no_comprables.sort(key=lambda r: (_orden_estado.get(r.estado_tesis, 9),
                                                   -(r.retorno_esperado if r.retorno_esperado is not None else -9e9)))
 
+    # NIVEL DE VERIFICACIÓN por ficha (IA1 tanda 2 §10): un PASS con 0 números contrastados no se lee igual que uno
+    # con 7 contra el filing. Lo arma el runner desde el cache (`dossiers[tk]["verificacion"]`).
+    for r in pack.posiciones + pack.banca_en_zona + pack.radar + pack.fichas_no_comprables:
+        info = (dossiers or {}).get(r.ticker.upper()) or (dossiers or {}).get(r.ticker) or {}
+        r.verificacion = info.get("verificacion") or r.verificacion
+
     # Oportunidades NUEVAS (ficha-less) — top del score de P1.
     con_ficha = {t.upper() for t in fichas}
     for fs in (scores or []):
@@ -285,6 +292,12 @@ def _linea_variant(r: ResumenPosicion) -> str | None:
     return ("    variant: " + " · ".join(partes)) if partes else None
 
 
+def _vtxt(r) -> str:
+    """Nivel de verificación al final de la línea de la ficha (IA1 tanda 2 §10)."""
+    v = getattr(r, "verificacion", None)
+    return f" · verif {v}" if v else ""
+
+
 def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
@@ -330,7 +343,7 @@ def render_packet(pack: PaquetePM) -> str:
                  f"{r.perdida_bear if r.perdida_bear is not None else '—'} · {r.exige_el_precio or ''}"
                  + (f" · falsador: {r.falsador}" if r.falsador else "")
                  + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
-                 + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
+                 + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else "") + _vtxt(r))
         lv = _linea_variant(r)
         if lv:
             L.append(lv)
@@ -343,7 +356,7 @@ def render_packet(pack: PaquetePM) -> str:
                      f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
-                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
+                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else "") + _vtxt(r))
             if r.tesis:
                 L.append(f"    tesis: {r.tesis}")
             lv = _linea_variant(r)
@@ -361,7 +374,7 @@ def render_packet(pack: PaquetePM) -> str:
                      f"ret_esp {r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
-                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
+                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else "") + _vtxt(r))
             for nota in (r.notas_verificador or []):
                 L.append(f"    ⓘ obs. Verificador: {nota}")
     if pack.fichas_no_comprables:
@@ -379,7 +392,7 @@ def render_packet(pack: PaquetePM) -> str:
                      f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · bear "
                      f"{r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
-                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else ""))
+                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else "") + _vtxt(r))
             for m in (r.motivos_revision or []):
                 L.append(f"    ⛔ motivo: {m}")
             if r.tesis:

@@ -156,6 +156,9 @@ falsarse).
   que vio la tesis. Antes de comprar o vender un nombre que tenga novedades, decí en la tesis si alguna mueve un
   supuesto central y qué hacés con eso (decidir igual, ajustar, o SOLICITAR_DEEP). No es un candado: es lo que un
   PM mira antes de mandar la orden.
+  Cada ficha trae su **nivel de verificación** (`verif PASS · 3/8 números vs filing`, o `solo documental`): un PASS
+  sin números contrastados contra el filing descansa en la lectura del Analista, no en un dato verificado. Tenelo
+  en cuenta al sizar, sin descartar el nombre por eso (calidad del dato ≠ calidad del negocio).
   La sección **VENDIDAS — ¿REABRIR?** trae lo que vendiste con la condición que dejaste escrita al vender y lo que
   salió después. Si una novedad cumple o acerca esa condición, pedí SOLICITAR_DEEP con esa hipótesis; si no, no
   hace falta mencionarla. Vender no cierra la puerta: la cierra que las razones de la venta sigan en pie.

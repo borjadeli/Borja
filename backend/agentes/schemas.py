@@ -360,6 +360,9 @@ class Check(BaseModel):
     es_declaracion_corporativa: bool         # declaración corporativa ≠ hecho verificado
     dato_vigente: bool                       # page_age razonable (no dato viejo como actual)
     motivo: str
+    # niveles de verificación (auditoría tanda 2, IA1 §10): FUENTE del DataPoint del pack contra el que se contrastó el
+    # número (p.ej. "SEC XBRL (companyfacts)" vs "Yahoo quoteSummary"). None = no hubo contraste numérico.
+    ref_fuente: str | None = None
 
 
 class VerificationReport(BaseModel):

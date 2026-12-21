@@ -172,6 +172,14 @@ def main(argv: list[str]) -> int:
           f"underwriting={dossier.underwriting.status if dossier.underwriting else 'legacy'} · "
           f"memo={'sí ('+str(len(dossier.memo))+' chars)' if dossier.memo else 'no'}")
 
+    # niveles de verificación (auditoría tanda 2): sin claims NUMÉRICOS estructurados (ref_metrica + valor_num) el
+    # Verificador no puede contrastar nada contra el XBRL → el PASS queda "solo documental". Pasó en la tanda 1 del
+    # goteo (ICHR/MKSI/LMND/BELFB: la plantilla no los traía). Aviso para que la corrida lo corrija antes de cerrar.
+    _num = sum(1 for c in dossier.claims if getattr(c, "ref_metrica", None) and getattr(c, "valor_num", None) is not None)
+    if _num == 0:
+        print("⚠️  0 claims numéricos estructurados (ref_metrica + valor_num + periodo + escala): el Verificador no "
+              "puede contrastar ningún número contra el XBRL → verificación SOLO DOCUMENTAL. Completalos para los "
+              "números centrales (revenue, caja, deuda, acciones, resultado operativo) que tengan métrica en el pack.")
     res = ingestar(a.ticker, dossier, fuentes, citas=citas, persistir=not a.comparar)
     if a.comparar:
         _comparar(a.ticker, res)

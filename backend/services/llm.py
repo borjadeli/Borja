@@ -7,7 +7,7 @@ Responsabilidades:
 - Modo dry-run para tests sin gasto real.
 - Retry automático en errores transitorios.
 
-Modelo por default: claude-opus-5-6 (configurable vía ANTHROPIC_MODEL).
+Modelo por default: claude-opus-4-7 (configurable vía ANTHROPIC_MODEL).
 """
 from __future__ import annotations
 
@@ -26,16 +26,15 @@ from backend.utils import get_logger, utcnow
 log = get_logger(__name__)
 
 
-# Precios por millón de tokens (actualizar cuando cambien).
+# Precios por millón de tokens (Opus 4.7, actualizar cuando cambie).
 # Mantener sincronizado con docs.anthropic.com/pricing.
-_OPUS_5_25 = {"input": 5.0, "output": 25.0, "cache_write_5m": 6.25, "cache_read": 0.50}
-_OPUS_4_20 = {"input": 4.0, "output": 20.0, "cache_write_5m": 5.0, "cache_read": 0.20}
 PRICING_PER_M = {
-    "claude-opus-5-6": _OPUS_4_20,
-    "claude-opus-5-5": _OPUS_4_20,
-    "claude-opus-5": _OPUS_5_25,
-    "claude-opus-4-8": _OPUS_5_25,
-    "claude-opus-4-7": _OPUS_5_25,
+    "claude-opus-4-7": {
+        "input": 15.0,
+        "output": 75.0,
+        "cache_write_5m": 18.75,
+        "cache_read": 1.50,
+    },
     "claude-sonnet-4-6": {
         "input": 3.0,
         "output": 15.0,
@@ -49,24 +48,6 @@ PRICING_PER_M = {
         "cache_read": 0.10,
     },
 }
-
-# Únicos modelos que todavía aceptan `temperature`; el resto devuelve 400.
-_CON_TEMPERATURE = ("claude-haiku-4-5", "claude-sonnet-4-")
-# Modelos cuyo thinking corre salvo que se apague: esos tokens cuentan contra max_tokens,
-# así que un tope pensado sólo para el JSON lo cortaría a la mitad.
-_CON_THINKING = ("claude-opus-5", "claude-sonnet-5", "claude-haiku-5", "claude-fable-5")
-MAX_TOKENS_CON_THINKING = 16000
-
-
-def _params_modelo(model: str, max_tokens: int, temperature: float) -> dict:
-    """Parámetros del request que dependen del modelo."""
-    params: dict[str, Any] = {"max_tokens": max_tokens}
-    if model.startswith(_CON_THINKING):
-        params["max_tokens"] = max(max_tokens, MAX_TOKENS_CON_THINKING)
-    if model.startswith(_CON_TEMPERATURE):
-        params["temperature"] = temperature
-    return params
-
 
 # Web search tool: ~$10 por 1000 búsquedas (server-side tool Anthropic).
 WEB_SEARCH_COST_PER_CALL = 0.01
@@ -188,17 +169,21 @@ def call_llm_json(
             "cache_control": {"type": "ephemeral"},
         }]
 
+    # Opus 4.7 no acepta `temperature` (deprecated en modelos con extended thinking).
+    # Omitimos el parámetro si el modelo es Opus 4.7+; temperature=0.3 quedó como
+    # vestigio de iteraciones previas pero el prompt ya fuerza determinismo.
     create_kwargs = dict(
         model=model,
-        **_params_modelo(model, max_tokens, temperature),
+        max_tokens=max_tokens,
         system=system_param,
         messages=[{"role": "user", "content": user_message}],
     )
+    if not model.startswith("claude-opus-4"):   # Opus 4.x deprecó `temperature`
+        create_kwargs["temperature"] = temperature
 
     response = client.messages.create(**create_kwargs)
 
-    # Por type, no por hasattr: el SDK 0.39 parsea los bloques `thinking` como TextBlock sin texto.
-    text = "".join(block.text for block in response.content if block.type == "text")
+    text = "".join(block.text for block in response.content if hasattr(block, "text"))
 
     # Calcular costo + persistir SIEMPRE que la API haya respondido — los tokens
     # ya fueron consumidos. NO mover esto después del parse JSON: si el output es
@@ -374,13 +359,16 @@ def call_llm_json_with_web_search(
     if allowed_domains:
         tool_def["allowed_domains"] = allowed_domains
 
+    # Opus 4.7 no acepta `temperature` — omitir para ese modelo.
     create_kwargs = dict(
         model=model,
-        **_params_modelo(model, max_tokens, temperature),
+        max_tokens=max_tokens,
         system=system_param,
         tools=[tool_def],
         messages=[{"role": "user", "content": user_message}],
     )
+    if not model.startswith("claude-opus-4"):   # Opus 4.x deprecó `temperature`
+        create_kwargs["temperature"] = temperature
 
     response = client.messages.create(**create_kwargs)
 
@@ -401,7 +389,7 @@ def call_llm_json_with_web_search(
                     url = (r.get("url") if isinstance(r, dict) else getattr(r, "url", None))
                     if url:
                         urls_citadas.append(url)
-        elif btype == "text":
+        elif btype == "text" or hasattr(block, "text"):
             text_blocks.append(getattr(block, "text", ""))
 
     text = "\n".join(tb for tb in text_blocks if tb)

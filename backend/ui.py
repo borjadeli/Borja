@@ -380,9 +380,7 @@ def eventos_view(request: Request, estado: str = "pendiente", tipo: str = "", ti
 def costos_view(request: Request):
     from datetime import timedelta
     from sqlalchemy import func
-    from backend.config import get_settings
     from backend.models import LLMCall
-    from backend.services.llm import PRICING_PER_M
 
     now = utcnow()
     cutoff_30 = now - timedelta(days=30)
@@ -439,8 +437,6 @@ def costos_view(request: Request):
             for r in por_agente
         ],
         "recientes": recientes_data,
-        "modelo": get_settings().anthropic_model,
-        "precios": PRICING_PER_M.get(get_settings().anthropic_model),
     })
     return templates.TemplateResponse("costos.html", ctx)
 

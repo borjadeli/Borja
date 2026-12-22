@@ -34,8 +34,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
-from fastapi.requests import HTTPConnection
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse
 
 from backend.ui import _common_context, templates
 
@@ -192,7 +191,7 @@ def _set_winsize(fd: int, rows: int, cols: int) -> None:
         pass
 
 
-def _origin_ok(websocket: HTTPConnection) -> bool:
+def _origin_ok(websocket: WebSocket) -> bool:
     origin = websocket.headers.get("origin")
     if not origin:
         return True
@@ -204,7 +203,7 @@ def _origin_ok(websocket: HTTPConnection) -> bool:
     return urlparse(origin).netloc in allowed
 
 
-def _auth_user(websocket: HTTPConnection) -> str | None:
+def _auth_user(websocket: WebSocket) -> str | None:
     """Devuelve el usuario de la cookie de BORJA, o None si no válida. Con auth
     deshabilitada, 'local'."""
     from backend.auth import COOKIE_NAME, auth_enabled, verify_cookie
@@ -426,65 +425,6 @@ def consola_status() -> dict:
             "jail": _jail_enabled(), "jail_root": _jail_root() if _jail_enabled() else None,
             "bwrap": _bwrap_bin() if _jail_enabled() else None,
             "jail_ready": jail_err is None, "jail_error": jail_err}
-
-
-# ── Actualizar Claude Code ────────────────────────────────────────────
-# Corre FUERA de la jaula (adentro el binario es read-only), por eso es un comando fijo,
-# sin ningún parámetro del cliente. La ruta no cuelga de /api/ porque el AuthMiddleware
-# exime ese prefijo por default; igual se valida cookie + Origin acá.
-
-_UPDATE_TIMEOUT = 300
-_updating = False
-
-
-async def _correr(argv: list[str], timeout: float) -> tuple[int, str]:
-    """(exit code, salida). Lanza OSError si no se puede ejecutar o vence el timeout."""
-    p = await asyncio.create_subprocess_exec(
-        *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT, env={**_build_child_env(), "FORCE_COLOR": "0"},
-        start_new_session=True)
-    try:
-        out, _ = await asyncio.wait_for(p.communicate(), timeout)
-    except BaseException:
-        try:
-            os.killpg(p.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        await p.wait()
-        raise
-    return p.returncode, out.decode("utf-8", "replace").strip()
-
-
-@router.post("/consola/actualizar-claude")
-async def actualizar_claude(request: Request):
-    global _updating
-    user = _auth_user(request)
-    if not consola_enabled() or not user or not _origin_ok(request):
-        return JSONResponse({"ok": False, "mensaje": "No autorizado."}, status_code=403)
-    if _updating:
-        return JSONResponse({"ok": False, "mensaje": "Ya hay una actualización en curso."},
-                            status_code=409)
-    _updating = True
-    try:
-        claude_bin = _claude_bin()
-        _, antes = await _correr([claude_bin, "--version"], 30)
-        code, salida = await _correr([claude_bin, "update"], _UPDATE_TIMEOUT)
-        code_v, despues = await _correr([claude_bin, "--version"], 30)
-    except OSError as e:                    # incluye TimeoutError
-        return JSONResponse({"ok": False, "mensaje": "No se pudo actualizar: "
-                             + (str(e) or "tardó demasiado.")}, status_code=500)
-    finally:
-        _updating = False
-    if code != 0 or code_v != 0:
-        return JSONResponse({"ok": False, "mensaje": "La actualización falló.",
-                             "salida": (salida or despues)[-2000:]}, status_code=500)
-    # La sesión viva sigue corriendo el binario viejo: se cierra y el front reconecta.
-    sess = _SESSIONS.get(f"user:{user}")
-    if sess is not None:
-        sess._teardown()
-    return {"ok": True, "salida": salida[-2000:],
-            "mensaje": (f"Claude ya estaba al día ({despues})." if antes == despues
-                        else f"Claude actualizado: {antes} → {despues}.")}
 
 
 # ── WebSocket: PTY ↔ ws ───────────────────────────────────────────────

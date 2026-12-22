@@ -63,3 +63,38 @@ def test_fallo_de_rss_no_tumba_el_resto():
         return [_news("supply agreement signed", "contrato")]
     nr, ev = noticias_materiales(fichas, news_fn=news_fn, hoy=HOY)
     assert nr == ["B"] and len(ev) == 1
+
+
+# --- titulares YA REVISADOS (auditoría tanda 3, B1: NRG/Trefis volvía a EN_REVISION en cada corrida) ---------------
+
+def test_titular_revisado_no_reabre_la_ficha_por_ninguna_de_las_dos_fuentes():
+    """La misma nota llega por Yahoo (sin sufijo) y por Google News (" - Trefis", otra URL): ninguna reabre."""
+    revisadas = {"NRG": [{"titulo": "What Would A Short Seller Say About NRG Energy?", "url": "https://trefis/x"}]}
+    yahoo = _news("What Would A Short Seller Say About NRG Energy?", "negativo")
+    google = _news("What Would A Short Seller Say About NRG Energy? - Trefis", "negativo")
+    for it in (yahoo, google):
+        fichas = {"NRG": _ficha()}
+        nr, ev = noticias_materiales(fichas, news_fn=lambda tk, nm: [it], hoy=HOY, revisadas=revisadas)
+        assert nr == [] and ev == [] and fichas["NRG"].estado == "VIGENTE"
+
+
+def test_titular_revisado_no_tapa_uno_nuevo():
+    revisadas = {"NRG": [{"titulo": "What Would A Short Seller Say About NRG Energy?"}]}
+    nuevo = _news("NRG discloses SEC investigation", "negativo")
+    fichas = {"NRG": _ficha()}
+    nr, _ = noticias_materiales(fichas, news_fn=lambda tk, nm: [nuevo], hoy=HOY, revisadas=revisadas)
+    assert nr == ["NRG"] and fichas["NRG"].estado == "EN_REVISION"
+    # y lo revisado de OTRO ticker no aplica acá
+    fichas = {"VST": _ficha()}
+    it = _news("What Would A Short Seller Say About NRG Energy?", "negativo")
+    nr, _ = noticias_materiales(fichas, news_fn=lambda tk, nm: [it], hoy=HOY, revisadas=revisadas)
+    assert nr == ["VST"]
+
+
+def test_cargar_revisadas_tolera_archivo_ausente_o_roto(tmp_path):
+    from backend.agentes.noticias_monitor import cargar_revisadas
+    assert cargar_revisadas(tmp_path / "no.json") == {}
+    (tmp_path / "roto.json").write_text("{no es json")
+    assert cargar_revisadas(tmp_path / "roto.json") == {}
+    (tmp_path / "ok.json").write_text('{"nrg": [{"titulo": "x"}]}')
+    assert cargar_revisadas(tmp_path / "ok.json") == {"NRG": [{"titulo": "x"}]}

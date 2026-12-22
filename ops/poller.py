@@ -88,9 +88,10 @@ def correr(dias: int = 7) -> None:
     # RSS $0, sin LLM: un titular material nuevo sobre una vigilada → EN_REVISION (igual que un 8-K). El deep (LLM)
     # recién lo dispara el drenaje. Envuelto: un fallo de RSS NO debe tumbar el poller de EDGAR.
     try:
-        from backend.agentes.noticias_monitor import noticias_materiales
+        from backend.agentes.noticias_monitor import cargar_revisadas, noticias_materiales
         from backend.services.news import get_material_news
-        nr, nev = noticias_materiales(fichas, news_fn=get_material_news, hoy=date.today())
+        nr, nev = noticias_materiales(fichas, news_fn=get_material_news, hoy=date.today(),
+                                      revisadas=cargar_revisadas())
         for tk in nr:
             if tk in fichas:
                 store.set(fichas[tk])

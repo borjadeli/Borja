@@ -9,8 +9,11 @@ el LLM recién entra en el deep. Aditivo: no cambia el poller de EDGAR, corre en
 """
 from __future__ import annotations
 
+import json
+import re
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 
 # Categorías que invalidan o mueven la tesis → cierran el candado. 'insider' se ignora (ruido: la venta de
 # insiders no dice nada, igual que en el carril de smart money).
@@ -32,11 +35,47 @@ def _ref(f) -> str:
     return max(getattr(f, "conocido_hasta", None) or "", getattr(f, "fecha_deep", None) or "")
 
 
-def noticias_materiales(fichas: dict, *, news_fn, hoy: date | None = None) -> tuple[list[str], list[EventoNoticia]]:
+REVISADAS_PATH = Path("data/noticias_revisadas.json")
+
+
+def _norm_titulo(t: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", (t or "").lower()).strip()
+
+
+def cargar_revisadas(path: Path | str | None = None) -> dict[str, list[dict]]:
+    """Titulares YA REVISADOS y descartados como no materiales (operador / revisión), por ticker:
+    `{"NRG": [{"titulo": ..., "url": ..., "revisado": "2026-12-22", "motivo": ...}]}`. Archivo ausente/corrupto → {}."""
+    p = Path(path) if path else REVISADAS_PATH
+    try:
+        data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except (OSError, ValueError):
+        return {}
+    return {str(k).upper(): list(v or []) for k, v in (data or {}).items()} if isinstance(data, dict) else {}
+
+
+def ya_revisada(item, revisadas_tk: list[dict]) -> bool:
+    """¿Este titular ya se revisó? Mismo URL, o mismo título normalizado. Tolera el sufijo " - Fuente" que agrega
+    Google News (la misma nota llega por Yahoo sin sufijo y por Google con él: caso NRG/Trefis 21-12)."""
+    url = getattr(item, "url", "") or ""
+    t = _norm_titulo(getattr(item, "titulo", "") or "")
+    for r in revisadas_tk or []:
+        if url and url == (r.get("url") or ""):
+            return True
+        rt = _norm_titulo(r.get("titulo") or "")
+        if rt and t and (t == rt or t.startswith(rt + " ") or rt.startswith(t + " ")):
+            return True
+    return False
+
+
+def noticias_materiales(fichas: dict, *, news_fn, hoy: date | None = None,
+                        revisadas: dict[str, list[dict]] | None = None) -> tuple[list[str], list[EventoNoticia]]:
     """Núcleo puro. `news_fn(ticker, nombre)` → lista de NewsItem (inyectable para test). Marca EN_REVISION
     (muta `ficha.estado` in-place, como `poller.pollear`; el caller persiste) las VIGENTES con un titular
-    material POSTERIOR a su `ref`. Devuelve (en_revision, eventos)."""
+    material POSTERIOR a su `ref`. Devuelve (en_revision, eventos).
+    `revisadas` (auditoría tanda 3, B1): un titular que ya se revisó y se descartó NO reabre la ficha (antes un titular
+    genérico de Trefis volvía a poner NRG EN_REVISION en cada corrida hasta el próximo deep)."""
     hoy = hoy or date.today()
+    revisadas = revisadas or {}
     en_revision: list[str] = []
     eventos: list[EventoNoticia] = []
     for tk, f in (fichas or {}).items():
@@ -48,6 +87,8 @@ def noticias_materiales(fichas: dict, *, news_fn, hoy: date | None = None) -> tu
         nuevos = []
         for it in items:
             if getattr(it, "categoria", None) not in _CATEGORIAS_MATERIALES:
+                continue
+            if ya_revisada(it, revisadas.get(str(tk).upper(), [])):
                 continue
             pub = getattr(it, "publicado", None)
             fiso = pub.date().isoformat() if pub else None

@@ -228,6 +228,7 @@ class _ConsolaSession:
         self.loop = loop
         self.idle_seconds = idle_seconds
         self.buffer = bytearray()
+        self.pending = bytearray()         # input que el PTY todavía no aceptó
         self.last_activity = time.time()
         self.active_ws = None
         self.active_queue: asyncio.Queue | None = None
@@ -304,13 +305,28 @@ class _ConsolaSession:
                 self.active_pump = None
 
     def write(self, data: bytes) -> bool:
+        """Encola `data` hacia el PTY. El fd es no-bloqueante y el kernel acepta sólo unos
+        KB por vez: lo que no entra queda en `pending` y sale cuando el PTY se libera (si
+        no, un pegado largo se trunca en silencio)."""
+        if not self.alive:
+            return False
+        self.last_activity = time.time()
+        self.pending.extend(data)
+        self._flush()
+        return self.alive
+
+    def _flush(self) -> None:
         try:
-            os.write(self.fd, data)
-            self.last_activity = time.time()
-            return True
+            while self.pending:
+                n = os.write(self.fd, self.pending)
+                del self.pending[:n]
+        except (BlockingIOError, InterruptedError):
+            self.loop.add_writer(self.fd, self._flush)   # idempotente
+            return
         except OSError:
             self._teardown()
-            return False
+            return
+        self.loop.remove_writer(self.fd)
 
     def resize(self, rows: int, cols: int) -> None:
         _set_winsize(self.fd, rows, cols)
@@ -322,6 +338,7 @@ class _ConsolaSession:
         self.alive = False
         try:
             self.loop.remove_reader(self.fd)
+            self.loop.remove_writer(self.fd)
         except Exception:
             pass
         try:

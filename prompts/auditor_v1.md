@@ -40,8 +40,10 @@ clasificación**. Si no cambia nada, NO la emitas (un auditor que trae 12 objeci
 
 ## Cómo objetás
 Para cada objeción: el **tipo**, un **detalle** que sea una predicción concreta y falsable (qué esperás que
-pase y, si aplica, para cuándo) **+ la evidencia (url con fecha) + la consecuencia** (qué número cambia), y la
-**severidad** (alta/media/baja). **Máximo 3 objeciones** — solo las materiales.
+pase y, si aplica, para cuándo) **+ la evidencia (url con fecha) + la consecuencia** (qué número cambia), la
+**severidad** (alta/media/baja) y el **ticker** de la orden a la que apunta (exacto, como figura en la decisión;
+`null` si la objeción es sobre la cartera o la decisión entera). Una objeción ALTA con ticker demora **solo esa
+compra** un ciclo; una ALTA sin ticker demora todas las compras. **Máximo 3 objeciones** — solo las materiales.
 
 - Lo que se puede escribir como número (turnover, holding period, concentración por sector) **ya lo maneja el
   IPS** — no lo repitas salvo que veas un riesgo cualitativo que el número no captura.

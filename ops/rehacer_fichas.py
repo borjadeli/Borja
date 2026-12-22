@@ -66,12 +66,25 @@ def rehacer(ticker: str, *, cache, store, goteo_dir: Path, hoy: date) -> dict:
         ajustes_rechazados=list(getattr(verif, "ajustes_rechazados", None) or []), store=store)
     if f is not None and previa is not None:
         f.nivel = previa.nivel
+        # tanda 3 (2026-12-22): un bloqueo MANUAL del operador (motivo "operador …", p.ej. AG1.DE "NO comprar hasta
+        # re-deep") sobrevive al rehacer sin deep — si no, la ficha volvía a VIGENTE y quedaba habilitada para entrar.
+        manuales = bloqueos_del_operador(previa)
+        if manuales:
+            f.estado = "EN_REVISION"
+            f.datos_conflicted = True
+            f.motivos_revision = list(dict.fromkeys(list(f.motivos_revision or []) + manuales))
         f.historial = list(previa.historial or []) + [
             {"fecha": hoy.isoformat(), "evento": "rehecha_sin_deep", "motivo_codigo": "REGLAS_2026-12-22",
              "estado_antes": previa.estado}]
         store.set(f)
         store.guardar()
     return {"ticker": tk, "via": via, "veredicto": verif.veredicto, "antes": antes, "despues": _resumen(f)}
+
+
+def bloqueos_del_operador(ficha) -> list[str]:
+    """Motivos de revisión que puso el OPERADOR a mano (empiezan con "operador"): no los arregla un rehacer."""
+    return [m for m in (getattr(ficha, "motivos_revision", None) or [])
+            if str(m).strip().lower().startswith("operador")]
 
 
 def _resumen(f) -> dict | None:

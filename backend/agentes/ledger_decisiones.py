@@ -52,6 +52,13 @@ class ObjecionRegistrada(BaseModel):
     detalle: str
     severidad: str
     horizonte_fecha: str | None = None       # YYYY-MM-DD para puntuarla (si es una predicción con plazo)
+    ticker: str | None = None                # tanda 3 (B7): orden a la que apunta (None = cartera/decisión entera)
+
+
+def _objeciones(auditoria) -> list[ObjecionRegistrada]:
+    return [ObjecionRegistrada(tipo=o.tipo, detalle=o.detalle, severidad=o.severidad,
+                               ticker=(getattr(o, "ticker", None) or None))
+            for o in (auditoria.objeciones if auditoria else [])]
 
 
 class RegistroDecision(BaseModel):
@@ -116,6 +123,11 @@ class RegistroCartera(BaseModel):
     clip: str = "none"
     restricciones: list[str] = Field(default_factory=list)             # reglas del IPS que activaron holgura
     metodo_version: str = ""                                           # epoch del método (doc 93 §5)
+    # auditoría tanda 3 (B5): las DOS rondas del Auditor. Antes la 1ª se pisaba con la re-auditoría y no quedaba en
+    # ningún lado (el 22-12 no se pudo reconstruir qué objetó primero). Vacías = sin auditoría en esa ronda.
+    auditoria_inicial: list[ObjecionRegistrada] = Field(default_factory=list)
+    auditoria_final: list[ObjecionRegistrada] = Field(default_factory=list)
+    demoradas: list[str] = Field(default_factory=list)                  # compras demoradas 1 ciclo por el Auditor
 
 
 class ResolucionFalsador(BaseModel):
@@ -200,8 +212,7 @@ class LedgerDecisiones:
         La convicción (P tesis se sostiene, insumo del Brier) la lleva la propia `PMAccion`. `bull` = snapshot
         del puente económico (doc 74 D1): {prob, prob_implicita, horizonte_fecha, escenarios}.
         """
-        objeciones = [ObjecionRegistrada(tipo=o.tipo, detalle=o.detalle, severidad=o.severidad)
-                      for o in (auditoria.objeciones if auditoria else [])]
+        objeciones = _objeciones(auditoria)
         b = bull or {}
         reg = RegistroDecision(
             ciclo=ciclo, ticker=accion.ticker.upper(), accion=accion.accion,
@@ -225,7 +236,9 @@ class LedgerDecisiones:
                           cartera_previa: dict[str, float], cartera_deseada: dict[str, float],
                           cartera_autorizada: dict[str, float], caja_final: float,
                           deeps_pedidos: list[str] | None = None, clip: str = "none",
-                          restricciones: list[str] | None = None, metodo_version: str = "") -> RegistroCartera:
+                          restricciones: list[str] | None = None, metodo_version: str = "",
+                          auditoria_inicial: AuditReport | None = None, auditoria_final: AuditReport | None = None,
+                          demoradas: list[str] | None = None) -> RegistroCartera:
         """B5: persiste la decisión a nivel CARTERA (razon_timing + plan + deeps) de una sesión del PM."""
         prev = {t.upper(): float(w) for t, w in (cartera_previa or {}).items() if w}
         reg = RegistroCartera(
@@ -235,7 +248,9 @@ class LedgerDecisiones:
             cartera_deseada={t.upper(): float(w) for t, w in (cartera_deseada or {}).items() if w},
             cartera_autorizada={t.upper(): float(w) for t, w in (cartera_autorizada or {}).items() if w},
             deeps_pedidos=[t.upper() for t in (deeps_pedidos or [])], clip=clip,
-            restricciones=list(restricciones or []), metodo_version=metodo_version)
+            restricciones=list(restricciones or []), metodo_version=metodo_version,
+            auditoria_inicial=_objeciones(auditoria_inicial), auditoria_final=_objeciones(auditoria_final),
+            demoradas=[t.upper() for t in (demoradas or [])])
         self._append(reg)
         return reg
 

@@ -26,7 +26,10 @@ _S = {"type": "string"}
 _MAX_OBJECIONES = 3                   # materialidad (IA2): máx 3/nombre, o el PM aprende a ignorarlas
 
 # web acotada (IA2): búsqueda PARA REFUTAR, no para entender → pocas, dirigidas por checklist.
-WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 5}
+# tanda 3 (B3, diagnóstico 22-12): con web_search_20260209 el modelo lanza las búsquedas desde código, de a varias
+# (4 en un paso + 1 de prueba) → con max_uses=5 la 2ª ronda fallaba "Server tool use limit exceeded" y el Auditor
+# concluía que la web "no estuvo disponible". 12 = dos rondas reales (~$0,12 de búsquedas como máximo).
+WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 12}
 
 
 def _obj(props: dict) -> dict:
@@ -38,6 +41,9 @@ _PAYLOAD_SCHEMA = _obj({
         "tipo": {"type": "string", "enum": _TIPO},
         "detalle": _S,
         "severidad": {"type": "string", "enum": _SEV},
+        # tanda 3 (B7): a qué orden apunta — ticker EXACTO como figura en la decisión, o null si es sobre la
+        # cartera/decisión entera. Una ALTA con ticker demora solo esa compra; null demora todas.
+        "ticker": {"type": ["string", "null"]},
     })},
     "devuelve_al_pm": {"type": "boolean"},
 })
@@ -116,7 +122,9 @@ class Auditor:
             f"Buscá en la web PARA REFUTAR (checklist: eventos vinculantes ≤90d, cláusulas de filings, cambios "
             f"de guidance/capex, acuerdos/competidor). Después llamá a emitir_auditoria. No vetás: objetás con "
             f"predicciones falsables; máx {_MAX_OBJECIONES}, cada una material (cambia un número de D1, un "
-            f"falsador o una clasificación), con evidencia (url) y consecuencia."
+            f"falsador o una clasificación), con evidencia (url) y consecuencia. En cada objeción poné `ticker`: el "
+            f"ticker EXACTO de la orden a la que apunta (como figura en la decisión), o null si es sobre la cartera o "
+            f"la decisión entera — una ALTA con ticker demora SOLO esa compra; una ALTA sin ticker demora todas."
         )
         payload, _fuentes, meta = self.ag.agentico(
             system=_PROMPT, user=user, tools=[WEB_SEARCH_TOOL, EMITIR_AUDITORIA_TOOL],
@@ -134,5 +142,13 @@ class Auditor:
                     detalle="auditoría NO completó (posible truncación: thinking + salida excedieron max_tokens) — "
                             "la decisión NO se puede dar por auditada; reintentar con más tokens antes de ejecutar aumentos")])
         payload["objeciones"] = (payload.get("objeciones") or [])[:_MAX_OBJECIONES]   # materialidad: cap duro
+        # tanda 3 (IA1, B3): una auditoría de COMPRAS que no hizo NINGUNA búsqueda no chequeó eventos externos → no se
+        # da por completa (igual que la truncación): ALTA sin ticker → el orquestador demora las compras 1 ciclo.
+        # Es un control de PROCESO (como el fail-safe de arriba), no un juicio sobre la decisión.
+        if (meta.web_searches or 0) == 0 and any(a.accion in ("comprar", "aumentar") for a in decision.acciones):
+            payload["objeciones"].append({
+                "tipo": "omision_material", "severidad": "alta", "ticker": None,
+                "detalle": "auditoría SIN búsqueda web (0 búsquedas ejecutadas): no se chequearon eventos externos de "
+                           "las compras → la decisión no se da por auditada; las compras se demoran 1 ciclo"})
         payload.setdefault("devuelve_al_pm", bool(payload["objeciones"]))
         return AuditReport.model_validate({"meta": meta.model_dump(), **payload})

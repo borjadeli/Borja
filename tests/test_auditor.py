@@ -4,7 +4,11 @@ from backend.agentes.base import Agente, FakeUsage, ScriptedLLM, resp_sin_emitir
 from backend.agentes.ips import Violacion
 from backend.agentes.schemas import AgentMeta, Falsador, PMAccion, PMDecision
 
-_U = FakeUsage(input_tokens=800, output_tokens=150)
+from types import SimpleNamespace
+
+# el Auditor real busca en la web (tanda 3: una auditoría de compras SIN búsquedas no se da por completa)
+_U = FakeUsage(input_tokens=800, output_tokens=150, server_tool_use=SimpleNamespace(web_search_requests=2))
+_U_SIN_WEB = FakeUsage(input_tokens=800, output_tokens=150)
 
 
 def _decision(acciones=None, operar=True):
@@ -110,3 +114,25 @@ def test_auditor_truncado_no_aprueba_en_silencio():
     assert rep.devuelve_al_pm is True
     assert len(rep.objeciones) == 1 and rep.objeciones[0].severidad == "alta"
     assert "truncación" in rep.objeciones[0].detalle
+
+
+def test_auditoria_de_compras_sin_busqueda_web_no_se_da_por_completa():
+    """Tanda 3 (IA1, B3): 0 búsquedas ejecutadas en una auditoría con compras → ALTA sin ticker (el orquestador
+    demora las compras 1 ciclo). Sin compras (solo ventas/caja) no aplica."""
+    cli = ScriptedLLM([resp_tool("emitir_auditoria", {"objeciones": [], "devuelve_al_pm": False}, _U_SIN_WEB)])
+    rep = Auditor(Agente("auditor", "auditor_v1", "claude-sonnet-5-5", cliente=cli)).auditar(
+        _decision([_accion()]), cartera_actual={}, caja_actual=1.0)
+    assert [(o.severidad, o.ticker) for o in rep.objeciones] == [("alta", None)]
+    assert "SIN búsqueda web" in rep.objeciones[0].detalle
+    venta = _accion("OKLO", 0.0).model_copy(update={"accion": "vender"})
+    cli2 = ScriptedLLM([resp_tool("emitir_auditoria", {"objeciones": [], "devuelve_al_pm": False}, _U_SIN_WEB)])
+    rep2 = Auditor(Agente("auditor", "auditor_v1", "claude-sonnet-5-5", cliente=cli2)).auditar(
+        _decision([venta]), cartera_actual={"OKLO": 0.05}, caja_actual=0.95)
+    assert rep2.objeciones == []
+
+
+def test_auditor_emite_ticker_de_la_objecion():
+    aud = _auditor({"objeciones": [{"tipo": "coherencia", "detalle": "x", "severidad": "alta", "ticker": "ICHR"}],
+                    "devuelve_al_pm": True})
+    rep = aud.auditar(_decision([_accion("ICHR")]), cartera_actual={}, caja_actual=1.0)
+    assert rep.objeciones[0].ticker == "ICHR"

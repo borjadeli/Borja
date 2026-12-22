@@ -62,6 +62,10 @@ class EscenarioF:
     debt_repaid: float = 0.0           # deuda repagada (idem)
     distributions: float = 0.0         # dividendos + recompras (salida de caja TOTAL)
     buyback_shares: float = 0.0        # acciones RECOMPRADAS (retiradas): bajan el denominador (recompra barata = accretiva)
+    # auditoría tanda 3 (IA1+IA2, P0.2): la parte de `distributions` que son DIVIDENDOS. Salen de la caja de la empresa
+    # (por eso están en distributions) pero los COBRA el accionista → el puente se los acredita en el retorno. None =
+    # no separados (legacy): ver `_dividendos_por_accion`.
+    dividends: float | None = None
     debt_converted: float = 0.0        # deuda que convierte a equity (F2): baja deuda → sube equity
     shares_converted: float = 0.0      # acciones emitidas por conversión de instrumentos (F2)
     senior_claims: float = 0.0         # K: claims senior al común que NO están en la deuda (preferidas, F2)
@@ -81,6 +85,9 @@ class Puente:
     perdida_bear: float                 # V_bear/P − 1
     horizonte: int
     exige_el_precio: str                # reverse: qué métrica/retorno pide el precio de hoy
+    # auditoría tanda 3 (P0.2): dividendos cobrados por acción a T, por escenario, YA incluidos en `valor_accion`
+    # (valor_accion = valor de la acción a T + dividendos cobrados). Vacío = ninguno.
+    dividendos_accion: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -149,8 +156,11 @@ class Ficha:
         # `valor_memo` solo se escribe cuando hay tope (2026-12-22): una ficha sin tope queda IDÉNTICA al formato
         # previo → la lee también un proceso que todavía corre el código anterior (host sin reiniciar / rollback).
         for e in d.get("escenarios") or []:
-            if e.get("valor_memo") is None:
-                e.pop("valor_memo", None)
+            for k in ("valor_memo", "dividends"):
+                if e.get(k) is None:
+                    e.pop(k, None)
+        if d.get("puente") is not None and not d["puente"].get("dividendos_accion"):
+            d["puente"].pop("dividendos_accion", None)
         return d
 
     @classmethod
@@ -385,6 +395,55 @@ def _por_nombre(escenarios: list[EscenarioF], *, deuda_neta, acciones, dilucion_
     return out
 
 
+_TOL_SUMA_PROB = 0.02           # las probabilidades deben sumar 1 (±2pp de redondeo)
+
+
+def validar_escenarios(escenarios: list[EscenarioF]) -> str | None:
+    """¿Los escenarios dan un número? (auditoría tanda 3, IA2: `calcular_puente` descartaba EN SILENCIO un escenario
+    incompleto, renormalizaba las probabilidades y usaba el horizonte mayor → un número que no era el del Analista).
+    Regla general: un escenario incompleto NO da número; horizontes distintos NO se mezclan; las probabilidades suman 1.
+    Devuelve el motivo (texto) si NO son válidos, None si sí. Pura."""
+    esc = [e for e in (escenarios or []) if e is not None]
+    if not esc:
+        return "sin escenarios"
+    incompletos = [e.nombre for e in esc if e.metrica_terminal is None or e.multiplo_salida is None
+                   or not e.anios or e.anios <= 0 or e.prob is None or e.prob < 0]
+    if incompletos:
+        return f"escenario(s) incompleto(s): {', '.join(map(str, incompletos))} (falta métrica, múltiplo, horizonte o prob)"
+    horizontes = sorted({int(e.anios) for e in esc})
+    if len(horizontes) > 1:
+        return f"horizontes distintos entre escenarios ({', '.join(map(str, horizontes))} años): no se mezclan"
+    suma = sum(e.prob for e in esc)
+    if abs(suma - 1.0) > _TOL_SUMA_PROB:
+        return f"las probabilidades suman {suma:.2f}, no 1"
+    return None
+
+
+def _dividendos_por_accion(e: EscenarioF, *, acciones: float, dilucion_total: float) -> float:
+    """Dividendos COBRADOS por acción hasta T (auditoría tanda 3, IA1+IA2 P0.2). Regla económica: un dividendo sale de
+    la caja de la empresa (ya está restado en `distributions`) pero lo cobra el accionista → es parte de su retorno.
+    Antes el puente lo restaba y nunca lo acreditaba (0522.HK: 6,9% vs 9,7% total según su propio memo).
+    - `dividends` explícito → ese monto, topeado a `distributions` (solo se acredita lo que salió de la caja).
+    - legacy (None) y SIN recompra modelada (`buyback_shares` = 0) → toda la distribución es efectivo que recibe el
+      accionista (dividendo puro, o recompra sin acciones retiradas: si no, ese efectivo se perdería del modelo).
+    - legacy con recompra (`buyback_shares` > 0) → la parte de dividendo no se sabe → 0 (conservador; re-extraer).
+    Por acción sobre el MAYOR conteo entre hoy y T (conservador: no infla el dividendo por recompras). Sin reinversión."""
+    dist = max(0.0, e.distributions or 0.0)
+    if dist <= 0:
+        return 0.0
+    if e.dividends is not None:
+        div = min(max(0.0, e.dividends), dist)
+    elif (e.buyback_shares or 0.0) <= 0:
+        div = dist
+    else:
+        return 0.0
+    dil = e.dilucion_sbc if e.dilucion_sbc is not None else (dilucion_total or 0.0)
+    acc_T = (acciones * (1.0 + max(0.0, dil)) + (e.new_equity_shares or 0.0) + (e.shares_converted or 0.0)
+             - (e.buyback_shares or 0.0))
+    denom = max(acciones, acc_T)
+    return div / denom if denom > 0 else 0.0
+
+
 def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: float, acciones: float,
                     dilucion_total: float, clase: str,
                     hurdles=None, pisos=None, hurdle_min: float = HURDLE_MIN_DEFAULT,
@@ -397,24 +456,31 @@ def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: 
     INFORMAR, p.ej. "¿qué zona daría el memo?"): reemplaza el valor por acción de esos escenarios."""
     hurdles = hurdles or HURDLES_DEFAULT
     pisos = pisos or PISOS_DEFAULT
-    vivos = [e for e in escenarios if e and e.metrica_terminal is not None and e.multiplo_salida is not None
-             and e.anios and e.anios > 0 and e.prob is not None]
-    if not vivos or precio is None or precio <= 0 or not acciones or acciones <= 0:
+    # auditoría tanda 3 (IA2): escenarios inválidos (incompletos / horizontes distintos / probs que no suman 1) NO dan
+    # número. Antes se descartaba el incompleto en silencio y se renormalizaba (el motivo lo registra el backfill).
+    if validar_escenarios(escenarios) is not None:
+        return None
+    vivos = [e for e in escenarios if e is not None]
+    if precio is None or precio <= 0 or not acciones or acciones <= 0:
         return None
     por = _por_nombre(vivos, deuda_neta=deuda_neta, acciones=acciones, dilucion_total=dilucion_total,
                       instrumentos=instrumentos)
-    if valores_override:
+    if valores_override:      # valores del MEMO: son SIN dividendos (como `por`) → se reemplazan antes de sumarlos
         por.update({k: round(float(v), 4) for k, v in valores_override.items() if k in por and v is not None})
-    if not por:
+    if len(por) != len(vivos):     # un escenario sin valor (faltan insumos) → sin número (no se renormaliza)
         return None
-    suma_prob = sum(max(0.0, e.prob) for e in vivos) or 1.0
-    e_v = sum((max(0.0, e.prob) / suma_prob) * por.get(e.nombre, 0.0) for e in vivos)
-    T = max(e.anios for e in vivos)                               # horizonte compartido (el mayor si difieren)
+    # P0.2 (tanda 3): valor total por acción a T = valor de la acción + dividendos cobrados en el camino.
+    divs = {e.nombre: round(_dividendos_por_accion(e, acciones=acciones, dilucion_total=dilucion_total), 4)
+            for e in vivos}
+    por = {n: round(v + divs.get(n, 0.0), 4) for n, v in por.items()}
+    suma_prob = sum(e.prob for e in vivos) or 1.0
+    e_v = sum((e.prob / suma_prob) * por[e.nombre] for e in vivos)
+    T = vivos[0].anios                                            # horizonte compartido (validado: todos iguales)
     hurdle = float(hurdles.get(clase) if hurdles.get(clase) is not None else HURDLES_DEFAULT.get(clase, 0.30))
     piso = pisos.get(clase)                                        # None = sin piso
     v_bear = por.get("bear")
     v_bull = por.get("bull")
-    prob_bear = next((max(0.0, e.prob) / suma_prob for e in vivos if e.nombre == "bear"), 0.0)
+    prob_bear = next((e.prob / suma_prob for e in vivos if e.nombre == "bear"), 0.0)
 
     r_p = (e_v / precio) ** (1.0 / T) - 1.0 if e_v > 0 else -1.0
     perdida_bear = (v_bear / precio - 1.0) if v_bear is not None else None
@@ -449,7 +515,8 @@ def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: 
              f"(retorno esperado {r_p:.0%})") if p_compra_ret else "sin insumos para el reverse"
     puente = Puente(valor_accion=por, e_v=round(e_v, 4), precio=round(precio, 4),
                     retorno_esperado=round(r_p, 4), perdida_bear=round(perdida_bear, 4) if perdida_bear is not None else None,
-                    horizonte=T, exige_el_precio=exige)
+                    horizonte=T, exige_el_precio=exige,
+                    dividendos_accion={n: d for n, d in divs.items() if d > 0})
     gatillos = Gatillos(compra=compra, recorte=recorte, salida=salida)
     latido = Latido(zona=zona, dist_a_compra=dist)
     return puente, gatillos, latido
@@ -484,8 +551,13 @@ _METRICAS_FALSADOR_FLUJO = {"revenue", "revenue_q", "operating_income_loss", "gr
 def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja: float | None,
                             rechazados: list[int] | None = None) -> tuple[float, float, float | None, list[dict], list[str]]:
     """Aplica UNA vez los `ajustes_balance` del Analista a la foto de HOY (auditoría tanda 2, punto 1):
-    caja_no_disponible → +deuda neta, −caja · caja_adicional → −deuda neta, +caja, +acciones · pasivo_tipo_deuda →
-    +deuda neta. NO se aplica: (a) un ajuste que SUBE el valor sin fuente trazable (`rechazados`, del Verificador);
+    caja_no_disponible → +deuda neta, −caja · caja_adicional → −deuda neta, +acciones · activo_no_operativo → −deuda
+    neta · pasivo_tipo_deuda → +deuda neta.
+    `caja` = caja DISPONIBLE (auditoría tanda 3, IA2 P0.1): una reclasificación o un activo financiero NO es caja (AG1.DE
+    declaraba caja $2.496M con ~$757M de efectivo contable: la reclasificación ABS se había sumado como caja). Regla
+    general: un ajuste que no es efectivo que entró tiene variación de caja CERO — solo mueve la deuda neta (el valor).
+    La única caja_adicional que entra a `caja` es una EMISIÓN posterior al cierre (trae acciones: efectivo que entró).
+    NO se aplica: (a) un ajuste que SUBE el valor sin fuente trazable (`rechazados`, del Verificador);
     (b) caja no disponible que en total supera 10× la caja del pack (error de ESCALA: órdenes de magnitud → no se
     ajusta, se marca para reconciliar). Devuelve (deuda_neta, acciones, caja, registro, motivos).
 
@@ -519,8 +591,11 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
                 caja = None if caja is None else caja - monto
             elif tipo == "caja_adicional":
                 deuda_neta -= monto
-                caja = None if caja is None else caja + monto
+                if acc_extra > 0:          # emisión posterior al cierre: efectivo que entró → caja disponible
+                    caja = None if caja is None else caja + monto
                 acciones += acc_extra
+            elif tipo == "activo_no_operativo":   # participación/inversión fuera de la métrica: valor, NO caja
+                deuda_neta -= monto
             elif tipo == "pasivo_tipo_deuda":
                 deuda_neta += monto
         registro.append({"concepto": getattr(a, "concepto", ""), "tipo": tipo, "monto_usd": monto,
@@ -542,12 +617,16 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
 
 
 _RE_ACCN = re.compile(r"\b\d{10}-?\d{2}-?\d{6}\b")
+# documento concreto en EDGAR: /Archives/edgar/data/<cik>/... o el visor inline (/ix?doc=/Archives/...)
+_RE_SEC_DOC = re.compile(r"sec\.gov/(?:ix\?doc=/)?archives/edgar/data/\d+", re.IGNORECASE)
 
 
 def _cita_es_filing(cita: str | None) -> bool:
-    """¿La cita apunta a un filing concreto? (accession number o URL de sec.gov). Pura."""
-    c = (cita or "").lower()
-    return bool(c) and ("sec.gov" in c or bool(_RE_ACCN.search(c)))
+    """¿La cita apunta a un filing CONCRETO? (accession number o URL de un documento en EDGAR). Pura.
+    Auditoría tanda 3 (IA2): antes bastaba que dijera "sec.gov" → "https://www.sec.gov/" pelado contaba como filing y
+    la deuda del inventario pisaba la del pack sin conflicto."""
+    c = (cita or "").strip()
+    return bool(c) and (bool(_RE_ACCN.search(c)) or bool(_RE_SEC_DOC.search(c)))
 
 
 def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones: float, precio: float | None,
@@ -585,8 +664,15 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                         debt_repaid=getattr(e, "debt_repaid", 0.0) or 0.0,
                         distributions=getattr(e, "distributions", 0.0) or 0.0,
                         buyback_shares=getattr(e, "buyback_shares", 0.0) or 0.0,
+                        dividends=getattr(e, "dividends", None),
                         dilucion_sbc=getattr(e, "dilucion_sbc", None))
              for e in (getattr(dossier, "escenarios", None) or [])]
+    # auditoría tanda 3 (IA2): escenarios que no dan número (incompletos / horizontes distintos / probs ≠ 1) → la
+    # ficha NO sale limpia (antes el puente renormalizaba en silencio y daba otro número).
+    _mot_esc = validar_escenarios(escen)
+    if _mot_esc:
+        datos_conflicted = True
+        motivos.append(f"escenarios inválidos: {_mot_esc} → sin valuación; re-extraer del memo")
     # IA1 6.3 (re-audit doc 101): "desconocido" ≠ "cero". Si el Analista NO cuantificó la dilución esperada
     # (dilucion_esperada_pct=None) y el nombre TIENE dilución material (instrumentos/convertibles o emite equity en
     # algún escenario), usar 0 silenciosamente da una valuación por acción optimista (caso MKSI: +4,1M del convertible
@@ -763,7 +849,27 @@ def balance_cubierto_por_deep(dossier, eventos: list[dict], *, hoy: date | None 
 # --------------------------------------------------------------------------- puente ↔ memo (2026-12-22)
 
 _TOL_PUENTE_MEMO = 0.05          # diferencia que se considera material (igual que el chequeo IA2 §2 original)
-_RATIO_NO_COMPARABLE = 3.0       # base del puente vs base del memo más de 3× aparte → otra escala/moneda, no comparables
+_RATIO_NO_COMPARABLE = 3.0       # puente vs memo más de 3× aparte en un escenario → otra escala/moneda, no comparables
+_PISO_RATIO = 0.05               # el ratio solo se mira si ambos valen ≥5% del precio (cerca de 0 el ratio es ruido)
+_CERO, _MATERIAL = 0.01, 0.25    # base/bull: uno ≈0 (≤1% del precio) y el otro material (≥25%) → no comparables
+
+
+def _no_comparables(puente: dict[str, float], memo: dict[str, float], precio: float) -> tuple[str, float, float] | None:
+    """¿Puente y memo están en escalas distintas? (auditoría tanda 3, IA2: el chequeo miraba SOLO el base y exigía ambos
+    >0 → pasaban base 0 vs 100 y un error de unidad solo en el bull). Mira TODOS los escenarios. En el bear un 0 contra
+    un valor chico es legítimo (el puente pisa en 0 por responsabilidad limitada), así que ahí solo cuenta el ratio.
+    Devuelve (escenario, puente, memo) del primero que no es comparable, o None."""
+    orden = ("base", "bull", "bear")
+    for n in sorted(memo, key=lambda x: orden.index(x) if x in orden else 9):
+        a, b = puente.get(n), memo[n]
+        if a is None:
+            continue
+        lo, hi = sorted((a, b))
+        if lo >= _PISO_RATIO * precio and hi / lo > _RATIO_NO_COMPARABLE:
+            return n, a, b
+        if n != "bear" and lo <= _CERO * precio and hi >= _MATERIAL * precio:
+            return n, a, b
+    return None
 
 
 def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> None:
@@ -774,24 +880,30 @@ def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> 
     decisión, y la única salida era un deep nuevo. Directiva del operador (2026-12-22): lo concreto se arregla sin deep.
 
     Ahora: en cada escenario que difiere >5%, el valor del memo queda como TOPE (`EscenarioF.valor_memo`) → la ficha
-    valúa con el MENOR de los dos (nunca más optimista que el propio memo, también en el recálculo diario) y NO se
-    bloquea. Al PM le llegan las dos cifras y la zona según cada lectura (conservadora / solo puente / solo memo), para
-    que juzgue. Solo bloquea si NO son comparables (la base difiere >3×: escala o moneda del memo) — ahí ningún número
-    es confiable. Muta `ficha` (escenarios, puente, notas). Opt-in: solo si el Analista emitió valor_accion_memo."""
-    va = dict(getattr(getattr(ficha, "puente", None), "valor_accion", None) or {})
+    valúa con el MENOR de los dos (nunca más optimista que el propio memo, también en el recálculo diario). Al PM le
+    llegan las dos cifras y la zona según cada lectura (conservadora / solo puente / solo memo). Bloquea (EN_REVISION)
+    en dos casos: (a) NO son comparables (algún escenario difiere >3× o uno ≈0: escala, moneda o unidad del memo) y
+    (b) tanda 3: la ZONA cambia según la lectura (la decisión depende de la diferencia → re-extraer). Si todas las
+    lecturas dan la misma zona, queda VIGENTE con la nota. Muta `ficha` (escenarios, puente, notas). Opt-in: solo si el Analista emitió valor_accion_memo."""
+    _p = getattr(ficha, "puente", None)
+    _divs = dict(getattr(_p, "dividendos_accion", None) or {})
+    # el memo da el valor de la acción SIN dividendos cobrados → se compara contra el puente sin dividendos (P0.2)
+    va = {n: round(v - _divs.get(n, 0.0), 4) for n, v in (getattr(_p, "valor_accion", None) or {}).items()}
     memo = {getattr(e, "nombre", None): getattr(e, "valor_accion_memo", None)
             for e in (getattr(dossier, "escenarios", None) or [])}
     memo = {k: float(v) for k, v in memo.items() if k in va and v is not None}
     if not memo:
         return
-    ref = "base" if "base" in memo else sorted(memo)[0]
-    vb, vm = va[ref], memo[ref]
-    if vb > 0 and vm > 0 and max(vb / vm, vm / vb) > _RATIO_NO_COMPARABLE:
+    nc = _no_comparables(va, memo, precio)
+    if nc is not None:
+        ref, vb, vm = nc
+        x = (max(vb, vm) / min(vb, vm)) if min(vb, vm) > 0 else _INF
         ficha.datos_conflicted = True
         ficha.estado = "EN_REVISION"
         ficha.motivos_revision = list(ficha.motivos_revision) + [
-            f"puente y memo NO comparables (escenario {ref}: puente ${vb:,.2f} vs memo ${vm:,.2f}, "
-            f"×{max(vb / vm, vm / vb):.1f}) → ¿escala o moneda del valor del memo? reconciliar re-extrayendo del memo"]
+            f"puente y memo NO comparables (escenario {ref}: puente ${vb:,.2f} vs memo ${vm:,.2f}"
+            + (f", ×{x:.1f}" if x != _INF else ", uno ≈0") + ") → ¿escala, moneda o unidad del valor del memo? "
+            "reconciliar re-extrayendo del memo"]
         return
     difieren: dict[str, tuple[float, float, float]] = {}
     for e in ficha.escenarios:
@@ -819,8 +931,18 @@ def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> 
                     for n in sorted(difieren, key=lambda x: orden.index(x) if x in orden else 9))
     zonas = (f"zona {z_cons} (retorno esperado {_ret(p_cons)}) con la lectura conservadora · solo puente: {z_solo} "
              f"({_ret(p_solo)}) · solo memo: {z_memo} ({_ret(r_memo[0] if r_memo else None)})")
-    if len({z for z in (z_cons, z_solo, z_memo) if z}) > 1:
-        zonas += " — la zona CAMBIA según la lectura: juzgá con las dos cifras; conviene re-extraer del memo"
+    # Regla por ACUERDO DE ZONA (auditoría tanda 3, convergencia IA1+IA2; caso NRG): si todas las lecturas sostienen
+    # la misma acción (misma zona), la diferencia no decide nada → VIGENTE con la nota. Si la zona CAMBIA según la
+    # lectura, la acción que depende de la diferencia (comprar o vender) no tiene base → EN_REVISION (no comprable;
+    # una venta queda a juicio del PM, no se fuerza) hasta re-extraer del memo.
+    cambia = len({z for z in (z_cons, z_solo, z_memo) if z}) > 1
+    if cambia:
+        zonas += " — la zona CAMBIA según la lectura → EN_REVISION hasta re-extraer del memo"
+        ficha.datos_conflicted = True
+        ficha.estado = "EN_REVISION"
+        ficha.motivos_revision = list(ficha.motivos_revision) + [
+            f"tope del memo: la zona cambia según la lectura (conservadora {z_cons} · solo puente {z_solo} · solo memo "
+            f"{z_memo}) → la acción que depende de esa diferencia queda suspendida; re-extraer del memo"]
     else:
         zonas += " — la diferencia no cambia la zona"
     ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
@@ -885,7 +1007,7 @@ def texto_ajustes_balance(ficha: Ficha) -> str | None:
     aj = list(getattr(ficha, "ajustes_balance", None) or [])
     if not aj:
         return None
-    signo = {"caja_no_disponible": "−", "caja_adicional": "+", "pasivo_tipo_deuda": "−"}
+    signo = {"caja_no_disponible": "−", "caja_adicional": "+", "activo_no_operativo": "+", "pasivo_tipo_deuda": "−"}
     partes = []
     for a in aj:
         t = f"{signo.get(a.get('tipo'), '?')}${(a.get('monto_usd') or 0.0) / 1e6:,.0f}M {a.get('concepto', '')[:70]}"

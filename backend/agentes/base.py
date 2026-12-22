@@ -47,6 +47,7 @@ def _persistir_costo(meta: AgentMeta) -> None:
         with session_scope() as s:
             s.add(LLMCall(agent=meta.agent, model=meta.model, tokens_input=meta.input_tokens,
                           tokens_output=meta.output_tokens, web_searches=meta.web_searches,
+                          tokens_cache_read=meta.cache_read_tokens, tokens_cache_write=meta.cache_write_tokens,
                           cost_usd=meta.cost_usd, ticker_o_sector=_TICKER_ACTUAL.get(),
                           stop_reason=(meta.stop_reason or None),
                           metadata_json={"prompt_version": meta.prompt_version,
@@ -275,6 +276,8 @@ class Agente:
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
+            acc["cr"] = acc.get("cr", 0) + _u(u, "cache_read_input_tokens")      # tanda 3 (B3): sin esto
+            acc["cw"] = acc.get("cw", 0) + _u(u, "cache_creation_input_tokens")  # parecía que no entraba nada
             acc["searches"] += int(getattr(stu, "web_search_requests", 0) or 0) if stu else 0
             acc["cost"] += costo_usd(getattr(resp, "model", mdl), u)
             acc["model"] = getattr(resp, "model", mdl)
@@ -323,6 +326,8 @@ class Agente:
             u = resp.usage
             stu = getattr(u, "server_tool_use", None)
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
+            acc["cr"] = acc.get("cr", 0) + _u(u, "cache_read_input_tokens")      # tanda 3 (B3): sin esto
+            acc["cw"] = acc.get("cw", 0) + _u(u, "cache_creation_input_tokens")  # parecía que no entraba nada
             acc["searches"] += int(getattr(stu, "web_search_requests", 0) or 0) if stu else 0
             acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)
             acc["model"] = getattr(resp, "model", self.model)
@@ -377,6 +382,8 @@ class Agente:
                            messages=messages, tools=_tools_cache(tools), **self._kw_effort())
             u = resp.usage
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
+            acc["cr"] = acc.get("cr", 0) + _u(u, "cache_read_input_tokens")      # tanda 3 (B3): sin esto
+            acc["cw"] = acc.get("cw", 0) + _u(u, "cache_creation_input_tokens")  # parecía que no entraba nada
             acc["cost"] += costo_usd(getattr(resp, "model", self.model), u)
             acc["model"] = getattr(resp, "model", self.model)
             acc["stop"] = getattr(resp, "stop_reason", None)
@@ -416,6 +423,7 @@ class Agente:
         meta = AgentMeta(agent=self.nombre, prompt_version=self.prompt_version, model=acc["model"],
                          cost_usd=round(acc["cost"], 6), input_tokens=acc["in"],
                          output_tokens=acc["out"], web_searches=acc["searches"],
+                         cache_read_tokens=acc.get("cr", 0), cache_write_tokens=acc.get("cw", 0),
                          stop_reason=acc.get("stop"), sin_resultado=sin_resultado)
         self._log_costo(meta)
         return meta

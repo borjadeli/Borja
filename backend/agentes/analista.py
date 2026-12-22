@@ -157,6 +157,8 @@ def _emitir_dossier_schema() -> dict:
         "new_equity_shares": {"type": "number"},           # acciones nuevas emitidas
         "new_debt": {"type": "number"}, "debt_repaid": {"type": "number"},
         "distributions": {"type": "number"},               # dividendos + recompras (caja)
+        # tanda 3 (P0.2): la parte de distributions que son DIVIDENDOS (el puente se los acredita al accionista).
+        "dividends": {"type": ["number", "null"]},
         "buyback_shares": {"type": "number"},              # acciones recompradas/retiradas (bajan el conteo)
         "dilucion_sbc": {"type": ["number", "null"]},      # dilución SBC del escenario (null → usa dilucion_esperada_pct)
         "valor_accion_memo": {"type": ["number", "null"],
@@ -175,7 +177,8 @@ def _emitir_dossier_schema() -> dict:
     # auditoría tanda 2 (punto 1): ajustes del balance de HOY, fuera del FCF; el código los aplica una vez.
     ajuste_balance = _obj({
         "concepto": _S,
-        "tipo": {"type": "string", "enum": ["caja_no_disponible", "caja_adicional", "pasivo_tipo_deuda"]},
+        "tipo": {"type": "string", "enum": ["caja_no_disponible", "caja_adicional", "activo_no_operativo",
+                                            "pasivo_tipo_deuda"]},
         "monto_usd": {"type": "number"},                   # USD absolutos, POSITIVO (el signo lo da el tipo)
         "acciones": {"type": "number"},                    # acciones emitidas asociadas (caja_adicional por ATM), si no 0
         "fecha": {"type": ["string", "null"]}, "source_url": _S, "cited_text": _S,

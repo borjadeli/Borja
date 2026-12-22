@@ -325,7 +325,7 @@ def notas_probabilidades(escenarios) -> list[str]:
 
 
 def revisar_ajustes_balance(ajustes, *, memo: str | None) -> tuple[list[int], list[str]]:
-    """(índices a NO aplicar, notas). Rechaza un ajuste que SUBE el valor (caja_adicional) si su fuente no es un
+    """(índices a NO aplicar, notas). Rechaza un ajuste que SUBE el valor (caja_adicional/activo_no_operativo) si su fuente no es un
     filing/comunicado de la empresa, o si hay memo y su `ancla_memo` falta o no aparece textual en él. Un ajuste que
     BAJA el valor nunca se rechaza (es conservador), pero sin respaldo deja nota."""
     rech, notas = [], []
@@ -340,9 +340,10 @@ def revisar_ajustes_balance(ajustes, *, memo: str | None) -> tuple[list[int], li
         if not problemas:
             continue
         concepto = (getattr(a, "concepto", "") or "")[:70]
-        if getattr(a, "tipo", "") == "caja_adicional":
+        if getattr(a, "tipo", "") in ("caja_adicional", "activo_no_operativo"):    # suben el valor → respaldo
             rech.append(i)
-            notas.append(f"ajuste de balance '{concepto}' (caja adicional) NO aplicado: {', '.join(problemas)}")
+            _t = "caja adicional" if getattr(a, "tipo", "") == "caja_adicional" else "activo no operativo"
+            notas.append(f"ajuste de balance '{concepto}' ({_t}) NO aplicado: {', '.join(problemas)}")
         else:
             notas.append(f"ajuste de balance '{concepto}' aplicado (es conservador) pero sin respaldo pleno: "
                          f"{', '.join(problemas)}")

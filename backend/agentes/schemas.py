@@ -60,6 +60,10 @@ class AgentMeta(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     web_searches: int = 0
+    # tanda 3 (B3): tokens leídos/escritos de caché. Sin ellos `llm_calls` mostraba ~2.300 tokens de entrada para un
+    # Auditor que había leído ~27K (prompt cacheado) → parecía que la web no traía nada.
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
     stop_reason: str | None = None      # de la ÚLTIMA respuesta (max_tokens = salida cortada) → llm_calls
     sin_resultado: bool = False         # la llamada se pagó pero no dejó salida usable (truncada / sin emitir)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
@@ -131,6 +135,9 @@ class EscenarioValuacion(BaseModel):
     debt_repaid: float = 0.0                 # deuda repagada
     distributions: float = 0.0               # dividendos + recompras (salida de caja TOTAL al accionista)
     buyback_shares: float = 0.0              # acciones RECOMPRADAS/retiradas (bajan el conteo; recompra barata = accretiva)
+    # auditoría tanda 3 (P0.2): la parte de `distributions` que son DIVIDENDOS (los cobra el accionista → el puente se
+    # los acredita en el retorno). None = el memo no los separa / legacy.
+    dividends: float | None = None
     dilucion_sbc: float | None = None        # dilución por SBC específica del escenario (None → usa dilucion_esperada_pct)
     # re-audit IA2 §2: el valor por acción que el Analista calculó para ESTE escenario en COMPROMISOS. El harness lo
     # compara contra el puente determinista de la ficha; si difieren >5% la extracción perdió un flujo (dilución del
@@ -144,7 +151,9 @@ class AjusteBalance(BaseModel):
     pasivos de adquisición) → el campo dejaba de ser FCF y ni el PM ni el Verificador veían el ajuste. El código lo
     aplica UNA vez a la deuda neta / acciones de hoy. `monto_usd` es POSITIVO: el signo lo da el `tipo`."""
     concepto: str                                     # "capital regulado de las subsidiarias aseguradoras"
-    tipo: Literal["caja_no_disponible", "caja_adicional", "pasivo_tipo_deuda"]
+    # activo_no_operativo (tanda 3, IA2 P0.1): participaciones/inversiones fuera de la métrica → baja la deuda neta (valor)
+    # pero NO es caja disponible. caja_adicional = efectivo que entró después del cierre (emisión → con `acciones`).
+    tipo: Literal["caja_no_disponible", "caja_adicional", "activo_no_operativo", "pasivo_tipo_deuda"]
     monto_usd: float                                  # dólares ABSOLUTOS, POSITIVO. Un negativo NO se aplica y la
                                                       # ficha queda EN_REVISION (doc 101 §3.2: rechazar, no corregir el signo)
     acciones: float = 0.0                             # acciones emitidas asociadas (p.ej. ATM posterior al cierre)
@@ -458,6 +467,9 @@ class AuditObjecion(BaseModel):
                   "violacion_ips", "omision_material", "evento_proximo", "clausula_filing", "competidor"]
     detalle: str                                 # D5: hallazgo + evidencia (url) + consecuencia (qué número cambia)
     severidad: Literal["alta", "media", "baja"]
+    # auditoría tanda 3 (B7, IA1+IA2): a qué ORDEN apunta (ticker exacto de la decisión). None = la cartera/decisión
+    # entera. Una ALTA con ticker demora SOLO esa compra; sin ticker (o con uno que no está en la decisión) demora todas.
+    ticker: str | None = None
 
 
 class AuditReport(BaseModel):

@@ -42,9 +42,28 @@ class _Dossier:
     variant: object = None
 
 
-def _ficha(ticker, precio, clase="satelite"):
+def _ficha(ticker, precio, clase="satelite", cargas=True):
     d = _Dossier(_Inv(clase), [_E(**e) for e in _ESC], _Fals("no logra el contrato", "2027-06-30"))
-    return backfill_desde_dossier(ticker, d, deuda_neta=0.0, acciones=100e6, precio=precio)
+    f = backfill_desde_dossier(ticker, d, deuda_neta=0.0, acciones=100e6, precio=precio)
+    if cargas:     # las fichas de la plantilla vigente traen cargas de factor (sin ellas el gate no deja abrir)
+        f.factores_carga = {"idiosincratico": 1.0}
+    return f
+
+
+def test_packet_ficha_en_compra_sin_cargas_de_factor_no_va_a_banca():
+    """Tanda 3 (P0.3): una ficha VIGENTE en COMPRA SIN cargas de factor no la puede abrir el gate (fail-closed) → el
+    packet NO la ofrece como candidata (antes el PM eligió ICHR y la orden murió en el gate, arrastrando a AG1.DE).
+    Va a FICHAS NO COMPRABLES con el motivo, y hay alerta de datos."""
+    sin = _ficha("ICHR", 18.0, cargas=False)
+    con = _ficha("OKLO", 18.0)
+    pack = construir_packet(fichas={"ICHR": sin, "OKLO": con}, posiciones={}, caja_pct=1.0, equity=100000.0,
+                            as_of=date(2026, 12, 22))
+    assert [r.ticker for r in pack.banca_en_zona] == ["OKLO"]
+    nc = {r.ticker: r for r in pack.fichas_no_comprables}
+    assert "ICHR" in nc and any("SIN cargas de factor" in m for m in nc["ICHR"].motivos_revision)
+    assert any(a["ticker"] == "ICHR" and a["tipo"] == "datos" for a in pack.alertas)
+    assert not any(a["ticker"] == "ICHR" and a["tipo"] == "entrada" for a in pack.alertas)
+    assert "SIN cargas de factor" in render_packet(pack)
 
 
 def test_packet_arma_posiciones_banca_y_alertas():

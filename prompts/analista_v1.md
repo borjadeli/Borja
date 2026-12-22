@@ -222,6 +222,8 @@ precio implica (expectations investing). Reglas (doc 74 D1):
   - `new_equity_proceeds` + `new_equity_shares`: si para llegar al terminal necesita emitir, la caja que entra **Y**
     las acciones que emite — las dos juntas, nunca una sin la otra.
   - `new_debt` / `debt_repaid` / `distributions`: deuda nueva / repagada y la CAJA total que sale por dividendos+recompras.
+  - `dividends`: la parte de `distributions` que son **DIVIDENDOS** (el resto son recompras). El puente se los acredita
+    al accionista como retorno cobrado (las recompras las acredita vía `buyback_shares`). `null` si el memo no los separa.
   - `buyback_shares`: si hay RECOMPRAS, las **acciones retiradas** (además del cash en `distributions`). Clave en
     cash-boxes que cotizan bajo su caja: recomprar barato ACHICA el conteo y SUBE el valor/acción (caso NNDM). Sin
     esto, una recompra se vería como pura pérdida de caja. Dividendo puro → `buyback_shares`=0.
@@ -234,12 +236,15 @@ precio implica (expectations investing). Reglas (doc 74 D1):
   El código los aplica UNA vez a la deuda neta de hoy (igual en los tres escenarios). Por ajuste:
   - `concepto` (qué es) · `tipo`: `caja_no_disponible` (caja que el accionista no puede usar: capital regulado,
     restringida, garantías → sube la deuda neta) · `caja_adicional` (caja que el pack no ve: emisión posterior al
-    cierre → baja la deuda neta; poné en `acciones` las acciones emitidas) · `pasivo_tipo_deuda` (pasivos de
-    adquisición/earn-outs, leasing financiero que no está en la deuda → sube la deuda neta).
+    cierre → baja la deuda neta; poné en `acciones` las acciones emitidas) · `activo_no_operativo` (participaciones
+    o inversiones a valor de mercado que NO generan la métrica terminal: baja la deuda neta pero **NO es caja**; una
+    reclasificación tampoco es caja) · `pasivo_tipo_deuda` (pasivos de adquisición/earn-outs, leasing financiero que
+    no está en la deuda → sube la deuda neta).
   - `monto_usd` en DÓLARES ABSOLUTOS y **POSITIVO** (el signo lo da el `tipo`; un negativo no se aplica y deja la
     ficha EN_REVISION). `fecha` del saldo, `source_url` + `cited_text` del filing o comunicado.
   - `ancla_memo`: la frase **TEXTUAL** del memo que lo declara (copiada tal cual, sin parafrasear). Una
-    `caja_adicional` sin fuente de filing/comunicado o sin ancla en el memo NO se aplica (sube el valor sin respaldo).
+    `caja_adicional` o `activo_no_operativo` sin fuente de filing/comunicado o sin ancla en el memo NO se aplica (sube
+    el valor sin respaldo).
 - **Fundamento de CADA probabilidad (`justificacion_prob`, en los tres escenarios, incluido el BEAR):** 1-2 frases
   del memo con la tasa base y cómo se traslada al caso, o "juicio propio" + la evidencia. Si el memo no fundamenta
   una probabilidad, dejá `justificacion_prob` en `null` — no la inventes (el Verificador muestra al PM cuál es

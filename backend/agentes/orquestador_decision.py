@@ -96,6 +96,37 @@ def _grupos_excedidos(pesos: dict[str, float], contexto: dict[str, ContextoTicke
     return sec, cue, holg
 
 
+def tickers_demorados(auditoria: AuditReport | None, decision: PMDecision, cartera: dict[str, float],
+                      pesos_finales: dict[str, float]) -> list[str]:
+    """Compras que una objeción ALTA del Auditor demora 1 ciclo (auditoría tanda 3, B7 — convergencia IA1+IA2).
+
+    Antes: una ALTA cualquiera demoraba TODOS los aumentos. El 22-12 una ALTA sobre ICHR (que el gate ya había
+    bloqueado por falta de cargas de factor) frenó también AG1.DE → 100% caja. Ahora la demora es POR ORDEN:
+    - ALTA con `ticker` de una orden de la decisión → demora solo ESA compra (si es un aumento).
+    - ALTA con `ticker` de una tenencia que la decisión no toca → no demora compras de otros nombres.
+    - ALTA SIN ticker (sobre la cartera entera) o con un ticker que no está ni en la decisión ni en la cartera (mal
+      escrito: no se sabe a qué apunta) → demora TODAS las compras (fail-safe, como antes). La auditoría que no
+      completó (truncación) ya viene como ALTA sin ticker → bloquea todo.
+    Aumento = orden rotulada comprar/aumentar o cuyo peso final sube respecto de la cartera (como clasifica el gate)."""
+    if auditoria is None:
+        return []
+    altas = [o for o in auditoria.objeciones if o.severidad == "alta"]
+    if not altas:
+        return []
+    aumentos = [a.ticker.upper() for a in decision.acciones
+                if a.accion in _AUMENTOS
+                or pesos_finales.get(a.ticker.upper(), 0.0) > cartera.get(a.ticker.upper(), 0.0) + 1e-9]
+    aumentos = list(dict.fromkeys(aumentos))
+    conocidos = {a.ticker.upper() for a in decision.acciones} | {t.upper() for t in cartera}
+    apuntadas: set[str] = set()
+    for o in altas:
+        tk = (getattr(o, "ticker", None) or "").strip().upper()
+        if not tk or tk not in conocidos:
+            return aumentos                      # alcance cartera (o ticker irreconocible) → todas, fail-safe
+        apuntadas.add(tk)
+    return [t for t in aumentos if t in apuntadas]
+
+
 @dataclass
 class ResultadoDecision:
     pesos_objetivo: dict[str, float]
@@ -104,6 +135,8 @@ class ResultadoDecision:
     clip: str                                  # none | local_simple | agregada
     no_action: bool                            # True si cayeron aumentos (agregado)
     auditoria: AuditReport | None = None
+    # tanda 3 (B5): la 1ª auditoría, cuando el PM re-decidió y hubo re-auditoría (si no, None: `auditoria` es la única)
+    auditoria_inicial: AuditReport | None = None
     demoradas: list[str] = field(default_factory=list)
     alertas: list[str] = field(default_factory=list)
     entradas_fuera_de_zona: list[str] = field(default_factory=list)   # aumentos admitidos NO en zona COMPRA (r11 P1-4)
@@ -195,12 +228,15 @@ class OrquestadorDecision:
                 if any(o.severidad == "alta" for o in objs) and reevaluar_auditor_fn is not None:
                     nueva = reevaluar_auditor_fn(res.auditoria.objeciones)
                     if nueva is not None and nueva.operar_ahora:
+                        aud1 = res.auditoria
                         res = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable,
                                          pipeline_fresco, admis_duro, clase_tk, verifs)
                         res.reevaluado_por_auditor = True
+                        res.auditoria_inicial = aud1
                         res.auditoria = self._auditar(res, nueva, cartera, caja_actual, contexto, memo_macro, verifs,
                                                       factores=factores_por_ticker, clasif=clasif_por_ticker,
                                                       precios=precios, filings_nuevos=filings_nuevos)
+                        res.demoradas = tickers_demorados(res.auditoria, nueva, cartera, res.pesos_finales)
                         self._registrar(res, nueva, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker,
                                         zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
                         return res
@@ -227,6 +263,7 @@ class OrquestadorDecision:
         # MANTENER su decisión o MODIFICARLA, por escrito). UNA sola vuelta (sin loop infinito; +1 llamada al PM).
         objs_media = [o for o in (res.auditoria.objeciones if res.auditoria else []) if o.severidad in ("media", "alta")]
         if objs_media and reevaluar_auditor_fn is not None:
+            aud1 = res.auditoria
             nueva = reevaluar_auditor_fn(res.auditoria.objeciones)
             if nueva is not None:
                 if not nueva.operar_ahora:    # el PM, ante la objeción, decide NO operar → se RESPETA (no ejecuta nada)
@@ -242,13 +279,15 @@ class OrquestadorDecision:
                 res = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
                 decision = nueva
                 res.reevaluado_por_auditor = True
-                # re-auditar la decisión REVISADA (queda en el ledger; NO vuelve a loopear aunque objete)
+                # re-auditar la decisión REVISADA (queda en el ledger; NO vuelve a loopear aunque objete). La 1ª
+                # auditoría se conserva (tanda 3, B5: antes se pisaba y no quedaba en ningún lado).
+                res.auditoria_inicial = aud1
                 res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
                                               factores=factores_por_ticker, clasif=clasif_por_ticker,
                                               precios=precios, filings_nuevos=filings_nuevos)
-        # ALTA en la auditoría final → demora los aumentos (como antes).
-        if res.auditoria and any(o.severidad == "alta" for o in res.auditoria.objeciones):
-            res.demoradas = [a.ticker.upper() for a in decision.acciones if a.accion in _AUMENTOS]
+        # ALTA en la auditoría final → demora 1 ciclo LAS COMPRAS A LAS QUE APUNTA (tanda 3, B7: antes una ALTA sobre
+        # ICHR, ya bloqueada por el gate, demoró también AG1.DE → 100% caja por una regla, no por juicio).
+        res.demoradas = tickers_demorados(res.auditoria, decision, cartera, res.pesos_finales)
         self._registrar(res, decision, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
         return res
 
@@ -550,7 +589,10 @@ class OrquestadorDecision:
             cartera_previa=cartera, cartera_deseada=res.pesos_objetivo, cartera_autorizada=res.pesos_finales,
             caja_final=res.caja_final, deeps_pedidos=[s.ticker for s in decision.solicitudes_deep],
             clip=res.clip, restricciones=[v.regla for v in (getattr(res, "holguras", []) or [])],
-            metodo_version=str(self.ips.cfg.get("metodo_version", "")))
+            metodo_version=str(self.ips.cfg.get("metodo_version", "")),
+            auditoria_inicial=getattr(res, "auditoria_inicial", None) or getattr(res, "auditoria", None),
+            auditoria_final=(getattr(res, "auditoria", None) if getattr(res, "auditoria_inicial", None) else None),
+            demoradas=list(getattr(res, "demoradas", []) or []))
         # HOOK EN SOMBRA (doc 91 §8.ter): corre P1 en sombra y lo registra append-only. NO toca autoridad ni `res`.
         # Gated por el flag del IPS; best-effort (un fallo del logger NO afecta la decisión ya registrada arriba).
         if self.ips.cfg.get("hook_sombra_p1"):

@@ -186,6 +186,13 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                           else "DATOS CONFLICTED (acciones feed≠XBRL)")
                 pack.alertas.append({"ticker": tku, "tipo": "datos",
                                      "detalle": f"{tku} en zona COMPRA pero {motivo} — re-verificar antes de entrar"})
+            elif not (getattr(f, "factores_carga", None) or {}):
+                # tanda 3 (P0.3, IA1+IA2): el packet muestra lo que el GATE va a bloquear. Sin cargas de factor el gate
+                # no deja abrir (fail-closed r12 #2) → antes el PM la elegía igual (ICHR el 22-12) y la orden moría en
+                # el gate. Va a FICHAS NO COMPRABLES con el motivo (abajo), no a BANCA EN ZONA.
+                pack.alertas.append({"ticker": tku, "tipo": "datos",
+                                     "detalle": f"{tku} en zona COMPRA pero SIN cargas de factor → el gate no deja "
+                                                f"abrir (fail-closed); hace falta un deep con la plantilla nueva"})
             else:
                 pack.banca_en_zona.append(_resumen_de_ficha(f, peso=0.0))
                 pack.alertas.append({"ticker": tku, "tipo": "entrada", "detalle": f"{tku} ficha en zona COMPRA"})
@@ -206,7 +213,12 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
             continue
         r = _resumen_de_ficha(f, peso=0.0)
         if f.estado == "VIGENTE" and not r.motivos_revision:
-            r.motivos_revision = [f"VIGENTE en zona {r.zona or 'sin calcular'} (sin gatillo de compra activo)"]
+            if r.zona == "COMPRA" and not (getattr(f, "factores_carga", None) or {}):
+                r.motivos_revision = ["VIGENTE en zona COMPRA pero SIN cargas de factor (ficha de la plantilla vieja): "
+                                      "el gate NO deja abrir (fail-closed) — pedí SOLICITAR_DEEP; si el deep tiene "
+                                      "menos de 7 días solo lo fuerza el operador"]
+            else:
+                r.motivos_revision = [f"VIGENTE en zona {r.zona or 'sin calcular'} (sin gatillo de compra activo)"]
         pack.fichas_no_comprables.append(r)
     pack.fichas_no_comprables.sort(key=lambda r: (_orden_estado.get(r.estado_tesis, 9),
                                                   -(r.retorno_esperado if r.retorno_esperado is not None else -9e9)))

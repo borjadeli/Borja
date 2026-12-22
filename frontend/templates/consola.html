@@ -14,6 +14,9 @@
     <h3>Terminal · Claude Code</h3>
     <div class="flex items-center gap-3 text-[11px]">
       <span id="consola-status" class="text-slate-400">iniciando…</span>
+      {% if consola_enabled %}
+      <button id="consola-update" class="text-slate-500 hover:text-slate-800 border border-slate-200 rounded px-2 py-0.5 disabled:opacity-50">Actualizar Claude</button>
+      {% endif %}
       <button id="consola-reconnect" class="text-slate-500 hover:text-slate-800 border border-slate-200 rounded px-2 py-0.5">Reconectar</button>
     </div>
   </div>
@@ -121,6 +124,21 @@
     C.connected = false;
     if (C.term) C.term.write('\r\n\x1b[36m[reconectando…]\x1b[0m\r\n');
     connect();
+  });
+
+  document.getElementById('consola-update').addEventListener('click', function () {
+    var btn = this;
+    if (!confirm('¿Actualizar Claude? Puede tardar unos minutos. Al terminar se reinicia la sesión '
+               + 'de la consola y se corta lo que esté haciendo (después podés retomar con /resume).')) return;
+    btn.disabled = true; btn.textContent = 'Actualizando…';
+    fetch('/consola/actualizar-claude', { method: 'POST' })
+      .then(function (r) {
+        if (r.redirected) throw new Error('tu sesión venció, volvé a entrar.');
+        return r.json();
+      })
+      .then(function (j) { alert(j.mensaje + (!j.ok && j.salida ? '\n\n' + j.salida : '')); })
+      .catch(function (e) { alert('No se pudo confirmar la actualización: ' + e.message); })
+      .finally(function () { btn.disabled = false; btn.textContent = 'Actualizar Claude'; });
   });
 
   ensure();

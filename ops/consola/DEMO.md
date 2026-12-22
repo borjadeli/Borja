@@ -59,6 +59,18 @@ Como todo es código del repo, el clon ya trae la consola. En la VM:
    Firewall de GCP: abrir **sólo 4151** (la consola es same-origin, no necesita 2º puerto).
 4. Reiniciar BORJA. Listo: sidebar → **Consola**.
 
+### Botón "Actualizar Claude"
+
+Corre `claude update` como el usuario del servicio, fuera de la jaula. Requiere la instalación
+nativa de Claude Code (`~/.local/bin/claude`; una global de npm en `/usr` no la puede escribir
+el servicio) y los `ReadWritePaths` de `ops/borja.service`. Una sola vez en la VM:
+
+```bash
+mkdir -p ~/.local/bin ~/.local/share/claude ~/.local/state/claude ~/.cache/claude
+sudo cp /opt/BORJA/ops/borja.service /etc/systemd/system/borja.service
+sudo systemctl daemon-reload && sudo systemctl restart borja
+```
+
 ### Variables opcionales
 - `CONSOLA_CWD=/ruta` — dónde arranca `claude` (default: raíz del repo). Para aislar al
   Quant, apuntá a un clone separado.

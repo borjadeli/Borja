@@ -18,6 +18,9 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ReadWritePaths=/opt/BORJA /home/juan_brana/.claude /home/juan_brana/.claude.json
+# Botón "Actualizar Claude" de /consola: `claude update` escribe acá. El "-" ignora los que
+# no existan (crearlos antes de arrancar: ver ops/consola/DEMO.md).
+ReadWritePaths=-/home/juan_brana/.local/bin -/home/juan_brana/.local/share/claude -/home/juan_brana/.local/state/claude -/home/juan_brana/.cache/claude
 
 [Install]
 WantedBy=multi-user.target

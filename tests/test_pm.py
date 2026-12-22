@@ -123,7 +123,7 @@ def test_flags_supervivencia_van_al_prompt():
     pm = _pm(resps)
     pm.decidir(dossiers=[(_dossier(), _verif(flags=["material_weakness"]))],
                cartera_actual={}, caja_actual=1.0, contexto=_ctx())
-    user_msg = pm.ag._cliente.llamadas[0]["messages"][0]["content"]
+    user_msg = _txt(pm.ag._cliente.llamadas[0]["messages"][0]["content"])
     assert "OKLO:material_weakness" in user_msg
 
 
@@ -132,7 +132,7 @@ def test_r2_feedback_y_alertas_previas_en_el_prompt():
     pm = _pm(resps)
     pm.decidir(dossiers=[(_dossier(), _verif())], cartera_actual={}, caja_actual=1.0, contexto=_ctx(),
                alertas_previas=["OKLO: inadmisible"], feedback="max_por_sector: energia 40% > 30%")
-    msg = pm.ag._cliente.llamadas[0]["messages"][0]["content"]
+    msg = _txt(pm.ag._cliente.llamadas[0]["messages"][0]["content"])
     assert "OKLO: inadmisible" in msg and "RECHAZÓ TU PROPUESTA" in msg and "max_por_sector" in msg
 
 
@@ -170,7 +170,7 @@ def test_pm_ve_la_ficha_de_invertibilidad():
     resps = [resp_tool("emitir_decision", _decision_payload([_accion_payload()]), _U)]
     pm = _pm(resps)
     pm.decidir(dossiers=[(d, _verif())], cartera_actual={}, caja_actual=1.0, contexto=_ctx())
-    msg = pm.ag._cliente.llamadas[0]["messages"][0]["content"]
+    msg = _txt(pm.ag._cliente.llamadas[0]["messages"][0]["content"])
     assert "INVERTIBILIDAD [satelite]" in msg and "test de atraso" in msg and "EV -30%" in msg
 
 
@@ -264,3 +264,34 @@ def test_pm_sin_memo_no_agrega_el_tool():
         dossiers=[(d, _verif("OKLO"))], cartera_actual={}, caja_actual=1.0, contexto={})
     nombres = [t.get("name") for t in scripted.llamadas[0]["tools"]]
     assert "leer_memo" not in nombres                                                 # sin memo → no se ofrece
+
+
+# --------------------------------------------------------------------------- prompt caching (B4 tanda 3, 2026-12-22)
+
+def _txt(content):
+    """El user del PM es una lista de bloques (estable cacheado + variable): texto concatenado para los asserts."""
+    if isinstance(content, str):
+        return content
+    return "".join(b.get("text", "") for b in content)
+
+
+def test_pm_bloque_estable_cacheado_y_feedback_fuera_del_breakpoint():
+    """La re-decisión (feedback del Auditor/gate) comparte BYTE A BYTE el bloque estable con la 1ª decisión → la API
+    lo lee del caché; el feedback va en el bloque variable, después del breakpoint. El loop manda caché automático."""
+    llamadas = []
+    for fb in ("", "AUDITOR: objeción ALTA sobre OKLO"):
+        pm = _pm([resp_tool("emitir_decision", _decision_payload([_accion_payload()]), _U)])
+        pm.decidir(dossiers=[(_dossier(), _verif())], cartera_actual={}, caja_actual=1.0, contexto=_ctx(),
+                   packet_txt="PAQUETE " * 50, feedback=fb)
+        llamadas.append(pm.ag._cliente.llamadas[0])
+    b1, b2 = llamadas[0]["messages"][0]["content"], llamadas[1]["messages"][0]["content"]
+    assert b1[0]["cache_control"] == {"type": "ephemeral"} and "cache_control" not in b1[1]
+    assert b1[0]["text"] == b2[0]["text"] and "PAQUETE" in b1[0]["text"]       # prefijo idéntico → cache hit
+    assert "AUDITOR" not in b1[0]["text"] + b2[0]["text"] and "AUDITOR" in b2[1]["text"]
+    assert "emitir_decision" in b1[1]["text"]                                   # la instrucción final sigue
+    assert all(ll["cache_control"] == {"type": "ephemeral"} for ll in llamadas)  # automático para la cola del loop
+    # breakpoints explícitos + automático ≤ 4 (system + último tool + bloque estable + automático)
+    n = (sum(1 for b in llamadas[0]["system"] if "cache_control" in b)
+         + sum(1 for t in llamadas[0]["tools"] if "cache_control" in t)
+         + sum(1 for b in b1 if "cache_control" in b) + 1)
+    assert n <= 4

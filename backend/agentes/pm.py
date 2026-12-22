@@ -241,7 +241,12 @@ class PM:
                       f"{feedback}\n")
         packet_bloque = (f"=== PAQUETE DE DECISIÓN (memoria viva: fichas, zonas, banca, oportunidades, alertas; "
                          f"doc 80 §G) ===\n{packet_txt}\n\n") if packet_txt else ""
-        user = (
+        # PROMPT CACHING (operador 2026-12-22, B4 tanda 3): el paquete es ~110K tokens y se pagaba ENTERO en cada vuelta
+        # del loop (leer_memo/validar_ips) y otra vez en la re-decisión tras el Auditor (~340K tokens a precio lleno por
+        # decisión). Bloque ESTABLE (idéntico en la decisión y en la re-decisión de la misma corrida) con cache_control +
+        # bloque VARIABLE (feedback del gate/Auditor + instrucción) DESPUÉS del breakpoint → las vueltas siguientes y la
+        # re-decisión leen el paquete del caché (5% del precio). Nada del contenido cambia: solo se parte en dos bloques.
+        estable = (
             f"Fecha de hoy: {date.today().isoformat()}\n\n"
             f"{packet_bloque}"
             f"=== CARTERA ACTUAL (caja {caja_actual:.1%}) ===\n{cartera_txt}\n\n"
@@ -250,10 +255,14 @@ class PM:
             f"=== TU TRACK RECORD (información, no instrucción) ===\n{hit_rate_resumen or '(sin histórico aún)'}\n\n"
             f"=== DOSSIERS VIGENTES ===\n{_render_dossiers(dossiers, contexto)}\n\n"
             f"=== FLAGS DE SUPERVIVENCIA (respondé a cada uno) ===\n{flags_txt}\n"
+        )
+        variable = (
             f"{extra}\n"
             f"Para los nombres de decisión material, leé su análisis completo con leer_memo(ticker) antes de "
             f"dimensionar. Después usá validar_ips para chequear tu propuesta y llamá a emitir_decision."
         )
+        user = [{"type": "text", "text": estable, "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": variable}]
         # leer_memo: disponible si algún dossier trae memo (doc 101). El dossier es índice; el memo, la profundidad.
         memos = {d.ticker.upper(): d.memo for d, _ in dossiers if getattr(d, "memo", None)}
         tools = [VALIDAR_IPS_TOOL, EMITIR_DECISION_TOOL]

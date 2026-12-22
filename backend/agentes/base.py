@@ -364,13 +364,17 @@ class Agente:
         return memo_txt, list(dict.fromkeys(fuentes)), citas_u, incompleto, self._meta_acc(acc,
                                                                                         sin_resultado=not memo_txt)
 
-    def conversacion_tools(self, *, system: str, user: str, tools: list, emisor: str,
+    def conversacion_tools(self, *, system: str, user: str | list, tools: list, emisor: str,
                            manejadores: dict, max_tokens: int = 4096,
                            max_nudges: int = 1) -> tuple[dict | None, AgentMeta]:
         """Loop con tools CLIENTE (sin web): cuando el LLM llama a una tool de `manejadores` (nombre→fn(dict)->str)
         se ejecuta y se le devuelve el resultado como `tool_result`; cuando llama a `emisor` se devuelve su input.
         Responde a TODOS los tool_use del turno (lo exige la API). Maneja pause_turn y empuja si no emite.
-        Devuelve (input del emisor | None, meta acumulada). Usado por el PM (IPS como dry-run)."""
+        Devuelve (input del emisor | None, meta acumulada). Usado por el PM (IPS como dry-run).
+        `user` puede ser texto o una lista de bloques (el PM marca su bloque estable con cache_control). Además va
+        caché AUTOMÁTICO top-level: el breakpoint se mueve al último bloque en cada vuelta → los tool_result que se
+        acumulan (memos leídos) también se leen del caché en la vuelta siguiente. Slots: system + tools + bloque
+        estable + automático = 4 (el máximo de la API)."""
         cli = self._cli()
         messages: list[dict] = [{"role": "user", "content": user}]
         acc = {"in": 0, "out": 0, "searches": 0, "cost": 0.0, "model": self.model}
@@ -379,7 +383,8 @@ class Agente:
             if self._cliente is None:        # backstop en cada vuelta
                 _gate_presupuesto(self.nombre)
             resp = _llamar(cli, model=self.model, max_tokens=_tope(max_tokens), system=_sys_cache(system),
-                           messages=messages, tools=_tools_cache(tools), **self._kw_effort())
+                           messages=messages, tools=_tools_cache(tools), cache_control={"type": "ephemeral"},
+                           **self._kw_effort())
             u = resp.usage
             acc["in"] += _u(u, "input_tokens"); acc["out"] += _u(u, "output_tokens")
             acc["cr"] = acc.get("cr", 0) + _u(u, "cache_read_input_tokens")      # tanda 3 (B3): sin esto

@@ -238,6 +238,7 @@ class _ConsolaSession:
         self.loop = loop
         self.idle_seconds = idle_seconds
         self.buffer = bytearray()
+        self.pending = bytearray()
         self.last_activity = time.time()
         self.active_ws = None
         self.active_queue: asyncio.Queue | None = None
@@ -314,13 +315,25 @@ class _ConsolaSession:
                 self.active_pump = None
 
     def write(self, data: bytes) -> bool:
+        if not self.alive:
+            return False
+        self.last_activity = time.time()
+        self.pending.extend(data)
+        self._flush()
+        return self.alive
+
+    def _flush(self) -> None:
         try:
-            os.write(self.fd, data)
-            self.last_activity = time.time()
-            return True
+            while self.pending:
+                n = os.write(self.fd, self.pending)
+                del self.pending[:n]
+        except (BlockingIOError, InterruptedError):
+            self.loop.add_writer(self.fd, self._flush)
+            return
         except OSError:
             self._teardown()
-            return False
+            return
+        self.loop.remove_writer(self.fd)
 
     def resize(self, rows: int, cols: int) -> None:
         _set_winsize(self.fd, rows, cols)
@@ -332,6 +345,7 @@ class _ConsolaSession:
         self.alive = False
         try:
             self.loop.remove_reader(self.fd)
+            self.loop.remove_writer(self.fd)
         except Exception:
             pass
         try:

@@ -777,18 +777,19 @@ def fuente_calculadoras(ticker: str, as_of: date, puntos: list[DataPoint]) -> li
     # la liquidez completa como numerador y la quema FCF (op−capex) como divisor; lineage = componentes crudos.
     burn_total = None
     # auditoría tanda 3 (P2): capex AUSENTE o de OTRO período ≠ capex cero. Antes FCF = flujo operativo − 0 (TGB, EME:
-    # FCF = OCF de $1.302M con capex real de $113M). El capex sirve solo si es del mismo ejercicio que el flujo.
+    # FCF = OCF de $1.302M con capex real de $113M). Para el FCF el capex sirve solo si es del mismo ejercicio que el
+    # flujo. Para la PISTA (supervivencia) se usa lo más conservador disponible: un capex de otro ejercicio entra como
+    # ESTIMACIÓN (marcada), y sin capex no se afirma "no quema caja" (revisión de código 22-12).
     _pe_b, _pe_c = getattr(burn, "period_end", None), getattr(capex, "period_end", None)
     capex_ok = bool(capex and capex.value is not None
                     and (_pe_b is None or _pe_c is None or abs((_pe_b - _pe_c).days) <= 120))
-    if capex is not None and capex.value is not None and not capex_ok:
-        capex = None                                # rancio: de otro ejercicio → no se combina con este flujo
+    capex_rancio = capex if (capex is not None and capex.value is not None and not capex_ok) else None
     if burn and burn.value is not None:
-        burn_total = burn.value - (capex.value if capex_ok else 0.0)
         if capex_ok:
+            fcf_v = burn.value - capex.value
             # FCF explícito al pack (reading-depth, IA1/IA2): el Analista declaraba "FCF desconocido" pese a tener OCF
             # y capex en el filing citado → acá está, derivado. Positivo = genera; negativo = quema.
-            out.append(DataPoint.derivado(tk, "fcf", round(burn_total, 0), unit="USD", formula_id="fcf:v1",
+            out.append(DataPoint.derivado(tk, "fcf", round(fcf_v, 0), unit="USD", formula_id="fcf:v1",
                                           insumos=[burn, capex],
                                           note="FCF = flujo operativo − capex (está acá: no lo declares desconocido)"))
         else:
@@ -797,24 +798,39 @@ def fuente_calculadoras(ticker: str, as_of: date, puntos: list[DataPoint]) -> li
                                           note=(f"capex NO disponible para el ejercicio del flujo operativo → FCF NO "
                                                 f"calculable acá (NO es igual al flujo operativo {burn.value:,.0f}); "
                                                 f"sacá el capex del filing")))
-    run_ins = liq_comp + [p for p in (burn, capex) if p and p.value is not None]
+    cap_rw = capex if capex_ok else capex_rancio            # para la pista: el rancio como estimación conservadora
+    if burn and burn.value is not None:
+        burn_total = burn.value - (cap_rw.value if cap_rw is not None else 0.0)
+    run_ins = liq_comp + [p for p in (burn, cap_rw) if p and p.value is not None]
 
     if liq_val is None or burn_total is None:
         falta = "liquidez" if liq_val is None else "cash_used_ops"
         out.append(DataPoint.derivado(tk, "cash_runway_months", None, unit="meses", formula_id="runway:v2",
                                       insumos=run_ins, estado="MISSING", note=f"falta insumo: {falta}"))
+    elif burn_total >= 0 and cap_rw is None:
+        out.append(DataPoint.derivado(tk, "cash_runway_months", None, unit="meses", formula_id="runway:v2",
+                                      insumos=run_ins, estado="MISSING",
+                                      note=(f"flujo operativo {burn.value:,.0f} positivo pero capex DESCONOCIDO: no se "
+                                            f"puede afirmar que no quema caja")))
     elif burn_total >= 0:
         out.append(DataPoint.derivado(tk, "cash_runway_months", None, unit="meses", formula_id="runway:v2",
                                       insumos=run_ins, estado="NOT_APPLICABLE",
-                                      note="flujo libre (operativo − capex) no-negativo: no quema caja"))
+                                      note="flujo libre (operativo − capex) no-negativo: no quema caja"
+                                           + (f" (capex de otro ejercicio, {cap_rw.period_end}, como estimación)"
+                                              if cap_rw is capex_rancio and cap_rw is not None else "")))
     else:
         meses = round(liq_val / (abs(burn_total) / 12.0), 1)
-        cap = capex.value if (capex and capex.value is not None) else 0.0
-        sin_capex = "" if (capex and capex.value is not None) else "  ⚠ capex no disponible: solo opex"
+        cap = cap_rw.value if cap_rw is not None else 0.0
+        if cap_rw is None:
+            aviso = "  ⚠ capex no disponible: solo opex (la pista real es MENOR)"
+        elif cap_rw is capex_rancio:
+            aviso = f"  ⚠ capex de otro ejercicio ({cap_rw.period_end}) usado como estimación"
+        else:
+            aviso = ""
         out.append(DataPoint.derivado(tk, "cash_runway_months", meses, unit="meses", formula_id="runway:v2",
                                       insumos=run_ins,
                                       note=(f"liquidez {liq_val:,.0f} / quema FCF {abs(burn_total):,.0f}/año "
-                                            f"(operativo {burn.value:,.0f} − capex {cap:,.0f}){sin_capex}")))
+                                            f"(operativo {burn.value:,.0f} − capex {cap:,.0f}){aviso}")))
 
     # dilucion_12m_pct = (acciones hoy / acciones -1y − 1). Dilución REALIZADA TTM (cover-page SEC), con la
     # ventana EXPLÍCITA. NO incluye el overhang de convertibles/warrants (ver dilucion_overhang). doc 72 B1.
@@ -891,12 +907,14 @@ def fuente_valuacion(ticker: str, as_of: date, puntos: list[DataPoint]) -> list[
     def _desc(x, nombre) -> str:
         return f"{getattr(x, 'xbrl_tag', None) or nombre} {x.value or 0:,.0f} al {x.period_end}"
     reemplazados, marcados = [], []
+    _tag_reemplazado = None
     _conv = idx.get("convertible_debt")
     _conv_fresco = _conv is not None and not _rancio(_conv)
     if debt is None and _conv_fresco:                     # HIMS: los convertibles son TODA la deuda LP
         debt = _conv
     elif _rancio(debt) and _conv_fresco:                  # S: el LP rancio lo reemplaza el convertible fresco
         reemplazados.append(_desc(debt, "long_term_debt"))
+        _tag_reemplazado = getattr(debt, "xbrl_tag", None)
         debt = _conv
     elif _rancio(debt):
         marcados.append(_desc(debt, "long_term_debt"))
@@ -915,6 +933,10 @@ def fuente_valuacion(ticker: str, as_of: date, puntos: list[DataPoint]) -> list[
     # doc 100 §8: MKSI daba 3,85B total + 1,4B corriente = doble). La corriente se suma SOLO si la deuda LP vino
     # del tag NONCURRENT (que inequívocamente la excluye); si vino de un tag total, ya está adentro.
     lp_noncurrent = debt is None or getattr(debt, "xbrl_tag", None) in _DEUDA_LP_NONCURRENT
+    # revisión 22-12: si el convertible reemplazó a un LP NO-corriente rancio, la deuda corriente fresca se sigue sumando
+    # (antes se sumaba con el LP rancio; el tag del convertible no decide si la corriente ya está adentro).
+    if _tag_reemplazado in _DEUDA_LP_NONCURRENT:
+        lp_noncurrent = True
     debt_v = debt_lp_v + (debt_cur_v if lp_noncurrent else 0.0)   # deuda TOTAL
     # re-audit IA1 §2 (P0): UNA sola deuda total/neta determinista → el EV, la ficha y las calculadoras consumen
     # ESTO (no recalculan con solo long_term_debt). Antes backfill_fichas hacía deuda_neta = long_term_debt −

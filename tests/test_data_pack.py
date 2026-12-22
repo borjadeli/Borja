@@ -249,7 +249,9 @@ def test_calc_missing_emite_datapoint_explicito():
 
 
 def test_calc_not_applicable_si_genera_caja():
-    pts = [_dp_in("cash", 1000e6, date(2026, 8, 7)), _dp_in("cash_used_ops", 50e6, date(2026, 3, 17))]
+    # tanda 3 (revisión 22-12): "no quema caja" exige capex CONOCIDO; flujo operativo positivo sin capex → MISSING
+    pts = [_dp_in("cash", 1000e6, date(2026, 8, 7)), _dp_in("cash_used_ops", 50e6, date(2026, 3, 17)),
+           _dp_in("capex", 20e6, date(2026, 3, 17))]
     der = {p.metric: p for p in dp.fuente_calculadoras("OKLO", date(2026, 10, 27), pts)}
     assert der["cash_runway_months"].estado == "NOT_APPLICABLE" and der["cash_runway_months"].value is None
 

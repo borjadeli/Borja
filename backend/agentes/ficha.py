@@ -883,8 +883,8 @@ def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> 
     valúa con el MENOR de los dos (nunca más optimista que el propio memo, también en el recálculo diario). Al PM le
     llegan las dos cifras y la zona según cada lectura (conservadora / solo puente / solo memo). Bloquea (EN_REVISION)
     en dos casos: (a) NO son comparables (algún escenario difiere >3× o uno ≈0: escala, moneda o unidad del memo) y
-    (b) tanda 3: la ZONA cambia según la lectura (la decisión depende de la diferencia → re-extraer). Si todas las
-    lecturas dan la misma zona, queda VIGENTE con la nota. Muta `ficha` (escenarios, puente, notas). Opt-in: solo si el Analista emitió valor_accion_memo."""
+    (b) NO bloquea si la ZONA cambia según la lectura: la conservadora nunca es más optimista que ninguna de las dos;
+    la nota lo marca para el PM (revisión de código 2026-12-22). Muta `ficha` (escenarios, puente, notas). Opt-in: solo si el Analista emitió valor_accion_memo."""
     _p = getattr(ficha, "puente", None)
     _divs = dict(getattr(_p, "dividendos_accion", None) or {})
     # el memo da el valor de la acción SIN dividendos cobrados → se compara contra el puente sin dividendos (P0.2)
@@ -931,18 +931,16 @@ def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> 
                     for n in sorted(difieren, key=lambda x: orden.index(x) if x in orden else 9))
     zonas = (f"zona {z_cons} (retorno esperado {_ret(p_cons)}) con la lectura conservadora · solo puente: {z_solo} "
              f"({_ret(p_solo)}) · solo memo: {z_memo} ({_ret(r_memo[0] if r_memo else None)})")
-    # Regla por ACUERDO DE ZONA (auditoría tanda 3, convergencia IA1+IA2; caso NRG): si todas las lecturas sostienen
-    # la misma acción (misma zona), la diferencia no decide nada → VIGENTE con la nota. Si la zona CAMBIA según la
-    # lectura, la acción que depende de la diferencia (comprar o vender) no tiene base → EN_REVISION (no comprable;
-    # una venta queda a juicio del PM, no se fuerza) hasta re-extraer del memo.
+    # ACUERDO DE ZONA (auditoría tanda 3, IA1+IA2; caso NRG) → INFORMACIÓN, no bloqueo. La lectura conservadora toma
+    # el MENOR valor por escenario: nunca es más optimista que el puente ni que el memo, así que no puede empujar una
+    # compra equivocada. Bloquear (EN_REVISION) solo frenaba fichas en el borde según el precio del día (CENX entraba y
+    # salía entre dos mediciones; IREN a 0,1pp de COMPRA) y el poller las mandaba a re-deep — contra la directiva del
+    # operador del 22-12 (lo concreto se arregla sin deep). Revisión de código 2026-12-22. El PM ve las tres lecturas
+    # y juzga; si la diferencia decide una venta de una tenencia, la nota se lo dice.
     cambia = len({z for z in (z_cons, z_solo, z_memo) if z}) > 1
     if cambia:
-        zonas += " — la zona CAMBIA según la lectura → EN_REVISION hasta re-extraer del memo"
-        ficha.datos_conflicted = True
-        ficha.estado = "EN_REVISION"
-        ficha.motivos_revision = list(ficha.motivos_revision) + [
-            f"tope del memo: la zona cambia según la lectura (conservadora {z_cons} · solo puente {z_solo} · solo memo "
-            f"{z_memo}) → la acción que depende de esa diferencia queda suspendida; re-extraer del memo"]
+        zonas += (" — ⚠ la zona CAMBIA según la lectura: la ficha usa la conservadora; una acción que dependa de esa "
+                  "diferencia (p.ej. recortar una tenencia) merece pedir la re-extracción del memo")
     else:
         zonas += " — la diferencia no cambia la zona"
     ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
@@ -964,6 +962,17 @@ def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, 
     if res is not None:
         ficha.puente, ficha.gatillos, ficha.latido = res
         ficha.bajo_caja = bajo_caja_neta(ficha.puente.e_v, ficha.deuda_neta, ficha.acciones)
+        return ficha
+    # revisión de código 2026-12-22: escenarios inválidos (incompletos, horizontes distintos, probs que no suman 1) ya
+    # no se renormalizan en silencio → calcular_puente da None. Sin esto, una ficha VIGENTE del store quedaba con la
+    # zona CONGELADA al precio viejo (p.ej. COMPRA) y el packet la seguía ofreciendo. Se marca para revisión.
+    motivo = validar_escenarios(ficha.escenarios)
+    if motivo:
+        m = f"escenarios inválidos: {motivo} → sin valuación; re-extraer del memo"
+        ficha.datos_conflicted = True
+        ficha.estado = "EN_REVISION"
+        if m not in (ficha.motivos_revision or []):
+            ficha.motivos_revision = list(ficha.motivos_revision or []) + [m]
     return ficha
 
 

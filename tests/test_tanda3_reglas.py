@@ -216,14 +216,16 @@ def test_tope_que_no_cambia_la_zona_queda_vigente():
     assert f.estado == "VIGENTE" and any("no cambia la zona" in n for n in f.notas_verificador)
 
 
-def test_tope_que_cambia_la_zona_va_a_revision():
-    """NRG: si la zona depende de qué lectura se use, la acción no tiene base → EN_REVISION (re-extraer)."""
+def test_tope_que_cambia_la_zona_avisa_sin_bloquear():
+    """La lectura conservadora (menor valor por escenario) nunca es más optimista que el puente ni que el memo → si la
+    zona cambia según la lectura, la ficha usa la conservadora y AVISA; no bloquea (bloquear frenaba fichas en el borde
+    según el precio del día y disparaba re-deeps automáticos). Revisión de código 2026-12-22."""
     # puente E[V] = 0,25·10 + 0,5·40 + 0,25·108 = 49,5 → COMPRA core si precio ≤ 49,5/1,12⁴ ≈ 31,46. Justo adentro con
     # el puente; con el memo (base 30 → E[V] 44,5) queda afuera → la zona depende de la lectura.
     precio = 49.5 / (1.12 ** 4) - 0.2
     f = backfill_desde_dossier("X", _dossier_memo({"base": 30.0}), deuda_neta=0.0, acciones=100e6, precio=precio)
-    assert f.estado == "EN_REVISION" and f.datos_conflicted
-    assert any("la zona cambia según la lectura" in m for m in f.motivos_revision)
+    assert f.estado == "VIGENTE" and f.latido.zona != "COMPRA"          # actúa con la lectura conservadora
+    assert any("la zona CAMBIA según la lectura" in n for n in f.notas_verificador)
 
 
 # --------------------------------------------------------------------------- B7 demora por orden
@@ -337,6 +339,24 @@ def test_capex_de_otro_ejercicio_no_se_combina():
     assert fcf.value is None
 
 
+def test_capex_desconocido_no_afirma_que_no_quema_caja():
+    """Revisión de código: sin capex, flujo operativo positivo NO prueba que no quema (capex puede ser mayor)."""
+    pts = [_pt("cash", 700e6, date(2026, 9, 30)), _pt("cash_used_ops", 50e6, date(2025, 12, 31))]
+    rw = {p.metric: p for p in dp.fuente_calculadoras("X", date(2026, 12, 22), pts)}["cash_runway_months"]
+    assert rw.estado == "MISSING" and "capex DESCONOCIDO" in rw.note
+
+
+def test_capex_de_otro_ejercicio_sirve_de_estimacion_para_la_pista():
+    """Para el FCF no se combina (otro ejercicio); para la PISTA se usa como estimación conservadora (antes de la
+    tanda 3 se restaba: sacarlo volvía más optimista la pista justo en el caso rancio)."""
+    pts = [_pt("cash", 700e6, date(2026, 9, 30)), _pt("cash_used_ops", 50e6, date(2025, 12, 31)),
+           _pt("capex", 200e6, date(2023, 12, 31))]
+    out = {p.metric: p for p in dp.fuente_calculadoras("X", date(2026, 12, 22), pts)}
+    assert out["fcf"].value is None
+    rw = out["cash_runway_months"]
+    assert rw.value == round(700e6 / (150e6 / 12), 1) and "otro ejercicio" in rw.note
+
+
 def test_capex_del_mismo_ejercicio_da_fcf():
     pts = [_pt("cash", 700e6, date(2026, 9, 30)), _pt("cash_used_ops", 1300e6, date(2025, 12, 31)),
            _pt("capex", 113e6, date(2025, 12, 31))]
@@ -356,6 +376,17 @@ def test_deuda_rancia_no_tapa_al_convertible_fresco():
            _pt("convertible_debt", 1408e6, date(2026, 10, 31), tag="ConvertibleLongTermNotesPayable")]
     v = _valuacion(pts)
     assert v["deuda_total"].value == 1408e6 and "REEMPLAZADO" in v["deuda_total"].note
+
+
+def test_convertible_que_reemplaza_al_lp_rancio_no_pierde_la_deuda_corriente():
+    """Revisión de código: al reemplazar el LP no-corriente rancio por el convertible, la deuda corriente fresca (un
+    préstamo a plazo) se sigue sumando — antes se sumaba con el LP rancio."""
+    pts = [_pt("market_cap", 11.8e9, date(2026, 12, 22)), _pt("cash", 1955e6, date(2026, 10, 31)),
+           _pt("liquidez", 1955e6, date(2026, 10, 31)),
+           _pt("long_term_debt", 0.0, date(2022, 1, 31), tag="LongTermDebtNoncurrent"),
+           _pt("convertible_debt", 1408e6, date(2026, 10, 31), tag="ConvertibleNotesPayable"),
+           _pt("debt_current", 300e6, date(2026, 10, 31), tag="LongTermDebtCurrent")]
+    assert _valuacion(pts)["deuda_total"].value == 1708e6
 
 
 def test_deuda_rancia_sin_reemplazo_se_mantiene_y_se_marca():
@@ -391,3 +422,16 @@ def test_rehacer_conserva_el_bloqueo_manual_del_operador():
     f = _F(["operador 2026-12-22 (auditoría tanda 3): NO comprar hasta re-deep", "tope del memo: la zona cambia"])
     assert bloqueos_del_operador(f) == ["operador 2026-12-22 (auditoría tanda 3): NO comprar hasta re-deep"]
     assert bloqueos_del_operador(_F([])) == []
+
+
+def test_recalcular_con_escenarios_invalidos_no_congela_la_zona():
+    """Revisión de código: una ficha VIGENTE del store con probabilidades que no suman 1 (antes se renormalizaba)
+    no puede quedar con la zona vieja — el recálculo diario la marca EN_REVISION."""
+    from backend.agentes.ficha import recalcular
+    f = backfill_desde_dossier("X", _dossier_memo({}), deuda_neta=0.0, acciones=100e6, precio=30.0)
+    assert f.estado == "VIGENTE" and f.latido.zona == "COMPRA"
+    f.escenarios[0].prob = 0.20                                   # suma 0,95
+    recalcular(f, precio=30.0)
+    assert f.estado == "EN_REVISION" and any("escenarios inválidos" in m for m in f.motivos_revision)
+    recalcular(f, precio=30.0)
+    assert sum("escenarios inválidos" in m for m in f.motivos_revision) == 1       # no se duplica

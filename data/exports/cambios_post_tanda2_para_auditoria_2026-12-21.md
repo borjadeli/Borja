@@ -169,6 +169,79 @@ versión sigue con el prefijo del marco sectorial (no marca nada como legacy, no
 - cuántos escenarios traen `justificacion_prob` y si la P(bear) deja de ser 30/35 en todos;
 - que ningún ajuste legítimo de caja adicional quede rechazado por un ancla mal copiada del memo.
 
+## Fichas EN_REVISION que se destraban sin deep nuevo (2026-12-22, commits 96d866b + 601b107)
+
+Contexto: 10 de 29 fichas estaban EN_REVISION (el PM no puede comprarlas) por reglas que bloqueaban aunque la
+diferencia no cambiara ninguna decisión, o aunque el Analista tuviera razón y el pack estuviera atrasado. La única
+salida era un re-deep automático a los 7 días. Directiva del operador: si el motivo es concreto, se arregla sin deep.
+
+16. **puente↔memo ya no bloquea: la ficha valúa cada escenario con el MENOR de los dos** (BELFB, LMND, NRG, SHMD,
+    HIMS). Antes: si el valor por acción del puente difería >5% del que escribió el Analista en su memo → EN_REVISION.
+    Ahora el valor del memo queda como TOPE del escenario (`valor_memo`, persiste en el recálculo diario) y el PM ve la
+    zona según las tres lecturas (conservadora / solo puente / solo memo). Solo bloquea si no son comparables (la base
+    difiere >3×: escala o moneda). Ninguna de las 5 cambia de zona con la lectura conservadora (todas RECORTE); NRG
+    con la lectura "solo memo" sería MANTENER (10,3%) — la nota lo dice.
+    *Pregunta:* ¿el mínimo por escenario es la lectura correcta, o en algún caso el puente tiene razón y el memo no
+    (p.ej. el memo omitió un ajuste)? ¿>3× es el umbral correcto para "no comparables"?
+
+17. **Deuda del inventario del Analista citada al filing gana sobre el pack atrasado** (S: convertible $1.437,5M
+    citado al 10-Q vs deuda $0 del pack, con long_term_debt de 2022). Se sigue usando la MAYOR (como antes); si
+    TODOS los instrumentos citan un filing (sec.gov o accession) ya no bloquea, queda nota. Sin cita a filing sigue
+    EN_REVISION. *Pregunta:* ¿alcanza con que la cita sea a sec.gov, o hay que contrastar el monto contra el filing?
+
+18. **Salidas de caja posteriores al balance mayores que la caja** (VST: $4.200M de Cogentrix + redención de
+    preferidas vs caja del pack $2.743M). Antes se trataba como error de escala (>1,05× la caja) y bloqueaba. Ahora el
+    error de escala es >10× (los errores reales son de órdenes de magnitud); entre 1× y 10× se aplica: la caja queda en
+    0 y el excedente ($1.457M) entra como deuda neta (se financió con deuda). VST pasa de 7,5% a 4,9% esperado.
+    *Pregunta:* ¿10× es razonable? ¿Puede haber un error de escala de 2-9×?
+
+19. **Balance desactualizado que el deep ya leyó** (MTZ: 8-K del 20-11 —préstamo de $1.250M— y del 07-12 —notas—
+    posteriores al último XBRL). No bloquea si el deep es POSTERIOR a cada 8-K duro y los cita (accession en las
+    fuentes, o la fecha junto a "8-K" en el memo). Si falta uno, o el deep es anterior, sigue bloqueando. El flag del
+    pack ahora trae los 8-K estructurados (fecha|accession).
+    *Pregunta:* citarlo ¿alcanza como prueba de que lo incorporó al balance? (en MTZ además hay un ajuste_balance
+    por los $1.250M con la URL del 8-K).
+
+20. **Conteo de acciones reconciliado por clase** (SYM: portada A 130,8M + V-1 71,4M + V-3 403,6M = 605,7M vs
+    market cap/precio 606,3M). Si la suma de clases de la portada coincide ±3% con el implícito, la divergencia con
+    el feed (que reporta una sola clase) y `flag_market_cap_no_reconcilia` no bloquean; se usa la suma. No tapa otros
+    flags. Es lo que pedía la re-audit dual-class del 17-12.
+
+21. **Verificador: contraste DOCUMENTAL contra la SEC** (POET: caja $774.372.772 y uso de caja $33.669.803 citados
+    a un EX-99.2 de 6-K — el MD&A trimestral de un emisor extranjero, que no tiene XBRL). Un central numérico cuya
+    fuente es un reporte financiero archivado en sec.gov (≥2 marcadores de estados/MD&A) y donde el número aparece
+    TEXTUAL (con bordes numéricos, ≥5 dígitos) cuenta como contrastado, con nota "contra documento, no contra XBRL".
+    Corre en la ingesta del goteo y en el drenaje; el orquestador (deeps pagos) NO se tocó.
+    *Pregunta:* ¿un número textual en el documento es contraste suficiente, o hay que verificar también la fila/
+    concepto (que 774.372.772 sea la caja y no otra línea)?
+
+22. **Protección del archivo de fichas** (cazado ANTES de desplegar #16): el lector viejo, ante un campo que no
+    conocía, cargaba el store VACÍO en silencio y el siguiente guardado del poller pisaba todas las fichas. Ahora: el
+    lector ignora campos desconocidos; una ficha sin tope se escribe idéntica al formato previo; y si el archivo no se
+    pudo leer, el store se NIEGA a escribir. `/health` expone `arranque_proceso`.
+
+Herramienta: `ops.rehacer_fichas` rehace fichas desde el dossier cacheado con el pack y las reglas de hoy ($0 LLM;
+en seco por defecto; backup al escribir; conserva fecha_deep/nivel/historial). Re-verifica con las citas nativas del
+goteo si están; si no (deeps pagos viejos: BELFB, LMND, NRG, SYM) reusa el veredicto cacheado. Al rehacer, las fichas
+toman también los arreglos del pack posteriores a su deep (NRG: deuda neta $20.710M → $22.904M por el LongTermDebt
+inline del 10-Q, 8d433c7).
+
+**Desplegado 2026-12-22 (en este orden):** merge ff a destete-v2-fase3 a las 13:59:44 UTC → reinicio del host a las
+14:03:20 (`/health.arranque_proceso`) → el poller de las 14:05, ya con el código nuevo, guardó el store intacto (29
+fichas) → `ops.rehacer_fichas --escribir` a las 14:05:14 (backup `data/fichas_v2.json.bak_20261222_140514_rehacer`).
+Resultado: las 10 pasan a VIGENTE y todas quedan en zona RECORTE (ninguna se vuelve comprable). 5 llevan tope del memo
+(BELFB, HIMS, LMND, NRG, SHMD). En NRG la zona depende de la lectura: RECORTE 0,8% con la conservadora y MANTENER 10,3%
+con solo el memo. La ficha lo dice y el PM juzga con las dos cifras.
+
+**Qué mirar en las corridas reales:**
+- que ninguna ficha nueva quede EN_REVISION por "puente↔memo" salvo el caso "NO comparables" (y si aparece, ver si
+  es escala/moneda de verdad);
+- en las fichas con tope: que el tope sobreviva al recálculo diario del ciclo (la zona no salta a la lectura "solo
+  puente" al día siguiente);
+- que `revalidaciones_a_encolar` no dispare re-deeps sobre estas 10 (ya no están EN_REVISION);
+- el primer 6-K/40-F que entre por goteo: ¿el contraste documental lo encuentra o sigue marcando central sin verificar?
+- el PM: ¿lee la nota de las tres lecturas de zona y la usa, o la ignora?
+
 ## Pendiente (no hecho)
 
 Del doc 101 P0 queda: campos de juicio NULABLES (hoy `metrica_terminal`, `multiplo_salida`, `prob`, clasificación

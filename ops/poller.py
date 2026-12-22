@@ -12,7 +12,7 @@ from datetime import date
 
 from backend.agentes.ficha_store import StoreFichas
 from backend.agentes.pipeline_estado import PipelineEstado
-from backend.agentes.poller import pollear
+from backend.agentes.poller import pollear, puede_marcar_fresco
 from backend.agentes.reglas_salida import evaluar_reglas_salida
 
 
@@ -37,8 +37,10 @@ def correr(dias: int = 7) -> None:
     store = StoreFichas()
     fichas = store.todos()
     if not fichas:
-        print("sin fichas que vigilar")
-        PipelineEstado().marcar("poller")   # igual marca: el pipeline corrió
+        # NO marca fresco (antes sí: "el pipeline corrió"). Sin fichas no se vigiló nada → el dead-man's-switch
+        # vence a las 26h y el candado se cierra en vez de quedar abierto sobre un store vacío (hueco 16→21-12).
+        _, motivo = puede_marcar_fresco(0)
+        print(f"⚠️  poller: {motivo} — NO marco fresco")
         return
     # F5 (review IA1 #5.2): el poller HORARIO también debe medir COBERTURA — si no, marca 'fresco' con EDGAR caído y
     # neutraliza el gate (el candado quedaría abierto sobre datos viejos). Mismo wrapper que el ciclo diario.
@@ -52,10 +54,11 @@ def correr(dias: int = 7) -> None:
     for tk in res.en_revision:              # persistir las que pasaron a EN_REVISION
         store.set(fichas[tk]) if tk in fichas else None
     store.guardar()
-    if res.cobertura_ok():
+    ok, motivo = puede_marcar_fresco(len(fichas), res)
+    if ok:
         PipelineEstado().marcar("poller")   # dead-man's-switch: solo 'fresco' si VIO ≥95% de los tickers
     else:
-        print(f"poller: cobertura {res.consultados - res.errores}/{res.consultados} < 95% — NO marco fresco")
+        print(f"poller: {motivo} — NO marco fresco")
 
     # F2: reglas de salida — DURO en una POSICIÓN (tier A) + falsador DURO CONFIRMED (tier B) + CEO/deslistado (C).
     posiciones = _posiciones()

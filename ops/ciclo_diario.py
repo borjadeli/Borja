@@ -162,11 +162,13 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                 print(f"  aviso: no pude registrar eventos en el ledger: {e}")
             # DEAD-MAN'S SWITCH: solo 'fresco' si el poller VIO ≥95% de los tickers (si EDGAR estuvo caído, NO marca →
             # el candado se cierra en el gate por falta de pipeline fresco, en vez de comprar sobre datos viejos).
-            if rp.cobertura_ok():
+            # + 0 fichas ⇒ NO fresco (hueco 16→21-12: con el store vacío 'cobertura 0/0' daba True y marcaba fresco).
+            from backend.agentes.poller import puede_marcar_fresco
+            _ok_fresco, _motivo_fresco = puede_marcar_fresco(len(fichas), rp)
+            if _ok_fresco:
                 PipelineEstado().marcar("poller")
             else:
-                print(f"  poller: cobertura {rp.consultados - rp.errores}/{rp.consultados} < 95% — NO marco fresco "
-                      f"(dead-man's switch: candado se cierra)")
+                print(f"  poller: {_motivo_fresco} — NO marco fresco (dead-man's switch: candado se cierra)")
             from ops.poller import _posiciones
             # REVALIDACIÓN (auditoría 2026-11-27): una ficha NO-tenencia que pasa a EN_REVISION se encola para re-análisis
             # barato → la mejora de fundamentals vuelve a la mesa del PM (hoy desaparecía). Best-effort + tope de costo.

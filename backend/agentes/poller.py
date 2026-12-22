@@ -31,6 +31,18 @@ class ResultadoPoll:
         return (self.consultados - self.errores) / self.consultados >= umbral
 
 
+def puede_marcar_fresco(n_fichas: int, rp: ResultadoPoll | None = None) -> tuple[bool, str]:
+    """Regla ÚNICA del dead-man's-switch (poller horario + ciclo diario): 'fresco' = el poller VIGILÓ de verdad.
+    (1) Con 0 fichas no vigiló NADA → NO fresco (incidente 16→21-12: el store vaciado marcaba 'fresco' igual, el
+    candado seguía abierto y los 8-K de MOD/S/CENX/EXE aparecieron con 4-8 días de atraso sin que nada avisara).
+    (2) Cobertura EDGAR ≥95% de las fichas SEC (`cobertura_ok`). Devuelve (ok, motivo si no)."""
+    if n_fichas <= 0:
+        return False, "0 fichas en el store: no se vigiló nada (¿store vaciado? revisar data/fichas_v2.json)"
+    if rp is not None and not rp.cobertura_ok():
+        return False, f"cobertura {rp.consultados - rp.errores}/{rp.consultados} < 95%"
+    return True, ""
+
+
 def _fecha_de(e: EventoClasificado) -> date | None:
     try:
         return date.fromisoformat(e.fecha) if e.fecha else None

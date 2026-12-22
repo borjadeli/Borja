@@ -304,3 +304,58 @@ def test_verificador_poet_central_contrastado_contra_el_6k():
     c2.valor_num = 999.123456
     otro = verificar(d, [URL_6K], leer_doc=lambda u: _MDNA)
     assert otro.central_numerico_sin_verificar is True
+
+
+# ------------------------------------------------------------------ compatibilidad del archivo de fichas
+
+def _ficha_con_tope():
+    d = _D(_esc())
+    f = backfill_desde_dossier("ZZZ", d, deuda_neta=0.0, acciones=100e6, precio=20.0)
+    f.escenarios[1].valor_memo = 10.0
+    return f
+
+
+def test_ficha_sin_tope_se_escribe_en_el_formato_previo():
+    f = backfill_desde_dossier("ZZZ", _D(_esc()), deuda_neta=0.0, acciones=100e6, precio=20.0)
+    assert all("valor_memo" not in e for e in f.to_dict()["escenarios"])     # la lee también el código anterior
+    con = _ficha_con_tope().to_dict()["escenarios"]
+    assert [("valor_memo" in e) for e in con] == [False, True, False]
+
+
+def test_clave_desconocida_no_vacia_el_store(tmp_path):
+    import json
+
+    from backend.agentes.ficha import Ficha
+    from backend.agentes.ficha_store import StoreFichas
+    d = _ficha_con_tope().to_dict()
+    d["campo_del_futuro"] = 1
+    d["escenarios"][0]["otro_campo_futuro"] = "x"
+    d["puente"]["campo_puente_futuro"] = 2
+    p = tmp_path / "f.json"
+    p.write_text(json.dumps({"ZZZ": d}), encoding="utf-8")
+    s = StoreFichas(p)
+    assert s.get("ZZZ") is not None and s.get("ZZZ").escenarios[1].valor_memo == 10.0
+    assert isinstance(Ficha.from_dict(d), Ficha)
+
+
+def test_store_que_no_se_pudo_leer_no_se_pisa(tmp_path):
+    import json
+
+    import pytest
+
+    from backend.agentes.ficha_store import StoreFichas
+    p = tmp_path / "f.json"
+    d = _ficha_con_tope().to_dict()
+    del d["acciones"]                                    # ficha ilegible (falta un campo obligatorio) → TypeError
+    p.write_text(json.dumps({"ZZZ": d, "OTRA": d}), encoding="utf-8")
+    antes = p.read_text(encoding="utf-8")
+    s = StoreFichas(p)
+    assert s.todos() == {}                               # los lectores siguen sin caerse
+    with pytest.raises(RuntimeError, match="NO se escribe"):
+        s.guardar()                                      # pero NO reemplaza el archivo por un store vacío
+    assert p.read_text(encoding="utf-8") == antes
+    # un store nuevo (archivo inexistente) se escribe normal
+    s2 = StoreFichas(tmp_path / "nuevo.json")
+    s2.set(_ficha_con_tope())
+    s2.guardar()
+    assert StoreFichas(tmp_path / "nuevo.json").get("ZZZ") is not None

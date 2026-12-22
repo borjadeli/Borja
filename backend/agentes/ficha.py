@@ -26,7 +26,7 @@ no puede valer menos que cero (responsabilidad limitada). Con todos los flujos e
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import date, timedelta
 
 # Política por clase (hurdles/pisos), aprobada por el operador 2026-11-12 (doc 80 §3). Se puede pasar desde el
@@ -145,17 +145,30 @@ class Ficha:
     historial: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        # `valor_memo` solo se escribe cuando hay tope (2026-12-22): una ficha sin tope queda IDÉNTICA al formato
+        # previo → la lee también un proceso que todavía corre el código anterior (host sin reiniciar / rollback).
+        for e in d.get("escenarios") or []:
+            if e.get("valor_memo") is None:
+                e.pop("valor_memo", None)
+        return d
 
     @classmethod
     def from_dict(cls, d: dict) -> "Ficha":
-        d = dict(d)
-        d["escenarios"] = [EscenarioF(**e) for e in d.get("escenarios", [])]
-        d["instrumentos"] = [Instrumento(**i) for i in d.get("instrumentos", [])]
-        d["puente"] = Puente(**d["puente"]) if d.get("puente") else None
-        d["gatillos"] = Gatillos(**d["gatillos"]) if d.get("gatillos") else None
-        d["latido"] = Latido(**d["latido"]) if d.get("latido") else None
+        d = _solo_campos(cls, dict(d))
+        d["escenarios"] = [EscenarioF(**_solo_campos(EscenarioF, e)) for e in d.get("escenarios", [])]
+        d["instrumentos"] = [Instrumento(**_solo_campos(Instrumento, i)) for i in d.get("instrumentos", [])]
+        d["puente"] = Puente(**_solo_campos(Puente, d["puente"])) if d.get("puente") else None
+        d["gatillos"] = Gatillos(**_solo_campos(Gatillos, d["gatillos"])) if d.get("gatillos") else None
+        d["latido"] = Latido(**_solo_campos(Latido, d["latido"])) if d.get("latido") else None
         return cls(**d)
+
+
+def _solo_campos(tipo, d: dict) -> dict:
+    """Descarta claves que el dataclass no conoce (2026-12-22). Antes, una clave nueva escrita por código más nuevo
+    hacía `TypeError` al cargar → el store quedaba VACÍO y el próximo `guardar()` pisaba todas las fichas."""
+    campos = {f.name for f in fields(tipo)}
+    return {k: v for k, v in d.items() if k in campos}
 
 
 _TTL_EXTRANJERO_DIAS = 30   # igual que poller.revalidaciones_por_tiempo (dias=30)

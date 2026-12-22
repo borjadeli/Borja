@@ -28,12 +28,17 @@ class StoreFichas:
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path) if path else _FICHAS_PATH
         self._f: dict[str, Ficha] = {}
+        self._carga_fallida: str | None = None
         if self.path.exists():
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
                 self._f = {tk.upper(): Ficha.from_dict(d) for tk, d in data.items()}
-            except (OSError, json.JSONDecodeError, TypeError):
+            except (OSError, json.JSONDecodeError, TypeError) as e:
+                # se sigue leyendo como VACÍO (los lectores no se caen), pero se RECUERDA: `guardar()` no pisa
+                # un archivo que no se pudo leer (2026-12-22: un TypeError por campo nuevo → store vacío → el
+                # siguiente guardar() del poller borraba todas las fichas).
                 self._f = {}
+                self._carga_fallida = f"{type(e).__name__}: {e}"
 
     def guardar(self) -> None:
         if os.environ.get("PYTEST_CURRENT_TEST") and self.path.resolve() == _PROD_FICHAS_PATH.resolve():
@@ -41,6 +46,10 @@ class StoreFichas:
                 "StoreFichas intentó ESCRIBIR el store de PROD (data/fichas_v2.json) bajo pytest. Aislá el path: "
                 "pasá `store=`/`path=` con tmp_path, o confiá en el fixture autouse `_aislar_store_fichas` "
                 "(tests/conftest.py). Guard del bug 2026-12-16 (clobber del store → PM sin fichas).")
+        if self._carga_fallida and self.path.exists():
+            raise RuntimeError(
+                f"StoreFichas: NO se escribe {self.path} — al abrirlo no se pudo leer ({self._carga_fallida}); "
+                "escribir ahora reemplazaría todas las fichas por las de este proceso. Revisá el archivo.")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps({tk: f.to_dict() for tk, f in self._f.items()},
                                         ensure_ascii=False, indent=2), encoding="utf-8")

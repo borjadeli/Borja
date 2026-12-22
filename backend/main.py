@@ -33,6 +33,10 @@ from backend import scheduler as scheduler_mod
 from backend.services import edgar, llm, market_data, news
 from backend.utils import get_logger, utcnow
 
+# Hora de arranque del proceso (2026-12-22): /health la expone → permite confirmar que el host se reinició y corre el
+# código nuevo (la consola está sandboxeada y no ve el proceso).
+_ARRANQUE_PROCESO = utcnow().isoformat()
+
 log = get_logger(__name__)
 
 
@@ -97,6 +101,7 @@ def health() -> dict:
     settings = get_settings()
     checks: dict = {
         "timestamp": utcnow().isoformat(),
+        "arranque_proceso": _ARRANQUE_PROCESO,
         "env": settings.app_env,
         "model": settings.anthropic_model,
     }

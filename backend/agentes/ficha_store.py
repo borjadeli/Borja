@@ -13,7 +13,8 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
-from backend.agentes.ficha import Ficha, backfill_desde_dossier, evaluar_vigencia, recalcular
+from backend.agentes.ficha import (Ficha, backfill_desde_dossier, balance_cubierto_por_deep, evaluar_vigencia,
+                                   recalcular)
 
 _FICHAS_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "fichas_v2.json"
 # Ubicación REAL de prod, CONGELADA al import (los tests monkeypatchean `_FICHAS_PATH`, no esta). El guard de
@@ -80,6 +81,17 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
     acciones_ok = math.isfinite(acc) and acc > 0
     conflicted = bool(datos.get("datos_conflicted")) or not acciones_ok
     motivos_datos = list(datos.get("motivos_conflicted") or [])
+    notas_datos = list(datos.get("notas_datos") or [])
+    # 2026-12-22 (caso MTZ): balance desactualizado que el deep YA reconcilió (leyó los 8-K posteriores al XBRL) no
+    # bloquea. Solo se saca ESE motivo; si quedan otros, la ficha sigue conflicted.
+    _mot_bal = "flags del pack: flag_balance_desactualizado"
+    if _mot_bal in motivos_datos:
+        _cub, _det = balance_cubierto_por_deep(dossier, list(datos.get("balance_8k_posteriores") or []))
+        if _cub:
+            motivos_datos.remove(_mot_bal)
+            notas_datos.append(_det)
+            if not motivos_datos:
+                conflicted = not acciones_ok
     if not acciones_ok:
         motivos_datos.append("acciones en circulación AUSENTES/inválidas en el pack")
     f = backfill_desde_dossier(tk, dossier, deuda_neta=float(datos.get("deuda_neta") or 0.0),
@@ -92,7 +104,7 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
                                ajustes_rechazados=ajustes_rechazados)
     # observaciones que NO gatean → viajan al PM como contexto. EXTIENDE (no reemplaza): el backfill puede haber
     # dejado notas (p.ej. puente↔memo pesimista, auditoría IA2) que deben sobrevivir junto a las del Verificador.
-    f.notas_verificador = list(getattr(f, "notas_verificador", None) or []) + list(notas or [])
+    f.notas_verificador = list(getattr(f, "notas_verificador", None) or []) + list(notas or []) + notas_datos
     # Refinamiento IA2 (2026-12-17): un HECHO CENTRAL NUMÉRICO de fuente no-primaria sin contraste XBRL no es
     # verificable → la ficha NO sale VIGENTE (caso SHMD). No bloquea el veredicto (pasa con observación), pero
     # no se la trata como comprable hasta reconciliar contra fuente primaria.

@@ -355,23 +355,77 @@ def test_falsador_no_confirma_sobre_periodo_anterior():
     assert any(x["id"] == "F" and x["estado"] == "CONFIRMED" for x in out2.get("AAA", []))  # llegó FY2027 e incumple
 
 
-def test_valor_accion_memo_divergente_marca_conflicted():
-    # IA2 §2 (re-audit): si el valor por acción que el Analista calculó difiere >5% del puente → conflicted (caza
-    # cualquier pérdida de extracción). Opt-in: solo si el Analista emitió valor_accion_memo.
+def test_puente_memo_divergente_valua_con_el_menor_sin_bloquear():
+    # 2026-12-22 (operador: "lo concreto se arregla sin deep"). Antes (IA2 §2 + C3) una diferencia >5% entre el puente
+    # y el valor por acción del memo dejaba la ficha EN_REVISION, aunque no cambiara ninguna decisión (6 de 10 fichas
+    # trabadas el 22-12). Ahora: el valor del memo es un TOPE por escenario → la ficha valúa con el MENOR de los dos
+    # (nunca más optimista que el memo) y NO se bloquea; el PM ve las dos cifras y la zona según cada lectura.
     escen = [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)]
     d = _Dossier(_Inv("satelite"), escen, _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
-    f0 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    kw = dict(deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    f0 = backfill_desde_dossier("AAA", d, **kw)
     vb = f0.puente.valor_accion["base"]
-    escen[1].valor_accion_memo = vb * 0.7           # memo MÁS BAJO → el puente sale más optimista → conflicted (IA2 r3)
-    f1 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
-    assert f1.datos_conflicted is True and f1.estado == "EN_REVISION"
-    escen[1].valor_accion_memo = vb * 1.3           # memo MÁS ALTO (puente PESIMISTA) → C3 (IA1+IA2 2026-12-17): AHORA
-    fc = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)  # también bloquea (simétrico)
-    assert fc.datos_conflicted is True and fc.estado == "EN_REVISION"          # la zona RECORTE/SALIDA deja de entregarse confiable
-    assert any("DEBAJO del memo" in n for n in (fc.notas_verificador or []))   # con las dos cifras (memo y puente) al PM
-    escen[1].valor_accion_memo = vb                 # coincide → no conflicted
-    f2 = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
-    assert f2.datos_conflicted is False
+
+    escen[1].valor_accion_memo = vb * 0.7           # memo MÁS BAJO → el puente sale más optimista
+    f1 = backfill_desde_dossier("AAA", d, **kw)
+    assert f1.datos_conflicted is False and f1.estado == "VIGENTE"
+    assert abs(f1.puente.valor_accion["base"] - vb * 0.7) < 1e-3          # valúa con el MENOR (el del memo)
+    assert f1.puente.e_v < f0.puente.e_v
+    assert any("MENOR" in n and "base +43%" in n for n in f1.notas_verificador)   # (vb − 0,7·vb)/(0,7·vb) = +43%
+    assert any("solo memo" in n for n in f1.notas_verificador)             # la zona según cada lectura
+    # el tope SOBREVIVE al recálculo diario y a la persistencia (JSON)
+    from backend.agentes.ficha import Ficha, recalcular
+    recalcular(f1, precio=45.0)
+    assert abs(f1.puente.valor_accion["base"] - vb * 0.7) < 1e-3
+    f1b = Ficha.from_dict(f1.to_dict())
+    assert f1b.escenarios[1].valor_memo == escen[1].valor_accion_memo
+
+    escen[1].valor_accion_memo = vb * 1.3           # memo MÁS ALTO (puente pesimista) → el menor es el puente
+    fc = backfill_desde_dossier("AAA", d, **kw)
+    assert fc.datos_conflicted is False and fc.estado == "VIGENTE"
+    assert abs(fc.puente.valor_accion["base"] - vb) < 1e-3
+    assert any("puente↔memo" in n for n in fc.notas_verificador)          # con las dos cifras al PM
+
+    escen[1].valor_accion_memo = vb                 # coincide → sin notas de puente↔memo
+    f2 = backfill_desde_dossier("AAA", d, **kw)
+    assert f2.datos_conflicted is False and not any("puente↔memo" in n for n in f2.notas_verificador)
+
+    escen[1].valor_accion_memo = vb * 5.0           # otra ESCALA/MONEDA (×5) → no comparables → sí bloquea
+    fx = backfill_desde_dossier("AAA", d, **kw)
+    assert fx.datos_conflicted is True and fx.estado == "EN_REVISION"
+    assert any("NO comparables" in m for m in fx.motivos_revision)
+
+
+def test_ficha_vieja_sin_valor_memo_carga_igual():
+    # las fichas persistidas antes del cambio no traen `valor_memo` → cargan con None (sin tope, como antes).
+    from backend.agentes.ficha import Ficha
+    escen = [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)]
+    d = _Dossier(_Inv("satelite"), escen, _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
+    f = backfill_desde_dossier("AAA", d, deuda_neta=1e9, acciones=100e6, precio=50.0, caja=5e8)
+    dd = f.to_dict()
+    for e in dd["escenarios"]:
+        e.pop("valor_memo", None)
+    g = Ficha.from_dict(dd)
+    assert all(e.valor_memo is None for e in g.escenarios)
+    assert g.puente.valor_accion == f.puente.valor_accion
+
+
+def test_deuda_del_inventario_citada_al_filing_no_bloquea():
+    # 2026-12-22 (caso S: convertible 2031 de $1.437M en el 10-Q de oct-26; el pack decía deuda $0). Si el instrumento
+    # cita el filing (accession / sec.gov), se usa la deuda mayor (como antes) pero queda como NOTA, no bloqueo.
+    class _I:
+        tipo = "convertible"; en_deuda_xbrl = True; principal = 1.4375e9
+        id = "conv_2031"; conversion_price = 90.0; potential_shares = 16e6; liq_preference = 0.0
+        strike = None; hedge_cap = None; mandatory = False
+        cita = "10-Q 3T FY27 accn 0001583708-26-000064, nota 7"
+    dossier = _Dossier(_Inv("satelite"),
+                       [_Esc("bear", 6e9, 7, 4, 0.3), _Esc("base", 8e9, 8, 4, 0.5), _Esc("bull", 10e9, 10, 4, 0.2)],
+                       _Fals("x", "2027-01-01"), dilucion_esperada_pct=0.0)
+    dossier.instrumentos = [_I()]
+    f = backfill_desde_dossier("S", dossier, deuda_neta=-1.95e9, acciones=347e6, precio=34.0, caja=1.95e9)
+    assert abs(f.deuda_neta - (1.4375e9 - 1.95e9)) < 1e6      # usa la del filing (la mayor) − caja
+    assert f.datos_conflicted is False and f.estado == "VIGENTE"
+    assert any("citan el filing" in n for n in f.notas_verificador)
 
 
 def test_persiste_todos_los_falsadores():

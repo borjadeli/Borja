@@ -63,6 +63,24 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
             pass
     conflicted = bool(feed_sh and xbrl_sh and abs(feed_sh - xbrl_sh) / max(feed_sh, xbrl_sh) > 0.25)
     motivos: list[str] = []   # POR QUÉ queda conflicted (viaja a la ficha → el PM lo ve; 2026-12-21)
+    notas_datos: list[str] = []   # reconciliaciones hechas que NO bloquean (viajan al PM como contexto)
+    # CLASES RECONCILIADAS (2026-12-22, caso SYM): si el conteo XBRL es la SUMA DE CLASES de la portada del último
+    # periódico y coincide (±3%) con market_cap/precio, el conteo está reconciliado por clase — que es justo lo que
+    # pedía la re-audit dual-class del 17-12. Entonces la divergencia con el feed (que reporta UNA sola clase) y el
+    # flag market_cap_no_reconcilia (que compara contra ese feed) están EXPLICADOS → no bloquean. SYM: A 130,8M +
+    # V-1 71,4M + V-3 403,6M = 605,7M vs implícito 606,3M (0,1%).
+    _mc_c = _val("market_cap")
+    _p_c = next((p for p in puntos if p.metric == "precio" and p.value is not None), None)
+    _impl_c = (_mc_c / _p_c.value if (_mc_c and _p_c and _p_c.value
+                                       and getattr(_p_c, "currency", "USD") in (None, "USD")) else None)
+    clases_ok = bool(xbrl_sh and xbrl_sh_pt is not None and _impl_c
+                     and "suma de clases" in (getattr(xbrl_sh_pt.source, "name", "") or "")
+                     and abs(_impl_c - xbrl_sh) / _impl_c <= 0.03)
+    if conflicted and clases_ok:
+        conflicted = False
+        notas_datos.append(f"conteo de acciones reconciliado por CLASE: portada {xbrl_sh/1e6:,.1f}M "
+                           f"({(getattr(xbrl_sh_pt, 'note', '') or '').split(' · ', 1)[-1]}) ≈ market cap/precio "
+                           f"{_impl_c/1e6:,.1f}M; el feed ({feed_sh/1e6:,.1f}M) reporta una sola clase → se usa la suma")
     if conflicted:
         motivos.append(f"acciones feed ({feed_sh/1e6:,.1f}M) vs XBRL ({xbrl_sh/1e6:,.1f}M) difieren >25%")
     # DIVERGENCIA EXTREMA (>3x): un split normal no mueve las acciones 3-8x → casi seguro es ERROR DE FEED
@@ -75,11 +93,21 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     # → datos_conflicted. IA2: la falta de reconciliación del equity debe BLOQUEAR la valuación/compra (caso GLXY).
     _duros = {"flag_balance_desactualizado", "flag_market_cap_no_reconcilia", "flag_market_cap_escala"}
     _flags = sorted({p.metric for p in puntos if p.metric in _duros})
-    if _flags:
+    if clases_ok and "flag_market_cap_no_reconcilia" in _flags:
+        _flags.remove("flag_market_cap_no_reconcilia")     # explicado por la reconciliación por clase (arriba)
+    # UN motivo por flag (2026-12-22): la ficha puede dar por reconciliado uno (p.ej. balance_desactualizado, si el
+    # deep ya leyó esos 8-K) sin tocar los demás.
+    for _fl in _flags:
         conflicted = True
-        motivos.append("flags del pack: " + ", ".join(_flags))
-    if feed_error_extremo:
-        acciones = xbrl_sh or feed_sh          # divergencia absurda → el feed es basura, confiar en el XBRL auditado
+        motivos.append(f"flags del pack: {_fl}")
+    # 8-K duros posteriores al XBRL, ESTRUCTURADOS ("fecha|accession") → la ficha chequea si el deep ya los cubrió.
+    _bal = next((p for p in puntos if p.metric == "flag_balance_desactualizado"), None)
+    balance_8k = [{"fecha": r.partition("|")[0], "accn": r.partition("|")[2]}
+                  for r in (getattr(_bal, "input_refs", None) or []) if "|" in r]
+    if feed_error_extremo or clases_ok:
+        # divergencia absurda → el feed es basura, confiar en el XBRL auditado; o conteo reconciliado por clase (SYM)
+        # → la suma de la portada es el total, aunque otro flag (p.ej. balance) deje la ficha conflicted.
+        acciones = xbrl_sh or feed_sh
     else:
         acciones = feed_sh if conflicted else (xbrl_sh or feed_sh)
     if not acciones:
@@ -132,6 +160,7 @@ def _datos_de_pack(ticker: str, *, as_of: date, cuello_fn=None) -> dict | None:
     conocido = max(knowns).isoformat() if knowns else None
     return {"acciones": acciones, "deuda_neta": deuda_neta, "caja": liquidez, "precio": precio,
             "datos_conflicted": conflicted, "motivos_conflicted": motivos,
+            "notas_datos": notas_datos, "balance_8k_posteriores": balance_8k,
             "cuello": (cuello_fn(ticker) if cuello_fn else None), "conocido_hasta": conocido,
             "cobertura": "PARCIAL" if "." in ticker else "FULL"}
 

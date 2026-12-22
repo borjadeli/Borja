@@ -977,9 +977,10 @@ def fuente_consistencia(ticker: str, as_of: date, puntos: list[DataPoint],
     src = Source(name="consistencia:v1", document_type="calculadora")
     out: list[DataPoint] = []
 
-    def flag(nombre: str, nota: str) -> None:
+    def flag(nombre: str, nota: str, refs: list[str] | None = None) -> None:
         out.append(DataPoint(entity=tk, metric=f"flag_{nombre}", value=1.0, unit="flag",
-                             kind=DataKind.DERIVED, estado="CONFLICTED", source=src, known_at=as_of, note=nota))
+                             kind=DataKind.DERIVED, estado="CONFLICTED", source=src, known_at=as_of, note=nota,
+                             input_refs=list(refs or [])))
 
     def _es_xbrl(p):
         return "xbrl" in (p.source.name or "").lower()
@@ -1062,9 +1063,12 @@ def fuente_consistencia(ticker: str, as_of: date, puntos: list[DataPoint],
                 posteriores.sort(reverse=True)
                 det = "; ".join(f"{d} ítems {sorted(i)} ({a})" for d, i, a in posteriores[:3])
                 if duros:   # 2.01/2.03/3.02 → el balance cambió (adquisición/deuda/emisión) → CONFLICTED (bloquea)
+                    # refs ESTRUCTURADAS "fecha|accession" de TODOS los 8-K duros (no solo los 3 del texto): la ficha
+                    # chequea si el deep ya los leyó y reconcilió (2026-12-22, caso MTZ) sin parsear la nota.
                     flag("balance_desactualizado",
                          f"hay 8-K material POSTERIOR al último XBRL ({ref}): {det} → la deuda/acciones del pack "
-                         f"pueden estar vencidas (adquisición/deuda/emisión fuera de companyfacts); RECONCILIAR antes de comprar")
+                         f"pueden estar vencidas (adquisición/deuda/emisión fuera de companyfacts); RECONCILIAR antes de comprar",
+                         refs=[f"{str(d)[:10]}|{a}" for d, i, a in posteriores if i & _ITEMS_8K_BALANCE_DURO])
                 else:       # solo 1.01 (acuerdo material amplio) → ADVISORY (no bloquea; precisión, scan 2026-11-17)
                     flag("balance_revisar",
                          f"hay 8-K 1.01 (acuerdo material) POSTERIOR al último XBRL ({ref}): {det} → puede o no "

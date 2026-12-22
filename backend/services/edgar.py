@@ -191,6 +191,32 @@ def _fetch_text(url: str, max_chars: int = 5_000_000) -> str | None:
     return (r.text or "")[:max_chars]
 
 
+def texto_documento_sec(url: str, max_chars: int = 3_000_000) -> str | None:
+    """Texto PLANO de un documento archivado en sec.gov (exhibit/filing), cacheado por URL. Solo sec.gov: el
+    Verificador lo usa para contrastar LITERAL un número central contra el documento que la empresa presentó ante la
+    SEC (2026-12-22, caso POET: MD&A trimestral en un 6-K, sin XBRL). None si no es sec.gov o si EDGAR falla."""
+    import hashlib
+    if not url or "sec.gov/" not in url.lower():
+        return None
+    key = f"doc_sec_v1_{hashlib.md5(url.encode('utf-8')).hexdigest()}"
+    cached = _cache_read(key)
+    if cached is not None:
+        return cached.get("texto") or None
+    try:
+        html = _fetch_text(url, max_chars=max_chars) or ""
+    except Exception as e:  # noqa: BLE001 — sin el documento el contraste simplemente no corre (fail-closed)
+        log.warning("texto_documento_sec(%s) falló: %s", url, e)
+        return None
+    txt = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", html)
+    txt = re.sub(r"<[^>]+>", " ", txt)
+    txt = (txt.replace("&#160;", " ").replace("&nbsp;", " ").replace("&#8217;", "'").replace("&rsquo;", "'")
+           .replace("&amp;", "&").replace("&#x2019;", "'"))
+    txt = re.sub(r"\s+", " ", txt).strip()
+    if txt:
+        _cache_write(key, {"url": url, "texto": txt})
+    return txt or None
+
+
 # ---------- Ticker → CIK ----------
 
 _ticker_map_cache: dict[str, str] | None = None

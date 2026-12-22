@@ -110,9 +110,10 @@ def _deep_real_nombre(ticker: str, *, ciego: bool = False) -> dict:
     # ESTRUCTURAL (por document_type, no "xbrl in source.name") + chequeo literal de las citas nativas, igual que el
     # orquestador (re-audit doc 101: este camino autónomo había quedado atrás).
     from backend.agentes.data_pack import ultimo_filing_periodico
+    from backend.services.edgar import texto_documento_sec
     verif = verificar(r.dossier, r.fuentes, pack={p.metric: p for p in pack.puntos},
                       ultimo_filing_periodico=ultimo_filing_periodico(pack.puntos), hoy=hoy,
-                      citas_nativas=getattr(r, "citas", None))
+                      citas_nativas=getattr(r, "citas", None), leer_doc=texto_documento_sec)
     costo += float(getattr(verif.meta, "cost_usd", 0.0) or 0.0)
     from backend.agentes.ficha_store import escribir_ficha_desde_dossier
     if verif.veredicto == "fail":     # FAIL → ROTA (r12 #5: ahora SÍ marca la ficha previa, no solo devuelve)

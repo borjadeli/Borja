@@ -127,6 +127,54 @@ def clase_por_url(url: str | None) -> str:
         return "company_statement"
     return "media_o_busqueda"
 
+# Contraste DOCUMENTAL (2026-12-22, caso POET): un número central cuya URL es un EX-99 en sec.gov cae como
+# company_statement (para un 8-K US, el EX-99.1 es el comunicado). Pero en un 6-K de un emisor extranjero el EX-99 suele
+# ser el MD&A o los estados financieros INTERMEDIOS — el reporte periódico que presentó ante la SEC, sin XBRL con qué
+# contrastarlo. Si el documento citado es un reporte financiero (≥2 marcas) y el número aparece TEXTUAL en él, el hecho
+# está contrastado contra lo que la empresa presentó al regulador → no es "central sin verificar". Lo marca como nota
+# (contrastado contra documento, no contra XBRL). Sin `leer_doc` (tests / caminos sin red) no corre → comportamiento previo.
+_RE_DOC_FINANCIERO = re.compile(r"(statements? of financial position|balance sheets?|condensed (consolidated )?interim"
+                                r"|three months ended|six months ended|nine months ended|management.?s discussion"
+                                r"|statements? of (income|operations|cash flows|comprehensive))", re.I)
+_ESCALA_MULT = {"": 1.0, "K": 1e3, "M": 1e6, "B": 1e9}
+
+
+def numero_en_documento(valor_num: float | None, escala: str | None, texto: str | None) -> str | None:
+    """La forma en que `valor_num` (en `escala`) aparece TEXTUAL en `texto`, o None. Prueba unidades, miles y
+    millones/miles de millones con separador de miles; exige ≥5 dígitos (una cifra corta aparece por azar) y bordes
+    numéricos (no matchea dentro de un número más largo). Pura."""
+    if valor_num is None or not texto:
+        return None
+    mult = _ESCALA_MULT.get((escala or "").strip().upper())
+    if mult is None:
+        return None
+    v = abs(float(valor_num)) * mult
+    variantes = {f"{round(v):,}", f"{round(v / 1e3):,}", f"{v / 1e6:,.1f}", f"{v / 1e6:,.2f}",
+                 f"{v / 1e9:,.2f}", f"{v / 1e9:,.3f}"}
+    for var in sorted(variantes, key=len, reverse=True):
+        if sum(ch.isdigit() for ch in var) < 5:
+            continue
+        if re.search(rf"(?<![\d.,]){re.escape(var)}(?!\d|[.,]\d)", texto):
+            return var
+    return None
+
+
+def contraste_documental(claim, leer_doc: Callable[[str], str | None] | None) -> str | None:
+    """Detalle si el número del claim aparece TEXTUAL en un reporte financiero archivado en sec.gov; None si no se
+    pudo contrastar (sin lector, URL fuera de sec.gov, documento no financiero, número ausente o error de red)."""
+    url = getattr(claim, "source_url", None) or ""
+    if leer_doc is None or getattr(claim, "valor_num", None) is None or "sec.gov/" not in url.lower():
+        return None
+    try:
+        texto = leer_doc(url)
+    except Exception:  # noqa: BLE001 — sin documento no hay contraste (queda como antes: sin verificar)
+        return None
+    if not texto or len({m.group(0).lower() for m in _RE_DOC_FINANCIERO.finditer(texto[:400_000])}) < 2:
+        return None
+    var = numero_en_documento(claim.valor_num, getattr(claim, "escala", ""), texto)
+    return f"'{var}' textual en {url.rsplit('/', 1)[-1]}" if var else None
+
+
 def evalua_vara_falsador(falsador) -> str | None:
     """D2 (doc 74): motivo de REVIEW si el falsador es autorreferencial / infalsable; None si está bien. Una
     excepción fundamentada (`no_aplica` + razón) se permite (IA1: no todo sector tiene benchmark limpio)."""
@@ -306,7 +354,8 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
               hoy: date | None = None, delta_sin_web: bool = False,
               citas_nativas: list[dict] | None = None,
               consistencia_fn: Callable[[Dossier], tuple[str | None, list[str], AgentMeta | None]] | None = None,
-              model: str = "claude-sonnet-5-5") -> VerificationReport:
+              model: str = "claude-sonnet-5-5",
+              leer_doc: Callable[[str], str | None] | None = None) -> VerificationReport:
     hoy = hoy or date.today()
     trazables = set(fuentes) | set(hechos_store or [])
     central = set(dossier.tesis_claims_soporte)
@@ -398,9 +447,19 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
         # por filing" tiene que ser comprobable — matchear nuestro XBRL (±2%) o citar fuente primaria regulatoria.
         # Si lleva número pero no matchea ni es primaria (y no contradice, que ya es FAIL aparte), la confirmación
         # no es verificable → no es un hecho (caso MKSI: caja declarada ≠ caja del 8-K). No juzga la tesis.
+        # 2026-12-22: contraste DOCUMENTAL (número textual en el reporte presentado en sec.gov) — se calcula una vez
+        # por claim y solo si hace falta (sin XBRL que lo confirme y fuente no primaria); ver `contraste_documental`.
+        doc_ok = None
+        if (c.valor_num is not None and clase != "primaria_regulatoria"
+                and (es_central or c.verification == "confirmed_by_filing")
+                and not (contraste is not None and (contraste.ok or contraste.contradice))):
+            doc_ok = contraste_documental(c, leer_doc)
+            if doc_ok:
+                notas.append(f"{'central' if es_central else 'no-central'} {c.claim_id}: contrastado contra el "
+                             f"documento presentado en la SEC ({doc_ok}) — no contra XBRL")
         if (c.verification == "confirmed_by_filing" and c.valor_num is not None
                 and not (contraste is not None and (contraste.ok or contraste.contradice))
-                and clase != "primaria_regulatoria"):
+                and clase != "primaria_regulatoria" and not doc_ok):
             confirmed_sin_respaldo.append((c.claim_id, es_central))
 
         if contraste is not None and contraste.contradice:          # el número CONTRADICE el XBRL
@@ -430,7 +489,7 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
             # Refinamiento IA2: si ese central lleva un NÚMERO (ingresos/caja/deuda/acciones) y no se pudo contrastar
             # contra XBRL, es un hecho central no verificable → la ficha no debe salir VIGENTE (caso SHMD: ingresos
             # FY de una fuente secundaria/errada). Sigue sin bloquear el veredicto (pasa con observación).
-            if c.valor_num is not None:
+            if c.valor_num is not None and not doc_ok:
                 central_num_sin_verif = True
 
         # 1d — vigencia: un DATO FINANCIERO central (lleva `ref_metrica`) cuya fuente es ANTERIOR al último

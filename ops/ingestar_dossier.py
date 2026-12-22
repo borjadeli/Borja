@@ -40,9 +40,12 @@ def _verificar_contra_pack(dossier: Dossier, fuentes: list[str], pack, hoy: date
     # Fix B (auditoría IA1+IA2 2026-12-17): PARIDAD goteo↔BORJA. El pipeline real pasa `citas_nativas` (de
     # web_search) al Verificador para el chequeo literal P1.2; el goteo debe pasar las SUYAS (los fragmentos reales
     # que trajo la investigación) para verificar IGUAL. Sin citas → el chequeo literal queda permisivo (se marca).
+    from backend.services.edgar import texto_documento_sec
+    # 2026-12-22 (caso POET): lector de documentos de sec.gov → el Verificador contrasta TEXTUAL un número central
+    # contra el reporte que la empresa presentó (MD&A/estados de un 6-K) cuando no hay XBRL con qué contrastarlo.
     return verificar(dossier, fuentes, pack={p.metric: p for p in pack.puntos},
                      ultimo_filing_periodico=ultimo_filing_periodico(pack.puntos), hoy=hoy,
-                     citas_nativas=citas)
+                     citas_nativas=citas, leer_doc=texto_documento_sec)
 
 
 def _cerrar_en_cola(ticker: str, res: dict, queue=None) -> list[str]:

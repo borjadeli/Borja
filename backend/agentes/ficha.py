@@ -25,7 +25,8 @@ no puede valer menos que cero (responsabilidad limitada). Con todos los flujos e
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+import re
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date, timedelta
 
 # Política por clase (hurdles/pisos), aprobada por el operador 2026-11-12 (doc 80 §3). Se puede pasar desde el
@@ -65,6 +66,10 @@ class EscenarioF:
     shares_converted: float = 0.0      # acciones emitidas por conversión de instrumentos (F2)
     senior_claims: float = 0.0         # K: claims senior al común que NO están en la deuda (preferidas, F2)
     dilucion_sbc: float | None = None  # dilución SBC específica del escenario (None → usa la de la ficha)
+    # Valor por acción que el Analista calculó en el MEMO (COMPROMISOS), SOLO cuando difiere >5% del puente
+    # (2026-12-22, operador: "que no quede en revisión por algo concreto"). Es un TOPE: el puente usa el MENOR de los
+    # dos → la ficha nunca valúa más optimista que el propio memo (lectura conservadora), sin bloquearla. None = sin tope.
+    valor_memo: float | None = None
 
 
 @dataclass
@@ -360,6 +365,9 @@ def _por_nombre(escenarios: list[EscenarioF], *, deuda_neta, acciones, dilucion_
         else:
             v = valor_accion(e, deuda_neta=deuda_neta, acciones=acciones, dilucion_total=dilucion_total)
         if v is not None:
+            vm = getattr(e, "valor_memo", None)
+            if vm is not None and vm >= 0:
+                v = min(v, vm)          # lectura conservadora: nunca más optimista que el memo del Analista
             out[e.nombre] = round(v, 4)
     return out
 
@@ -367,11 +375,13 @@ def _por_nombre(escenarios: list[EscenarioF], *, deuda_neta, acciones, dilucion_
 def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: float, acciones: float,
                     dilucion_total: float, clase: str,
                     hurdles=None, pisos=None, hurdle_min: float = HURDLE_MIN_DEFAULT,
-                    bull_min_especulativa: float = 5.0, instrumentos: list["Instrumento"] | None = None
+                    bull_min_especulativa: float = 5.0, instrumentos: list["Instrumento"] | None = None,
+                    valores_override: dict[str, float] | None = None
                     ) -> tuple[Puente, Gatillos, Latido] | None:
     """Corazón del reloj rápido: de los escenarios (reloj lento) + el precio de hoy → puente, zonas y latido.
     Puro. None si faltan insumos (precio/acciones/escenarios). `clase` elige hurdle y piso. `instrumentos` (F2):
-    inventario que el resolver aplica por escenario (converts/preferidas/warrants)."""
+    inventario que el resolver aplica por escenario (converts/preferidas/warrants). `valores_override` (solo para
+    INFORMAR, p.ej. "¿qué zona daría el memo?"): reemplaza el valor por acción de esos escenarios."""
     hurdles = hurdles or HURDLES_DEFAULT
     pisos = pisos or PISOS_DEFAULT
     vivos = [e for e in escenarios if e and e.metrica_terminal is not None and e.multiplo_salida is not None
@@ -380,6 +390,8 @@ def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: 
         return None
     por = _por_nombre(vivos, deuda_neta=deuda_neta, acciones=acciones, dilucion_total=dilucion_total,
                       instrumentos=instrumentos)
+    if valores_override:
+        por.update({k: round(float(v), 4) for k, v in valores_override.items() if k in por and v is not None})
     if not por:
         return None
     suma_prob = sum(max(0.0, e.prob) for e in vivos) or 1.0
@@ -461,13 +473,19 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
     """Aplica UNA vez los `ajustes_balance` del Analista a la foto de HOY (auditoría tanda 2, punto 1):
     caja_no_disponible → +deuda neta, −caja · caja_adicional → −deuda neta, +caja, +acciones · pasivo_tipo_deuda →
     +deuda neta. NO se aplica: (a) un ajuste que SUBE el valor sin fuente trazable (`rechazados`, del Verificador);
-    (b) caja no disponible que en total SUPERA la caja del pack (no puede haber más caja retenida que caja: error de
-    escala → no se ajusta, se marca para reconciliar). Devuelve (deuda_neta, acciones, caja, registro, motivos)."""
+    (b) caja no disponible que en total supera 10× la caja del pack (error de ESCALA: órdenes de magnitud → no se
+    ajusta, se marca para reconciliar). Devuelve (deuda_neta, acciones, caja, registro, motivos).
+
+    2026-12-22 (caso VST): salidas de caja POSTERIORES al balance (una adquisición pagada, una preferida redimida)
+    pueden superar la caja del pack sin ser un error — el excedente se pagó con deuda (revolver/deuda nueva). Antes el
+    umbral era 1,05× y se rechazaba todo (VST: $4.200M vs caja $2.743M) → ficha EN_REVISION. Ahora se aplica: la deuda
+    neta sube por el total (mismo efecto que pagar con caja + deuda), la caja queda en 0 y el registro lo explica."""
     aj = list(getattr(dossier, "ajustes_balance", None) or [])
     rech = set(rechazados or [])
     no_disp = sum(max(0.0, float(getattr(a, "monto_usd", 0.0) or 0.0)) for a in aj
                   if getattr(a, "tipo", "") == "caja_no_disponible")
-    escala_mala = caja is not None and no_disp > max(0.0, caja) * 1.05 + 1.0
+    escala_mala = caja is not None and no_disp > max(0.0, caja) * 10.0 + 1.0
+    caja0 = caja
     registro: list[dict] = []
     motivos: list[str] = []
     for i, a in enumerate(aj):
@@ -481,7 +499,7 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
         elif i in rech:
             aplicado, motivo = False, "sube el valor sin respaldo verificable (Verificador)"
         elif tipo == "caja_no_disponible" and escala_mala:
-            aplicado, motivo = False, "la caja no disponible total supera la caja del pack (probable error de escala)"
+            aplicado, motivo = False, "la caja no disponible total supera 10× la caja del pack (probable error de escala)"
         if aplicado:
             if tipo == "caja_no_disponible":
                 deuda_neta += monto
@@ -496,9 +514,27 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
                          "acciones": acc_extra, "aplicado": aplicado, "motivo": motivo,
                          "source_url": getattr(a, "source_url", None)})
     if escala_mala:
-        motivos.append(f"caja no disponible declarada (${no_disp / 1e6:,.0f}M) mayor que la caja del pack "
+        motivos.append(f"caja no disponible declarada (${no_disp / 1e6:,.0f}M) más de 10× la caja del pack "
                        f"(${(caja or 0.0) / 1e6:,.0f}M) → no se aplicó; reconciliar la escala")
+    elif caja is not None and caja < 0 and caja0 is not None and caja0 >= 0 and no_disp > 0:
+        # salidas de caja post-balance mayores que la caja: el excedente se financió con deuda. La deuda neta ya subió
+        # por el total (arriba); la caja no puede quedar negativa → 0. Se deja la explicación en el registro.
+        excedente = -caja
+        caja = 0.0
+        for r in registro:
+            if r["tipo"] == "caja_no_disponible" and r["aplicado"]:
+                r["nota"] = (f"las salidas de caja declaradas (${no_disp / 1e6:,.0f}M) superan la caja del pack: el "
+                             f"excedente (${excedente / 1e6:,.0f}M) se financió con deuda → entra como deuda neta")
     return deuda_neta, acciones, caja, registro, motivos
+
+
+_RE_ACCN = re.compile(r"\b\d{10}-?\d{2}-?\d{6}\b")
+
+
+def _cita_es_filing(cita: str | None) -> bool:
+    """¿La cita apunta a un filing concreto? (accession number o URL de sec.gov). Pura."""
+    c = (cita or "").lower()
+    return bool(c) and ("sec.gov" in c or bool(_RE_ACCN.search(c)))
 
 
 def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones: float, precio: float | None,
@@ -512,6 +548,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     reloj rápido = calculado con el precio actual. `dossier` = schemas.Dossier (o stub con los mismos campos)."""
     hoy = hoy or date.today()
     motivos: list[str] = list(motivos_datos or [])
+    notas_backfill: list[str] = []    # observaciones que NO bloquean (viajan al PM en notas_verificador)
     if datos_conflicted and not motivos:
         motivos.append("datos del pack no reconciliados (motivo no detallado por el caller)")
     inv = getattr(dossier, "invertibilidad", None)
@@ -575,9 +612,21 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                     if i.en_deuda_xbrl and i.tipo in ("term_debt", "convertible", "convertible_preferred"))
         if d_inv > 0 and d_inv > d_pack_gross * 1.20:
             deuda_neta = d_inv - caja
-            datos_conflicted = True
-            motivos.append(f"deuda del inventario del Analista (${d_inv/1e6:,.0f}M) >20% sobre la del pack "
-                           f"(${d_pack_gross/1e6:,.0f}M) → se usó la mayor; reconciliar")
+            # 2026-12-22 (caso S: convertible 2031 de $1.437M del 10-Q de oct-26; el pack decía deuda $0): si TODOS
+            # los instrumentos de deuda del inventario citan un FILING (accession o sec.gov), el filing manda sobre el
+            # pack → se usa la mayor (como antes, conservador) y queda como NOTA, no como bloqueo. Sin cita a filing
+            # sigue siendo conflicted (no sabemos de dónde salió el número).
+            _deuda_inv = [i for i in instrumentos
+                          if i.en_deuda_xbrl and i.tipo in ("term_debt", "convertible", "convertible_preferred")]
+            if all(_cita_es_filing(getattr(i, "cita", None)) for i in _deuda_inv):
+                notas_backfill.append(
+                    f"deuda del inventario del Analista (${d_inv/1e6:,.0f}M) >20% sobre la del pack "
+                    f"(${d_pack_gross/1e6:,.0f}M): los instrumentos citan el filing → se usó la del filing (la mayor, "
+                    f"conservadora); el pack estaba atrasado")
+            else:
+                datos_conflicted = True
+                motivos.append(f"deuda del inventario del Analista (${d_inv/1e6:,.0f}M) >20% sobre la del pack "
+                               f"(${d_pack_gross/1e6:,.0f}M) → se usó la mayor; reconciliar")
     # auditoría tanda 2 (punto 1): ajustes EXPLÍCITOS del balance inicial (fuera del FCF), aplicados una vez, después
     # de la reconciliación de deuda (que razona sobre la deuda del pack) y antes del puente.
     deuda_neta, acciones, caja, ajustes_reg, _mot_aj = aplicar_ajustes_balance(
@@ -585,6 +634,7 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
     if _mot_aj:
         datos_conflicted = True
         motivos.extend(_mot_aj)
+    notas_backfill.extend(dict.fromkeys(r["nota"] for r in ajustes_reg if r.get("nota")))   # una sola vez
     # P0.3 (doc 101): si el memo del Turno 1 se truncó o no cerró COMPROMISOS, los campos estructurados pueden no
     # reflejar el análisis completo → la ficha NO debe figurar como valuación limpia/comprable. Cae en el carril
     # datos_conflicted (nace EN_REVISION, el packet la marca "NO entrada", el candado la excluye de comprable).
@@ -651,50 +701,118 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
             "clasificación de invertibilidad AUSENTE: el Analista no fundamentó core/satélite/especulativa/watchlist "
             "→ ficha NO VIGENTE hasta clasificar (no se asume la más restrictiva en silencio); el gatillo de compra "
             "no es confiable mientras falte la clase (C1, auditoría IA1+IA2)"]
+    if notas_backfill:
+        ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + notas_backfill
     if precio is not None:
         recalcular(ficha, precio=precio, deuda_neta=deuda_neta, acciones=acciones, **pol)
-        # IA2 §2 (re-audit): ¿el puente determinista reproduce el valor por acción que el Analista calculó en
-        # COMPROMISOS? Si difieren >5% en algún escenario, la extracción perdió un flujo (dilución/FCF/recompra) o los
-        # datos no cuadran (acciones/deuda) → conflicted (no una valuación limpia). Opt-in: solo si el Analista lo emitió.
-        va = getattr(getattr(ficha, "puente", None), "valor_accion", None) or {}
-        # DENOMINADOR (IA2 r3): dividir por el MEMO (no por el máximo, que diluía el caso MKSI a 4,9%), con piso = 1%
-        # del precio → cubre el valor-cero sin diluir sub-$1 (pre-revenue). vm=None sigue sin evaluar.
-        peor = None   # escenario con el puente MÁS por DEBAJO del memo (para una sola nota, no spamear)
-        for e in (getattr(dossier, "escenarios", None) or []):
-            vm, vb = getattr(e, "valor_accion_memo", None), va.get(getattr(e, "nombre", None))
-            if vm is None or vb is None:
-                continue
-            gap = (vb - vm) / max(abs(vm), precio * 0.01)
-            # ASIMETRÍA OPTIMISTA: el puente sale MÁS OPTIMISTA que el memo (vb > vm) → valuación inflada (caso MKSI
-            # bull $416,5 vs $396) → BLOQUEA (no comprable hasta reconciliar).
-            if gap > 0.05:
-                ficha.datos_conflicted = True
-                ficha.estado = "EN_REVISION"
-                ficha.motivos_revision = list(ficha.motivos_revision) + [
-                    f"puente↔memo ('{getattr(e, 'nombre', '?')}'): el puente valúa {gap * 100:.0f}% POR ENCIMA del "
-                    f"memo (${vb:.2f} vs ${vm:.2f}) → valuación posiblemente inflada; reconciliar"]
-                peor = None
-                break
-            # pesimista: el puente queda MÁS por DEBAJO del memo (vb < vm) → candidato a la nota + bloqueo (abajo).
-            if gap < -0.05 and (peor is None or gap < peor[0]):
-                peor = (gap, getattr(e, "nombre", "?"), vb, vm)
-        if peor is not None:
-            # C3 (auditoría IA1+IA2, 2026-12-17): chequeo SIMÉTRICO de verdad. Antes un puente MÁS PESIMISTA que el
-            # memo solo AVISABA y entregaba la zona (RECORTE/SALIDA) como confiable → el PM podía actuar una zona
-            # ESPURIA (caso LMND/MKSI: la extracción perdió el FCF/flujo → puente deflactado). Ahora marca
-            # datos_conflicted igual que el caso optimista: EN_REVISION (no comprable) + auto-revalidación que
-            # reconcilia la extracción, y surfacea LAS DOS cifras (memo y puente). La zona queda INDETERMINADA
-            # (no actuar a ciegas) hasta reconciliar — el motivo exacto se ve en el re-deep.
-            ficha.datos_conflicted = True
-            ficha.estado = "EN_REVISION"
-            ficha.motivos_revision = list(ficha.motivos_revision) + [
-                f"puente↔memo ('{peor[1]}'): el puente valúa {abs(peor[0]) * 100:.0f}% POR DEBAJO del memo "
-                f"(${peor[2]:.2f} vs ${peor[3]:.2f}) → zona indeterminada hasta reconciliar"]
-            ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
-                f"puente↔memo ('{peor[1]}'): el puente valúa {abs(peor[0]) * 100:.0f}% por DEBAJO del memo "
-                f"(${peor[2]:.2f} vs ${peor[3]:.2f}) — la extracción perdió un insumo (FCF/flujo/dilución); "
-                f"zona INDETERMINADA (no actuar) hasta reconciliar"]
+        _reconciliar_puente_memo(ficha, dossier, precio=precio, **pol)
     return ficha
+
+
+def balance_cubierto_por_deep(dossier, eventos: list[dict], *, hoy: date | None = None) -> tuple[bool, str | None]:
+    """¿El deep ya leyó y reconcilió los 8-K duros (2.01/2.03/3.02) posteriores al último XBRL? (2026-12-22, caso MTZ)
+
+    El flag `balance_desactualizado` del pack avisa que la deuda/acciones de companyfacts pueden estar vencidas. Pero
+    si el deep es POSTERIOR a esos 8-K y los cita (accession en cualquier fuente/cita/memo, o la fecha del 8-K junto
+    a "8-K" en el memo — el barrido de eventos materiales se los da al Analista con "citar o descartar"), el balance
+    YA lo reconcilió el Analista (p.ej. con un `ajuste_balance` por la deuda nueva) → el pack atrasado no bloquea.
+    Pura. Devuelve (cubierto, detalle para el PM)."""
+    eventos = [e for e in (eventos or []) if e.get("fecha")]
+    if not eventos:
+        return False, None
+    fdeep = _fecha_investigacion(dossier, hoy or date.today())
+    memo = getattr(dossier, "memo", None) or ""
+    fuentes = [getattr(c, "source_url", None) for c in (getattr(dossier, "claims", None) or [])]
+    fuentes += [getattr(a, "source_url", None) for a in (getattr(dossier, "ajustes_balance", None) or [])]
+    fuentes += [getattr(i, "cita", None) for i in (getattr(dossier, "instrumentos", None) or [])]
+    corpus = " ".join(str(x) for x in fuentes if x) + " " + memo
+
+    def _cubierto(ev: dict) -> bool:
+        if str(ev["fecha"])[:10] > str(fdeep)[:10]:
+            return False                                 # el deep es ANTERIOR al 8-K: no pudo verlo
+        accn = (ev.get("accn") or "").strip()
+        if accn and (accn in corpus or accn.replace("-", "") in corpus):
+            return True
+        f = str(ev["fecha"])[:10]
+        for m in re.finditer(re.escape(f), memo):
+            if "8-K" in memo[max(0, m.start() - 60):m.end() + 20]:
+                return True
+        return False
+
+    faltan = [e for e in eventos if not _cubierto(e)]
+    if faltan:
+        return False, None
+    fechas = ", ".join(sorted({str(e["fecha"])[:10] for e in eventos}))
+    return True, (f"balance: el pack tiene 8-K posteriores a su último XBRL ({fechas}), pero el deep del {fdeep} los "
+                  f"leyó y los reconcilió (citados en el memo/fuentes; ver ajustes de balance) → no bloquea")
+
+
+# --------------------------------------------------------------------------- puente ↔ memo (2026-12-22)
+
+_TOL_PUENTE_MEMO = 0.05          # diferencia que se considera material (igual que el chequeo IA2 §2 original)
+_RATIO_NO_COMPARABLE = 3.0       # base del puente vs base del memo más de 3× aparte → otra escala/moneda, no comparables
+
+
+def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> None:
+    """¿El puente determinista reproduce el valor por acción que el Analista calculó en el memo (COMPROMISOS)?
+
+    Historia: IA2 §2 marcaba conflicted (EN_REVISION) si difería >5% en algún escenario; C3 (IA1+IA2 2026-12-17) lo
+    hizo simétrico. Resultado: 6 de 10 fichas EN_REVISION el 2026-12-22 por diferencias que NO cambiaban ninguna
+    decisión, y la única salida era un deep nuevo. Directiva del operador (2026-12-22): lo concreto se arregla sin deep.
+
+    Ahora: en cada escenario que difiere >5%, el valor del memo queda como TOPE (`EscenarioF.valor_memo`) → la ficha
+    valúa con el MENOR de los dos (nunca más optimista que el propio memo, también en el recálculo diario) y NO se
+    bloquea. Al PM le llegan las dos cifras y la zona según cada lectura (conservadora / solo puente / solo memo), para
+    que juzgue. Solo bloquea si NO son comparables (la base difiere >3×: escala o moneda del memo) — ahí ningún número
+    es confiable. Muta `ficha` (escenarios, puente, notas). Opt-in: solo si el Analista emitió valor_accion_memo."""
+    va = dict(getattr(getattr(ficha, "puente", None), "valor_accion", None) or {})
+    memo = {getattr(e, "nombre", None): getattr(e, "valor_accion_memo", None)
+            for e in (getattr(dossier, "escenarios", None) or [])}
+    memo = {k: float(v) for k, v in memo.items() if k in va and v is not None}
+    if not memo:
+        return
+    ref = "base" if "base" in memo else sorted(memo)[0]
+    vb, vm = va[ref], memo[ref]
+    if vb > 0 and vm > 0 and max(vb / vm, vm / vb) > _RATIO_NO_COMPARABLE:
+        ficha.datos_conflicted = True
+        ficha.estado = "EN_REVISION"
+        ficha.motivos_revision = list(ficha.motivos_revision) + [
+            f"puente y memo NO comparables (escenario {ref}: puente ${vb:,.2f} vs memo ${vm:,.2f}, "
+            f"×{max(vb / vm, vm / vb):.1f}) → ¿escala o moneda del valor del memo? reconciliar re-extrayendo del memo"]
+        return
+    difieren: dict[str, tuple[float, float, float]] = {}
+    for e in ficha.escenarios:
+        if e.nombre not in memo:
+            continue
+        gap = (va[e.nombre] - memo[e.nombre]) / max(abs(memo[e.nombre]), precio * 0.01)
+        if abs(gap) > _TOL_PUENTE_MEMO:
+            difieren[e.nombre] = (gap, va[e.nombre], memo[e.nombre])
+            e.valor_memo = memo[e.nombre]
+    if not difieren:
+        return
+    p_solo, z_solo = ficha.puente, (ficha.latido.zona if ficha.latido else None)
+    recalcular(ficha, precio=precio, **pol)                       # lectura conservadora = la que queda en la ficha
+    p_cons, z_cons = ficha.puente, (ficha.latido.zona if ficha.latido else None)
+    r_memo = calcular_puente([replace(e, valor_memo=None) for e in ficha.escenarios], precio=precio,
+                             deuda_neta=ficha.deuda_neta, acciones=ficha.acciones, dilucion_total=ficha.dilucion_total,
+                             clase=ficha.clase_d4, instrumentos=ficha.instrumentos, valores_override=memo, **pol)
+    z_memo = r_memo[2].zona if r_memo else None
+
+    def _ret(p) -> str:
+        return f"{p.retorno_esperado:.1%}" if p is not None and p.retorno_esperado is not None else "—"
+
+    orden = ("bull", "base", "bear")
+    det = ", ".join(f"{n} {difieren[n][0]:+.0%} (puente ${difieren[n][1]:,.2f} vs memo ${difieren[n][2]:,.2f})"
+                    for n in sorted(difieren, key=lambda x: orden.index(x) if x in orden else 9))
+    zonas = (f"zona {z_cons} (retorno esperado {_ret(p_cons)}) con la lectura conservadora · solo puente: {z_solo} "
+             f"({_ret(p_solo)}) · solo memo: {z_memo} ({_ret(r_memo[0] if r_memo else None)})")
+    if len({z for z in (z_cons, z_solo, z_memo) if z}) > 1:
+        zonas += " — la zona CAMBIA según la lectura: juzgá con las dos cifras; conviene re-extraer del memo"
+    else:
+        zonas += " — la diferencia no cambia la zona"
+    ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
+        f"puente↔memo: el puente difiere >5% del valor del memo en {det} → la ficha valúa cada escenario con el MENOR "
+        f"de los dos (nunca más optimista que el memo); posible insumo perdido o duplicado en la extracción", zonas]
 
 
 def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, acciones: float | None = None,

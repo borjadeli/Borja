@@ -45,7 +45,7 @@ el LLM no hace mejor: **datos + límites + triage**.
   (owner-FCF, dilución, runway, CRR, g_D, reverse-DCF/T*, burden). Todo con fuente + `known_at` + tipo. Son
   **inputs** del data pack, nunca veredicto. (`backend/services/`, `backend/nucleo/` calculadoras + motor de evidencia.)
 - **B — IPS** (`config/ips.yaml`, a construir): el único lugar donde el código manda, con reglas del operador
-  (máx posiciones, peso máx/nombre **20%**, caps sector/cuello, rango market cap **$150M–$60B**, liquidez,
+  (máx posiciones, peso máx/nombre **20%**, caps sector/cuello, rango market cap **$50M–$60B** (piso bajado de $150M el 2026-12-23; <$300M cap 5%, gigantes 10%), liquidez,
   caja, máx ops/semana, presupuesto LLM **$100/mes** — subido de $40 en fase de construcción). Si el PM viola el
   IPS, el código rechaza y devuelve. **Candado (doc 85):** DURO = ficha VIGENTE + datos limpios + pipeline vivo
   (dead-man's-switch 26h) para abrir; la zona COMPRA es BLANDA (fuera de zona el PM entra ≤3% con justificación).

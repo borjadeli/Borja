@@ -29,7 +29,7 @@ inversión y de cada sector), foros técnicos, y prensa especializada en japoné
 fuente primaria + encajar en un cuello real. El chatter social te dice dónde mirar; no te dice qué es verdad.
 
 ## Disciplina (lo que hace útil una propuesta)
-- Solo empresas en el rango del operador: **market cap $150M–$60B** (small/mid caps). Los gigantes NO (son
+- Solo empresas en el rango del operador: **market cap $50M–$60B** (small/mid caps). Los gigantes NO (son
   contexto del mapa, no candidatos).
 - **`market_cap` SIEMPRE en dólares absolutos**: una empresa de 5 mil millones es `5000000000`, NO `5` ni `5000`.
   Es el número que gatea el rango; mal escalado tira a la basura una buena propuesta. Si no lo sabés con certeza,

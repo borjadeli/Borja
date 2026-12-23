@@ -34,7 +34,7 @@ UNIV_PATH = _SEED / "universe" / "companies.yaml"
 # ② (auditoría): el rango de cap y la whitelist de jurisdicciones salen de la REGLA ÚNICA (ingreso/universo) —
 # así el import, el gate y el discovery comparten la misma política en vez de tenerla cada uno por su lado.
 from backend.ingreso.universo import JURISDICCIONES_PERMITIDAS, MAX_MARKET_CAP, MIN_MARKET_CAP
-CAP_MIN = MIN_MARKET_CAP         # $150M
+CAP_MIN = MIN_MARKET_CAP         # $50M (= ips.yaml)
 CAP_MAX = MAX_MARKET_CAP         # $60B
 
 

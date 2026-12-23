@@ -26,7 +26,7 @@ def session() -> Session:
 
 @pytest.fixture
 def ips() -> IPS:
-    return IPS.cargar()   # config/ips.yaml real (peso_max 20%, mcap $150M-$60B)
+    return IPS.cargar()   # config/ips.yaml real (peso_max 20%, mcap $50M-$60B)
 
 
 def _ctx(mcap: float, adv: float | None = None) -> ContextoTicker:
@@ -96,11 +96,11 @@ def test_rechazo_gigante_sobre_cap_tipo_goog(session, ips):
 
 
 def test_rechazo_fuera_de_rango_mcap(session, ips):
-    """Nombre sub-$150M (debajo del piso de market cap) → market_cap_rango, el camino fuera-de-universo puro."""
+    """Nombre sub-$50M (debajo del piso de market cap) → market_cap_rango, el camino fuera-de-universo puro."""
     cl.depositar_control(session, "opus_solo", 100_000.0, date(2026, 1, 1))
     res = cl.aplicar_objetivo(
         session, "opus_solo", pesos_objetivo={"NANO": 0.05},
-        precios={"NANO": 3.0}, contexto={"NANO": _ctx(50e6)},   # $50M < $150M
+        precios={"NANO": 3.0}, contexto={"NANO": _ctx(30e6)},   # $30M < $50M
         ips=ips, fecha=date(2026, 1, 2))
     assert ("NANO", "market_cap_rango") in [(t, r) for t, r, _ in res["rechazos"]]
     assert res["fills"] == []

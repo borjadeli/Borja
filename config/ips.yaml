@@ -78,6 +78,8 @@ cupo_gigantes: 2               # gigantes (>market_cap_max) que CAYERON fuerte �
                                #   (el puente confirma si están baratos). doc 76 + decisión operador
 gigantes_comprables: true      # r6 #6 (decisión operador): un gigante analizado SÍ se puede comprar en el paper
 peso_max_gigante: 0.10         #   pero con cap propio del 10% (vs 20% normal) — "los grandes, si están baratos"
+micro_cap_usd: 300000000       # carril MICRO (operador 2026-12-23, al bajar el piso a $50M): debajo de $300M de market cap
+peso_max_micro: 0.05           #   el nombre lleva cap propio del 5% (espejo de las gigantes). Límite, no size: el PM sizea abajo
 pre_earnings_top_n: 3          # earnings próximo → deep solo para posiciones + los N mejores candidatos
                                #   (por prioridad de cuello); el resto espera el dato (post-earnings)
 dias_earnings_proximo: 10      # "earnings próximo" = a <= N días del evento estimado
@@ -85,7 +87,9 @@ dias_earnings_proximo: 10      # "earnings próximo" = a <= N días del evento e
 # --- Admisibilidad del universo ---
 universo_max: 500                   # 160→500 (operador 2026-11-27): headroom para las altas del operador. Al llenarse,
                                     #   una alta de discovery ARCHIVA al peor no-posición (reemplazo directo; nada espera afuera)
-market_cap_min_usd: 150000000       # $150M
+market_cap_min_usd: 50000000        # $50M — bajado de $150M (operador 2026-12-23): el piso nació (doc 52) junto a un
+                                    #   ADV mín de $3M ya retirado; la liquidez la cubre pct_adv_max. Debajo de $50M el
+                                    #   ADV suele ser ~0 y los datos no alcanzan. Debe coincidir con ingreso/universo.py.
 market_cap_max_usd: 60000000000     # $60B
 adv_min_usd: 0                      # LIQUIDEZ NO ES FILTRO (decisión del operador: entra con poco capital).
                                     #   El pct_adv_max de abajo igual evita tomar una posición mayor que lo

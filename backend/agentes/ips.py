@@ -38,6 +38,31 @@ class Violacion:
     tipo: str                # "local_simple" | "agregada"
 
 
+def fuera_de_banda(market_cap: float | None, cfg: dict) -> bool:
+    """¿El market cap (USD) queda fuera de la banda ADMISIBLE del IPS? Debajo del piso SIEMPRE; arriba del techo solo
+    si el carril de gigantes está apagado (r6 #6). Sin dato → False (lo decide quien llama; el IPS no inventa)."""
+    if market_cap is None:
+        return False
+    mc_min = float(cfg.get("market_cap_min_usd", 0))
+    mc_max = float(cfg.get("market_cap_max_usd", 1e18))
+    return market_cap < mc_min or (market_cap > mc_max and not bool(cfg.get("gigantes_comprables", False)))
+
+
+def tope_por_tamano(market_cap: float | None, cfg: dict) -> tuple[float, str]:
+    """Techo de peso por nombre según su TAMAÑO → (tope, etiqueta). Es un LÍMITE del operador, no un size: el PM
+    sizea libre debajo. gigante (>techo, carril on) → `peso_max_gigante` (10%); micro (< `micro_cap_usd`) →
+    `peso_max_micro` (5%, operador 2026-12-23: el piso bajó a $50M y las chicas llevan cap propio, espejo de las
+    gigantes); resto → `peso_max_nombre` (20%). Sin market cap → el general."""
+    peso_max = float(cfg.get("peso_max_nombre", 1.0))
+    if market_cap is None:
+        return peso_max, ""
+    if bool(cfg.get("gigantes_comprables", False)) and market_cap > float(cfg.get("market_cap_max_usd", 1e18)):
+        return min(peso_max, float(cfg.get("peso_max_gigante", peso_max))), "gigante"
+    if market_cap < float(cfg.get("micro_cap_usd", 0)):
+        return min(peso_max, float(cfg.get("peso_max_micro", peso_max))), "micro"
+    return peso_max, ""
+
+
 class IPS:
     def __init__(self, cfg: dict):
         self.cfg = cfg
@@ -68,21 +93,16 @@ class IPS:
         # --- local_simple: peso por nombre + admisibilidad (market cap, con carril de GIGANTES comprables) ---
         peso_max = float(self._g("peso_max_nombre", 1.0))
         cap_flag = float(self._g("cap_flag_supervivencia", peso_max))
-        mc_min, mc_max = float(self._g("market_cap_min_usd", 0)), float(self._g("market_cap_max_usd", 1e18))
         adv_min = float(self._g("adv_min_usd", 0))
-        # carril de gigantes (decisión del operador, r6 #6): >market_cap_max COMPRABLE con cap propio (peso_max_gigante).
-        gig_comprables = bool(self._g("gigantes_comprables", False))
-        peso_max_gig = float(self._g("peso_max_gigante", peso_max))
 
         for tk, w in tenencias.items():
             ctx = contexto.get(tk)
-            mc = ctx.market_cap if ctx else None
-            es_gig = gig_comprables and mc is not None and mc > mc_max
-            base = peso_max_gig if es_gig else peso_max          # un gigante comprable sizea bajo SU cap
+            # cap por TAMAÑO (gigante 10% · micro 5% · resto 20%) — misma función que el clip del orquestador
+            base, etiqueta = tope_por_tamano(ctx.market_cap if ctx else None, self.cfg)
             tope = min(base, cap_flag) if tk in flags_no_resueltos else base
             if w > tope + 1e-9:
                 v.append(Violacion("peso_max_nombre", f"{tk}: {w:.1%} > {tope:.1%}"
-                                   + (" (gigante)" if es_gig else "")
+                                   + (f" ({etiqueta})" if etiqueta else "")
                                    + (" (flag supervivencia)" if tk in flags_no_resueltos else ""),
                                    holgura=round(tope - w, 6), tipo="local_simple"))
 
@@ -93,8 +113,7 @@ class IPS:
             mc = ctx.market_cap
             if mc is not None:
                 # abajo del piso siempre viola; arriba del techo viola SOLO si el carril de gigantes está apagado
-                fuera = mc < mc_min or (mc > mc_max and not gig_comprables)
-                if fuera:
+                if fuera_de_banda(mc, self.cfg):
                     v.append(Violacion("market_cap_rango", f"{tk}: ${mc/1e9:.2f}B fuera de rango",
                                        holgura=0.0, tipo="local_simple"))
             if ctx.adv_usd is not None and ctx.adv_usd < adv_min:

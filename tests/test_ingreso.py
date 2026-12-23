@@ -226,3 +226,12 @@ def test_asegurar_candidata_e_invariante_fichas(sesion):
     assert "ACME" in tickers_universo(sesion)
     # invariante: una ficha cuyo ticker NO está en el universo es huérfana.
     assert fichas_huerfanas(["ACME", "RXRX"], tickers_universo(sesion)) == {"RXRX"}
+
+
+def test_piso_market_cap_es_una_sola_regla():
+    # el piso del import/ingreso y el del IPS son LA MISMA regla (operador 2026-12-23: bajado a $50M) — no pueden divergir
+    from backend.agentes.ips import IPS
+    from backend.ingreso.universo import MAX_MARKET_CAP, MIN_MARKET_CAP
+    cfg = IPS.cargar().cfg
+    assert float(cfg["market_cap_min_usd"]) == MIN_MARKET_CAP == 50_000_000
+    assert float(cfg["market_cap_max_usd"]) == MAX_MARKET_CAP

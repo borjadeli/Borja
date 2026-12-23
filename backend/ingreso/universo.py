@@ -11,9 +11,9 @@ from dataclasses import dataclass, field
 
 from backend.nucleo.constantes import LIQUIDEZ_SCREENER
 
-# Rango de market cap (operador 2026-11-27): $150M–$60B (piso del import + techo del IPS; antes el gate tenía piso
-# $50M sin techo, incoherente con los otros caminos de entrada — ahora UNA sola regla).
-MIN_MARKET_CAP = 150_000_000
+# Rango de market cap: $50M–$60B (piso del import + techo del IPS — UNA sola regla con config/ips.yaml, lo fija un
+# test). Historia: 2026-11-27 $150M–$60B; 2026-12-23 piso bajado a $50M (operador: la liquidez ya la cubre pct_adv_max).
+MIN_MARKET_CAP = 50_000_000
 MAX_MARKET_CAP = 60_000_000_000
 
 # Jurisdicciones permitidas — WHITELIST POSITIVA del operador (2026-11-27): los países donde quiere trabajar.

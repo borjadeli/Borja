@@ -24,10 +24,12 @@ def _fichas() -> dict:
 
 
 def cmd_preparar(max_n: int) -> int:
-    from backend.agentes.goteo import preparar, seleccionar
+    from backend.agentes.goteo import no_comprable_fn, preparar, seleccionar
     from backend.agentes.research_queue import ResearchQueue
+    from ops.poller import _posiciones
     q = ResearchQueue()
-    elegidos = seleccionar(q, _fichas(), max_n=max_n)
+    # no se gasta un deep en lo que el IPS no deja comprar (operador 2026-12-23); las posiciones quedan exentas
+    elegidos = seleccionar(q, _fichas(), max_n=max_n, no_comprable=no_comprable_fn(posiciones=_posiciones()))
     out = []
     for req in elegidos:
         try:

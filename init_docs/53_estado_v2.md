@@ -2,7 +2,25 @@
 
 > **Fuente viva del estado.** Reemplaza al doc 32 (que describe el estado v1). Si algo acá contradice a un
 > doc más viejo sobre *qué está hecho / qué sigue*, gana este. Directiva: doc 51 · arquitectura/plan: doc 52.
-> Última actualización: **2026-12-15** (auditoría ICHR/MKSI doc 100 + rediseño Analista=Opus profundo doc 101).
+> Última actualización: **2026-12-23** (bug FX del IPS + piso de market cap $150M→$50M).
+
+## Actualización 2026-12-23 — bug FX del IPS + piso de market cap a $50M
+
+**Bug FX (arreglado):** `datos_reales.contexto_de` y `correr_semana_v2._filtros_embudo` pasaban market cap/ADV de
+las extranjeras en MONEDA LOCAL como USD (banda del IPS, `pct_adv_max`, embudo y puente económico del PM leían mal);
+el data pack inflaba 100× el ADV de Londres (peniques). Fix único: `market_data.montos_usd` (+ `fx_memo`). Impacto real:
+7 asiáticas (3445.T, 4975.T, 6315.T, 7826.T, 034020.KS, 042700.KS, 3081.TWO) figuraban como gigantes (>$60B) → el embudo
+las salteaba y el IPS las capeaba al 10%; GENI.ST/ITECH.ST pasaban el piso. Tests: `tests/test_montos_usd_extranjeras.py`.
+
+**Piso de market cap $150M → $50M (operador):** el piso nació (doc 52) junto a un ADV mín de $3M ya retirado; la
+liquidez la cubre `pct_adv_max` (10% del ADV). Una sola regla en `config/ips.yaml` + `ingreso/universo.py` (lo fija un
+test) + prompt de discovery. **Carril MICRO** (operador): <$300M de market cap → cap propio 5% (`micro_cap_usd`/
+`peso_max_micro`, espejo de gigantes 10%) — una sola función `ips.tope_por_tamano` que usan IPS.validar (la tool
+`validar_ips` del PM) y el clip del orquestador. **Bug arreglado de paso:** el orquestador (`_inadmisible`) tiraba a TODO
+gigante aunque `gigantes_comprables: true` (r6 #6 solo había tocado ips.py) → LITE/MRVL/MU nunca se podían abrir; ahora
+entran al 10%. **"Si no se puede comprar, no se analiza"** (operador): `ops.solicitar` no encola fuera de banda (salvo
+`--forzar`) y el goteo DESCARTA sin deep lo que está fuera de banda (`goteo.no_comprable_fn`); posiciones exentas.
+Las menciones de "$150M" más abajo en este doc son históricas.
 
 ## Actualización 2026-12-15 — auditoría ICHR/MKSI (doc 100) + rediseño del Analista (doc 101)
 

@@ -125,7 +125,7 @@ verificacion_fallida, violacion_ips}, detalle, severidad}]`; `devuelve_al_pm: bo
 | Peso máx. por nombre | **20%** (operador, 2026-10-26) | el PM sizea libre bajo el tope; sin piso inviolable |
 | Máx. por sector | 30% | evita "10 nombres = 1 apuesta al capex IA" |
 | Máx. por cuello de botella | 35% | requiere el mapa poblado (Fase 2) |
-| Rango de market cap | **$150M – $60B** (operador, 2026-10-26) | techo subido a $60B; incluye mid/large de industrias del futuro |
+| Rango de market cap | **$50M – $60B** (operador; piso $150M→$50M el 2026-12-23) | techo subido a $60B; incluye mid/large de industrias del futuro. Piso bajado: nació con un ADV mín de $3M ya retirado; la liquidez la cubre `pct_adv_max` |
 | ADV mínimo (liquidez) | $3M/día | tamaño máx. posición ≤ 10% del ADV |
 | Caja mínima / máxima | 0% / 100% | el PM puede ir full-cash (disciplina sobre actividad) |
 | Máx. operaciones/semana | 2 | igual que AI Finance Labs |

@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date
 
 from backend.agentes.auditor import Auditor
-from backend.agentes.ips import IPS, ContextoTicker, Violacion
+from backend.agentes.ips import IPS, ContextoTicker, Violacion, fuera_de_banda, tope_por_tamano
 from backend.agentes.ledger_decisiones import LedgerDecisiones
 from backend.agentes.schemas import AuditReport, PMDecision
 
@@ -46,13 +46,13 @@ def aplicar_decision(cartera_actual: dict[str, float], acciones) -> dict[str, fl
 
 
 def _inadmisible(ctx: ContextoTicker | None, ips: IPS) -> bool:
+    """Fuera de la banda del IPS (misma regla que IPS.validar). Bug 2026-12-23: acá un gigante (>techo) era SIEMPRE
+    inadmisible aunque `gigantes_comprables: true` (r6 #6 solo había tocado ips.py) → el PM nunca podía abrirlo."""
     if ctx is None:
         return False
-    mc_min = float(ips.cfg.get("market_cap_min_usd", 0.0))
-    mc_max = float(ips.cfg.get("market_cap_max_usd", 1e18))
-    adv_min = float(ips.cfg.get("adv_min_usd", 0.0))
-    if ctx.market_cap is not None and not (mc_min <= ctx.market_cap <= mc_max):
+    if fuera_de_banda(ctx.market_cap, ips.cfg):
         return True
+    adv_min = float(ips.cfg.get("adv_min_usd", 0.0))
     return ctx.adv_usd is not None and ctx.adv_usd < adv_min
 
 
@@ -369,7 +369,10 @@ class OrquestadorDecision:
             if _inadmisible(contexto.get(tk), self.ips):
                 alertas.append(f"{tk}: inadmisible (market cap/ADV) — no se abre/aumenta")
                 continue
-            tope = peso_max
+            # cap por TAMAÑO (gigante 10% · micro <$300M 5% · resto 20%) — la misma función que IPS.validar
+            tope, etiq_tam = tope_por_tamano(getattr(contexto.get(tk), "market_cap", None), self.ips.cfg)
+            if etiq_tam and tgt > tope + 1e-9:
+                alertas.append(f"{tk}: cap por tamaño ({etiq_tam} ≤ {tope:.0%}) — recortado de {tgt:.0%}")
             # r12 #1 — CAP DURO por clasificación (doc 80 §H): especulativa ≤10%, watchlist 0 (no comprable).
             cap_cl = _cap_por_clase(clase_tk.get(tk), self.ips)
             if cap_cl is not None and cap_cl <= 0.0:
@@ -412,8 +415,9 @@ class OrquestadorDecision:
         # diversificada pre-aprobada, igual que en IPS.validar) → no se recortan por peso.
         cand = {**tras_red, **ok}
         for tk, w in list(cand.items()):
-            if tk not in aumentos and tk not in _parking and w > peso_max + banda + 1e-9:
-                cand[tk], clip_local = peso_max, True
+            tope_tk = tope_por_tamano(getattr(contexto.get(tk), "market_cap", None), self.ips.cfg)[0]
+            if tk not in aumentos and tk not in _parking and w > tope_tk + banda + 1e-9:
+                cand[tk], clip_local = tope_tk, True
         cand = {t: w for t, w in cand.items() if w > 0}
 
         holguras: list[Violacion] = []

@@ -49,10 +49,39 @@ def deeps_via(cfg: dict | None = None) -> str:
 # --------------------------------------------------------------------------- selección (determinista)
 
 
-def seleccionar(queue, fichas: dict, *, max_n: int = MAX_POR_CORRIDA) -> list:
+def no_comprable_fn(*, cfg: dict | None = None, posiciones: set[str] | None = None, mcap_fn=None):
+    """ticker → motivo (str) si NO se puede comprar bajo la banda de market cap del IPS, o None. Operador 2026-12-23:
+    "si no se puede comprar ni la analicemos" → no se gasta un deep en algo que el IPS después no deja abrir. Las
+    POSICIONES quedan exentas (hay que poder revisarlas aunque caigan bajo el piso). Sin dato de market cap → None
+    (no se inventa: lo decide el deep / el gate de compra)."""
+    from backend.agentes.ips import IPS, fuera_de_banda
+    if cfg is None:
+        cfg = IPS.cargar().cfg
+    if mcap_fn is None:
+        from backend.services.market_data import market_cap_usd as mcap_fn
+    pos = {t.upper() for t in (posiciones or set())}
+
+    def _motivo(ticker: str) -> str | None:
+        tk = ticker.upper()
+        if tk in pos:
+            return None
+        try:
+            mc = mcap_fn(tk)
+        except Exception:  # noqa: BLE001 — sin feed no se descarta nada
+            return None
+        if fuera_de_banda(mc, cfg):
+            return (f"market cap ${mc/1e6:,.0f}M fuera de la banda del IPS "
+                    f"(${float(cfg.get('market_cap_min_usd', 0))/1e6:,.0f}M–${float(cfg.get('market_cap_max_usd', 0))/1e9:,.0f}B) "
+                    f"— no comprable, no se analiza")
+        return None
+    return _motivo
+
+
+def seleccionar(queue, fichas: dict, *, max_n: int = MAX_POR_CORRIDA, no_comprable=None) -> list:
     """Cierra a $0 los pedidos ya cubiertos por un deep POSTERIOR (misma regla que el drenaje) y devuelve los
     próximos `max_n` PENDIENTE por prioridad (P0 primero, FIFO). Un ticker aparece una sola vez (la cola ya
-    deduplica pedidos activos por ticker)."""
+    deduplica pedidos activos por ticker). `no_comprable` (ticker → motivo|None): un pedido fuera de la banda del
+    IPS se DESCARTA sin deep (operador 2026-12-23); None = no se chequea."""
     from ops.drenar_cola import cubierto_por_deep_posterior
     elegidos = []
     for req in queue.pendientes():
@@ -60,8 +89,13 @@ def seleccionar(queue, fichas: dict, *, max_n: int = MAX_POR_CORRIDA) -> list:
         if motivo:
             queue.marcar(req.id, "HECHO", costo_usd=0.0, resultado={"cubierto_por": motivo})
             continue
-        if len(elegidos) < max_n:
-            elegidos.append(req)
+        if len(elegidos) >= max_n:
+            continue
+        fuera = no_comprable(req.ticker) if no_comprable is not None else None
+        if fuera:
+            queue.marcar(req.id, "DESCARTADO", costo_usd=0.0, resultado={"no_comprable": fuera})
+            continue
+        elegidos.append(req)
     return elegidos
 
 

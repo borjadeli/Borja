@@ -344,6 +344,11 @@ def resolver_instrumentos(e: EscenarioF, *, deuda_neta: float, acciones: float, 
                     wcash += (j.strike or 0.0) * s
                 elif j.en_deuda_xbrl and not j.liquidacion_efectivo:
                     dc += j.principal          # convierte y estaba en deuda → vuelve al equity
+                elif j.liquidacion_efectivo and not j.en_deuda_xbrl:
+                    # auditoría tanda 4 (IA1 §7.2): el principal CASH-SETTLED se paga igual aunque el instrumento no
+                    # esté en deuda_neta → se resta (antes no se restaba en ningún lado: 19,09 vs 18,18 del mismo
+                    # pasivo declarado dentro de la deuda). Ninguna ficha actual usa esta combinación.
+                    senior += j.principal
                 # liquidacion_efectivo: el principal se paga en CASH (no vuelve al equity) → queda en deuda_neta
                 # (equity más bajo por el principal); solo el exceso diluye vía `sc` (auditoría IA1+IA2 MKSI).
             elif j.tipo != "warrant" and not j.en_deuda_xbrl:   # no convierte y no está en deuda → senior al común

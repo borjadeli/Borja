@@ -641,3 +641,14 @@ def test_recalcular_con_precio_o_acciones_en_cero_no_pisa_la_ficha():
     g = replace(f, acciones=None, estado="VIGENTE", motivos_revision=[])
     recalcular(g, precio=21.0)                                   # sin conteo válido → revisión, no zona congelada
     assert g.estado == "EN_REVISION" and any("acciones" in m for m in g.motivos_revision)
+
+
+def test_convertible_cash_settled_fuera_de_deuda_vale_lo_mismo_que_dentro():
+    """Auditoría tanda 4 (IA1 §7.2): el mismo pasivo daba 18,18 declarado en deuda y 19,09 declarado fuera."""
+    from backend.agentes.ficha import resolver_instrumentos
+    e = EscenarioF("base", metrica_terminal=200e6, multiplo_salida=10, anios=3, prob=1.0)      # EV $2.000M
+    mk = lambda en: Instrumento("cv", "convertible", principal=100e6, conversion_price=10.0,   # noqa: E731
+                                potential_shares=10e6, en_deuda_xbrl=en, liquidacion_efectivo=True)
+    dentro, _ = resolver_instrumentos(e, deuda_neta=100e6, acciones=100e6, dilucion_total=0.0, instrumentos=[mk(True)])
+    fuera, _ = resolver_instrumentos(e, deuda_neta=0.0, acciones=100e6, dilucion_total=0.0, instrumentos=[mk(False)])
+    assert round(dentro, 2) == round(fuera, 2) == 18.18

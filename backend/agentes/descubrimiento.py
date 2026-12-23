@@ -400,8 +400,10 @@ class AgenteDiscovery:
             f"Fecha de hoy: {date.today().isoformat()}\n"
             f"Proponé HASTA {max_propuestas} empresas nuevas (preferí pocas y buenas) y/o los cuellos que "
             f"el mapa no tenga.\n\n"
-            f"=== YA EN EL UNIVERSO (NO las propongas) ===\n{', '.join(universo) or '(vacío)'}\n\n"
-            f"=== YA EN OBSERVACIÓN (NO las re-propongas) ===\n{', '.join(obs) or '(ninguna)'}\n\n"
+            f"=== YA EN EL UNIVERSO / EN OBSERVACIÓN (no son propuestas nuevas; si encontraste un HECHO primario "
+            f"nuevo que cambia la economía de una de ellas, incluila igual: queda registrada como NOVEDAD para su "
+            f"ficha, no como alta) ===\n"
+            f"Universo: {', '.join(universo) or '(vacío)'}\nObservación: {', '.join(obs) or '(ninguna)'}\n\n"
             f"=== CUELLOS DEL MAPA (cada empresa va con el nodo_ref del cuello que ocupa) ===\n{listado}\n\n"
             f"=== FOCO DE ESTA RONDA ===\n"
             f"{foco or '(sin foco: explorá donde veas un cambio estructural reciente en los cuellos)'}\n\n"
@@ -409,7 +411,7 @@ class AgenteDiscovery:
             f"NO tiene, proponelo en cuellos_nuevos (sin empresas todavía: sus jugadores se mapean cuando el "
             f"cuello se valide). Investigá con web_search y llamá a emitir_propuestas."
         )
-        payload, fuentes, meta = self.ag.agentico(
+        payload, _fuentes, meta = self.ag.agentico(
             system=_PROMPT_DISCOVERY, user=user,
             tools=[WEB_SEARCH_TOOL, EMITIR_PROPUESTAS_TOOL],
             emisor="emitir_propuestas", max_tokens=max_tokens,
@@ -423,8 +425,13 @@ class AgenteDiscovery:
             cuello = id_map.get(str((raw or {}).get("nodo_ref", "")).strip())  # ID → nombre canónico del nodo
             if not tk:
                 continue
+            srcs = [f for f in ((raw or {}).get("fuentes") or []) if (f or "").strip()]
             if tk in vistos:
-                descartes.append({"ticker": tk, "motivo": "ya conocida (universo/observación)"})
+                # IA1 (23-12): "una oportunidad nueva en una empresa vieja" — no se propone de nuevo, pero la NOVEDAD
+                # queda visible (antes desaparecía) para enlazarla con su ficha.
+                descartes.append({"ticker": tk, "motivo": "ya conocida (universo/observación) — novedad",
+                                  "por_que_ahora": str((raw or {}).get("por_que_ahora", "")).strip(),
+                                  "tesis_corta": str((raw or {}).get("tesis_corta", "")).strip(), "fuentes": srcs})
                 continue
             if not cuello:
                 descartes.append({"ticker": tk, "motivo": f"nodo_ref inválido: {raw.get('nodo_ref')!r}"})
@@ -432,13 +439,15 @@ class AgenteDiscovery:
             if len(props) >= max_propuestas:
                 descartes.append({"ticker": tk, "motivo": "por encima del tope del pedido"})
                 continue
-            srcs = [f for f in ((raw or {}).get("fuentes") or []) if (f or "").strip()]
+            if not srcs:     # IA1 (23-12): antes heredaba las 2 primeras fuentes GLOBALES de la búsqueda (atribución falsa)
+                descartes.append({"ticker": tk, "motivo": "sin fuente propia"})
+                continue
             try:
                 p = PropuestaEmpresa(
                     ticker=tk, cuello=cuello,
                     tesis_corta=str(raw.get("tesis_corta", "")).strip(),
                     por_que_ahora=str(raw.get("por_que_ahora", "")).strip(),
-                    fuentes=srcs or list(fuentes)[:2],
+                    fuentes=srcs,
                     market_cap=raw.get("market_cap"),
                 )
             except Exception as e:  # noqa: BLE001
@@ -454,7 +463,7 @@ class AgenteDiscovery:
                     factor_macro=raw.get("factor_macro"), subnodos=list(raw.get("subnodos") or []),
                     tesis_cuello=str(raw.get("tesis_cuello", "")).strip(),
                     por_que_ahora=str(raw.get("por_que_ahora", "")).strip(),
-                    fuentes=[f for f in (raw.get("fuentes") or []) if (f or "").strip()] or list(fuentes)[:2]))
+                    fuentes=[f for f in (raw.get("fuentes") or []) if (f or "").strip()]))   # sin heredar (IA1)
             except Exception:  # noqa: BLE001
                 continue
         return ResultadoExploracion(empresas=props, cuellos_nuevos=nodos, descartes=descartes, meta=meta)

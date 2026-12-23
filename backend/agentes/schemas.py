@@ -139,6 +139,11 @@ class EscenarioValuacion(BaseModel):
     # los acredita en el retorno). None = el memo no los separa / legacy.
     dividends: float | None = None
     dilucion_sbc: float | None = None        # dilución por SBC específica del escenario (None → usa dilucion_esperada_pct)
+    # IA1 (consulta forward-looking 23-12, caso APLD): lo que se lleva un TERCERO del valor de ESTE escenario antes que el
+    # común — participación de un socio en una subsidiaria/vehículo (MAM en TopCo 2), preferida que no está en la deuda
+    # ni en los instrumentos. En USD, positivo. El motor de la ficha ya lo soportaba; faltaba que viaje desde el dossier
+    # (si no, un deep nuevo perdía el arreglo manual y la ficha salía sobrevaluada).
+    senior_claims: float = 0.0
     # re-audit IA2 §2: el valor por acción que el Analista calculó para ESTE escenario en COMPROMISOS. El harness lo
     # compara contra el puente determinista de la ficha; si difieren >5% la extracción perdió un flujo (dilución del
     # convertible, FCF, recompra) o los datos no cuadran (acciones/deuda) → la ficha se marca conflicted. None = legacy.

@@ -216,10 +216,21 @@ def test_agente_tope_y_dedup_y_universo():
     assert any(d["ticker"] == "MP" and "ya conocida" in d["motivo"] for d in r.descartes)  # universo visible
 
 
-def test_agente_fallback_fuentes_a_urls():
+def test_agente_sin_fuente_propia_no_hereda_las_de_la_busqueda():
+    # IA1 (consulta forward-looking 23-12): antes una propuesta sin fuentes heredaba las 2 primeras URLs GLOBALES de la
+    # búsqueda → atribución falsa (no se puede medir qué fuente trae aciertos). Ahora se descarta con el motivo.
     r = _emite([_rawp("NUVL", "C01", fuentes=[])],
                urls=["https://sec.gov/f", "https://x"]).explorar(universo_actual=set(), nodos_mapa=_NODOS)
-    assert r.empresas[0].fuentes == ["https://sec.gov/f", "https://x"]
+    assert r.empresas == []
+    assert any(d["ticker"] == "NUVL" and "sin fuente propia" in d["motivo"] for d in r.descartes)
+
+
+def test_agente_empresa_conocida_deja_visible_su_novedad():
+    # IA1: "una oportunidad nueva en una empresa vieja" — no se re-propone, pero el hecho queda en los descartes
+    raw = _rawp("MP", "C02")
+    r = _emite([raw]).explorar(universo_actual={"MP"}, nodos_mapa=_NODOS)
+    d = next(d for d in r.descartes if d["ticker"] == "MP")
+    assert "novedad" in d["motivo"] and d["por_que_ahora"] == raw["por_que_ahora"] and d["fuentes"]
 
 
 def test_encolar_propuestas_map_fit_entra_sola_al_universo(tmp_path):

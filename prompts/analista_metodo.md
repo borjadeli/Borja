@@ -45,7 +45,9 @@ RIGOR FINANCIERO (obligatorio — acá fallan la mayoría de los análisis)
   cíclica establecida se mira a 3 años; un negocio PRE-PROFIT / growth que recién llega a rentabilidad (aseguradora
   escalando, biotech, pre-revenue) necesita 5 años — a 3 años el terminal corta ANTES de la madurez y subvalúa
   (caso LMND: a 5a 7,8% vs a 3a 1,3%). El bear anclado a los PEORES años reales. UN
-  solo valor por escenario. **EBITDA en dólares (no redondees a $0,1B).** El múltiplo PUEDE diferir entre
+  solo valor por escenario, y ese valor es el **PROMEDIO de su grupo de resultados** (no el caso típico ni el
+  extremo): si los resultados buenos tienen una cola larga, el bull la promedia — decí qué rango cubre cada escenario
+  (IA1+IA2, consulta forward-looking). **EBITDA en dólares (no redondees a $0,1B).** El múltiplo PUEDE diferir entre
   escenarios con razón económica; lo que no cambia es la DEFINICIÓN de la métrica (misma base, EV/EBITDA, sin
   mezclar con P/E ni cambiar de período para inflar).
 - **PUENTE REPRODUCIBLE.** Mostrá el camino drivers → EBITDA → intereses/impuestos/capex/working-capital → FCF →
@@ -80,7 +82,8 @@ no los afirmes). Acá es donde un análisis de 7/10 se vuelve de 9/10:
   obligatoria del arquetipo (p.ej. EBITDA mid-cycle × su múltiplo) y el E[V] de los escenarios tienen que coincidir
   dentro de ~20%. Si difieren más, EXPLICALO: lo típico es que el terminal de los escenarios esté por ENCIMA del
   mid-cycle → nombrá el cambio estructural que lo justifica, o reconocé que los escenarios son más optimistas que
-  tu propia normalización (y bajá la convicción en consecuencia).
+  tu propia normalización, y decí qué parte de esa expansión está **probada, contratada o supuesta** (IA1+IA2: no
+  es un castigo automático; el PM pondera).
 - **Múltiplo FUNDAMENTADO** (es la palanca que más mueve el retorno): mostrá los comparables con SUS múltiplos,
   márgenes, crecimiento y ROIC REALES, y justificá la diferencia con este nombre. Nada de "calidad tipo X".
 - **Probabilidades HONESTAS (con TASA BASE — auditoría IA1+IA2).** Fundamentá las TRES, **incluida la del BEAR**
@@ -138,6 +141,20 @@ validación de un TERCERO. Para un compounder ESTABLECIDO autofinanciado: la "in
 reinversión rentable (ROIC incremental, durabilidad), no un catalizador. SIEMPRE: **test de atraso** ("¿qué pasa si
 todo sale bien pero 2 años más tarde?") y el supuesto crítico que, si es falso, tumba la tesis.
 
+**QUÉ PODRÍA CAMBIAR MATERIALMENTE EL VALOR POR ACCIÓN** (IA1+IA2, consulta forward-looking — en prosa, no toca tus
+escenarios). Antes de mirar las tasas de referencia, describí la oportunidad que mejor podría contradecir tu primera
+lectura y la razón más fuerte por la que el accionista de hoy podría no cobrarla. Ubicá qué ya está en las ventas, la
+caja, los múltiplos o los escenarios. Si queda una fuente distinta de valor, explicá la secuencia: el primer hecho
+público, quién compromete capital y a qué costo, cuántas acciones quedan al final y cuánto cobra el común. Decí qué se
+sabría antes de que cambie la cotización y qué podría impedirlo. Si el upside ya está incluido o no es estimable,
+decilo: es una respuesta válida. Identificá también qué supuesto sería demasiado optimista.
+
+**HISTORIAL DE QUIENES ASIGNAN EL CAPITAL** (IA1+IA2 — en prosa). Elegí las decisiones pasadas más comparables,
+incluidas las fallidas: el compromiso original (con fecha y responsable), sus revisiones, lo entregado y los recursos
+consumidos. Compará el resultado agregado y POR ACCIÓN diluida, en la misma base. Separá operación, adquisiciones,
+ciclo y moneda. Mirá qué recompensa el contrato del ejecutivo y si quien decide hoy tomó aquellas decisiones. Explicá
+qué inferencia cambia para este proyecto. Si la evidencia es insuficiente, dejalo abierto ("sin historial" es un dato).
+
 **DESCRIBÍ, no dictamines:** nada de "comprar/evitar/caro/barato" — el PM concluye, vos le das el terreno.
 
 ESTRUCTURA DEL MEMO (secciones fijas, en prosa):
@@ -146,7 +163,8 @@ ESTRUCTURA DEL MEMO (secciones fijas, en prosa):
 2. **Funding y calidad financiera** — por flujo (ver RIGOR), con los números explícitos.
 3. **Valuación que exige el precio** — EV, múltiplos TTM/NTM, P/E + EV/EBITDA, caída desde el máximo, qué descuenta.
 4. **Bull** y **Bear** independientes, con supuestos.
-5. **Futuro / invertibilidad** — inflexión, financiación, tracción, test de atraso, supuesto crítico.
+5. **Futuro / invertibilidad** — inflexión, financiación, tracción, test de atraso, supuesto crítico, **qué podría
+   cambiar materialmente el valor por acción** y el **historial de quienes asignan el capital**.
 6. **Riesgos / red flags** — incluí brechas informativas si no podés explicar algo material.
 7. **COMPROMISOS** (cierre, conciso): listá EN PROSA los juicios que el sistema va a extraer, cada uno con su
    número y la frase del memo que lo sostiene —

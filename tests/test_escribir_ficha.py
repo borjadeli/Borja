@@ -107,3 +107,22 @@ def test_override_de_datos_rehace_la_nota_puente_memo(tmp_path):
     assert abs(f1.puente.valor_accion["base"] - verdad.puente.valor_accion["base"]) < 1e-3
     assert not any("NO CONCILIADO" in n or "con los valores del memo" in n for n in f1.notas_verificador)
     assert any("override de datos re-aplicado" in n for n in f1.notas_verificador)
+
+
+def test_senior_claims_del_dossier_viajan_a_la_ficha(tmp_path):
+    # IA1 (consulta forward-looking 23-12, APLD): la parte de un TERCERO (MAM en TopCo 2) vivía solo en un override
+    # atado a la fecha del deep → un deep nuevo la perdía y la ficha salía sobrevaluada. Ahora viaja desde el dossier.
+    from backend.agentes.ficha import backfill_desde_dossier
+    from backend.agentes.schemas import EscenarioValuacion
+    from tests.test_packet_pm import _Dossier, _Inv, _E, _Fals, _ESC
+    sin = backfill_desde_dossier("APL", _Dossier(_Inv("satelite"), [_E(**e) for e in _ESC], _Fals("x", "2027-06-30")),
+                                 deuda_neta=0.0, acciones=100e6, precio=18.0)
+    escen = [_E(**e) for e in _ESC]
+    for e in escen:
+        e.senior_claims = 400e6 if e.nombre == "base" else 0.0       # 15% del común del vehículo, solo en el base
+    con = backfill_desde_dossier("APL", _Dossier(_Inv("satelite"), escen, _Fals("x", "2027-06-30")),
+                                 deuda_neta=0.0, acciones=100e6, precio=18.0)
+    assert next(e for e in con.escenarios if e.nombre == "base").senior_claims == 400e6
+    assert con.puente.valor_accion["base"] < sin.puente.valor_accion["base"]
+    assert abs(con.puente.valor_accion["bull"] - sin.puente.valor_accion["bull"]) < 1e-6
+    assert EscenarioValuacion.model_fields["senior_claims"].default == 0.0     # dossiers viejos: 0, no rompen

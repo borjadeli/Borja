@@ -73,3 +73,15 @@ def test_p1_4_pm_solo_en_zona_excluye_fuera_de_zona(tmp_path):
     assert "pm" in led.carteras() and "pm_solo_en_zona" in led.carteras()
     solo = led._snapshots("pm_solo_en_zona")[-1]
     assert "OKLO" not in solo.pesos and solo.pesos.get("MP") == 0.10   # la entrada fuera de zona queda afuera
+
+
+def test_accion_que_sube_70_no_se_descarta(tmp_path):
+    # IA1 (consulta forward-looking 23-12): 2% en una acción que va 10 → 17 → 17 dejaba la curva en 1,000 (la pata se
+    # descartaba por el guard del 50%). Una acción que sube 70% es la cola que se quiere medir: debe dar 1,014.
+    ld = LedgerSombras(path=tmp_path / "s.jsonl")
+    for fecha, p in (("2026-12-01", 10.0), ("2026-12-08", 17.0), ("2026-12-15", 17.0)):
+        ld.registrar(SnapshotSombra(fecha=fecha, cartera="pm", pesos={"IREN": 0.02}, precios={"IREN": p}))
+    assert abs(ld.curva("pm")[-1][1] - 1.014) < 1e-9
+    for fecha, p in (("2026-12-01", 10.0), ("2026-12-08", 3.0)):          # y la pérdida extrema también cuenta
+        ld.registrar(SnapshotSombra(fecha=fecha, cartera="ew", pesos={"WOLF": 0.02}, precios={"WOLF": p}))
+    assert abs(ld.curva("ew")[-1][1] - 0.986) < 1e-9

@@ -161,6 +161,8 @@ def _emitir_dossier_schema() -> dict:
         "dividends": {"type": ["number", "null"]},
         "buyback_shares": {"type": "number"},              # acciones recompradas/retiradas (bajan el conteo)
         "dilucion_sbc": {"type": ["number", "null"]},      # dilución SBC del escenario (null → usa dilucion_esperada_pct)
+        # IA1 23-12 (APLD): lo que se lleva un TERCERO del valor del escenario antes que el común (socio en un vehículo)
+        "senior_claims": {"type": "number"},
         "valor_accion_memo": {"type": ["number", "null"],
             "description": "el valor por acción (equity terminal, SIN sumar dividendos cobrados — el puente los "
                            "descuenta como distribución) que calculaste para ESTE escenario. El harness lo compara "
@@ -407,10 +409,11 @@ class Analista:
             f"=== TASAS BASE DISPONIBLES (punto de partida para tus probabilidades, no un techo; citá la id que "
             f"uses o 'sin_muestra') ===\n"
             f"{_tabla_tasas_base()}\n\n"
-            f"=== HURDLE DE BORJA (IPS, re-audit doc 101 IA2 §3) ===\n"
-            f"El rendimiento anual mínimo exigido NO lo inventás vos: sale del IPS, por clase — core 12% · satélite "
-            f"15% · especulativa/watchlist 20% (mínimo absoluto 8%). Compará el CAGR del valor esperado contra el "
-            f"hurdle de la clase que le asignás; NO uses un hurdle propio distinto en cada análisis.\n\n"
+            f"=== REFERENCIA DE RENDIMIENTO DE BORJA (IPS; R1 23-12: es REFERENCIA, no un mínimo) ===\n"
+            f"Las referencias por clase son core 12% · satélite 15% · especulativa/watchlist 20% (piso de la mesa 8%). "
+            f"Sirven para que el PM compare: describí la distribución que ves y su retorno esperado, y contralo con "
+            f"la referencia de la clase que asignás — sin ajustar tus escenarios para llegar (o no llegar) a ella y "
+            f"sin inventar una referencia propia distinta en cada análisis.\n\n"
             f"Investigá con web_search y escribí el MEMO (secciones fijas + COMPROMISOS). NO hay tool de salida. "
             f"El memo es el ANÁLISIS FINAL: no vuelques notas internas de scratch/sanity (ej. chequeos de unidad "
             f"'EV in $B → shares in M') en el texto."

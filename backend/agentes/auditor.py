@@ -55,6 +55,24 @@ EMITIR_AUDITORIA_TOOL = {
 }
 
 
+def _render_alternativas(decision: PMDecision, cartera: dict[str, float], traza: dict[str, dict] | None,
+                         n: int = 5) -> str:
+    """IA1+IA2 (consulta forward-looking 23-12): el Auditor no veía qué quedó AFUERA → no podía auditar la espera.
+    Las fichas VIGENTES con retorno esperado que no están en cartera ni con peso en la decisión, las n de mayor retorno.
+    Es contexto: el Auditor objeta solo si el análisis del PM no explica por qué esperar."""
+    dentro = {t.upper() for t, w in (cartera or {}).items() if w} | {
+        a.ticker.upper() for a in decision.acciones if a.peso_objetivo > 0}
+    filas = [(t, v) for t, v in (traza or {}).items()
+             if t != "CAJA" and t not in dentro and v.get("estado_ficha") == "VIGENTE" and v.get("ret_esp") is not None]
+    filas.sort(key=lambda x: -x[1]["ret_esp"])
+    caja = (traza or {}).get("CAJA", {}).get("caja")
+    out = [f"- {t}: retorno esperado {v['ret_esp']:.1%}/a · zona {v.get('zona') or '—'} · clase {v.get('clase') or '—'}"
+           for t, v in filas[:n]]
+    if caja:
+        out.append(f"- (caja: {caja})")
+    return "\n".join(out) or "(sin fichas vigentes fuera de la cartera)"
+
+
 def _render_decision(decision: PMDecision, traza: dict[str, dict] | None = None) -> str:
     """Una línea por acción. Con `traza` (auditoría tanda 2): la convicción del ANALISTA junto a la del PM (IA2: el
     Auditor citaba 0,60 del PM como si fuera la del memo, 0,40) y el estado de la ficha si NO es VIGENTE (IA1 §9:
@@ -103,6 +121,7 @@ class Auditor:
                     if controles_deterministas else "(el código no reportó controles disparados)")
         viol_txt = ("\n".join(f"- {x.regla}: {x.detalle} ({x.tipo})" for x in ips_violaciones)
                     if ips_violaciones else "(sin violaciones del IPS)")
+        alt_txt = _render_alternativas(decision, cartera_actual, traza_por_ticker)
         user = (
             f"Fecha de hoy: {date.today().isoformat()}\n\n"
             f"=== CARTERA ACTUAL (caja {caja_actual:.1%}) ===\n{cartera_txt}\n\n"
@@ -115,6 +134,8 @@ class Auditor:
             f"=== VIOLACIONES DEL IPS DETECTADAS POR EL CÓDIGO ===\n{viol_txt}\n\n"
             f"=== ANÁLISIS DE CARTERA (concentración por factor de tesis · tesis cambiadas) ===\n"
             f"{cartera_analisis or '(sin señales de cartera)'}\n\n"
+            f"=== FICHAS VIGENTES QUE EL PM NO COMPRÓ (las de mayor retorno esperado; contexto, no una lista de compra) "
+            f"===\n{alt_txt}\n\n"
             f"ANTES de concluir 'sin objeciones', confirmá que revisaste los CONTROLES DETERMINISTAS y los REVIEW: "
             f"si el PM actuó (abrió/aumentó) sobre un nombre en FAIL/REVIEW, o lo llamó PASS, o dejó un control "
             f"disparado sin justificar, ESO es una objeción material. Aplicá la MISMA vara económica a todos los "
@@ -124,7 +145,8 @@ class Auditor:
             f"predicciones falsables; máx {_MAX_OBJECIONES}, cada una material (cambia un número de D1, un "
             f"falsador o una clasificación), con evidencia (url) y consecuencia. En cada objeción poné `ticker`: el "
             f"ticker EXACTO de la orden a la que apunta (como figura en la decisión), o null si es sobre la cartera o "
-            f"la decisión entera. Una objeción tuya (aun ALTA) NO demora la compra: vuelve al PM, que re-decide UNA "
+            f"la decisión entera — también si objetás la ESPERA (el PM dejó afuera un nombre que su propio análisis "
+            f"sostiene): ticker null y el nombre en el detalle. Esperar es una decisión que se audita como comprar. Una objeción tuya (aun ALTA) NO demora la compra: vuelve al PM, que re-decide UNA "
             f"vez. Solo demora una falla de verificación (`verificacion_fallida`: un dato central no se sostiene)."
         )
         payload, _fuentes, meta = self.ag.agentico(

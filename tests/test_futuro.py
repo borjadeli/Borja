@@ -203,3 +203,13 @@ def test_retorno_por_escenario_puente_ev_a_equity():
     con_deuda = retorno_por_escenario(1000e6, e, caja_neta_terminal=-400e6).filas[0]["cagr_accionista"]
     con_caja = retorno_por_escenario(1000e6, e, caja_neta_terminal=200e6).filas[0]["cagr_accionista"]
     assert con_deuda < base < con_caja
+
+
+def test_probabilidad_implicita_respeta_un_peso_cero():
+    # IA1 (consulta forward-looking 23-12): precio 100, un año, valores 300/100/60 con pesos 25/75/0 y tasa 15% → el
+    # resto vale 1,00× (solo el base) y b* = (1,15 − 1)/(3 − 1) = 7,5%. Antes el bear con p=0 pesaba 1 → 1,80× y −54%.
+    from backend.agentes.futuro import Escenario, probabilidad_implicita_bull
+    bull = Escenario("bull", 300.0, 1.0, 1, 0.25)
+    resto = [Escenario("base", 100.0, 1.0, 1, 0.75), Escenario("bear", 60.0, 1.0, 1, 0.0)]
+    pi = probabilidad_implicita_bull(100.0, bull, resto, tasa=0.15)
+    assert pi.estado == "COMPUTED" and abs(pi.p_bull - 0.075) < 1e-9

@@ -581,6 +581,13 @@ class RunnerSemanal:
                               "estado_ficha": _estados.get(tku)}
             for tku, est in _estados.items():
                 traza.setdefault(tku, {"estado_ficha": est})
+            # IA1+IA2 (consulta forward-looking 23-12): el Auditor puede objetar la ESPERA → necesita ver qué rinde cada
+            # ficha vigente que el PM no compró. Contexto, no regla (no hay cuota ni ranking que decida).
+            for tku, f in _SFt().todos().items():
+                if getattr(f, "estado", None) == "VIGENTE" and getattr(f, "puente", None) is not None:
+                    traza.setdefault(tku.upper(), {}).update(
+                        ret_esp=f.puente.retorno_esperado, zona=getattr(getattr(f, "latido", None), "zona", None),
+                        clase=getattr(f, "clase_d4", None))
             for tku in hashes:                                  # lo de ESTE ciclo manda sobre el cache
                 traza.setdefault(tku, {})["hash"] = hashes[tku]
             for tku in verifs:

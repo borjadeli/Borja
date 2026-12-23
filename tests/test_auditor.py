@@ -137,3 +137,21 @@ def test_auditor_emite_ticker_de_la_objecion():
                     "devuelve_al_pm": True})
     rep = aud.auditar(_decision([_accion("ICHR")]), cartera_actual={}, caja_actual=1.0)
     assert rep.objeciones[0].ticker == "ICHR"
+
+
+def test_auditor_ve_las_vigentes_no_compradas_y_puede_objetar_la_espera():
+    # IA1+IA2 (consulta forward-looking 23-12): el Auditor no veía qué quedó AFUERA → no podía auditar la espera.
+    from backend.agentes.auditor import _render_alternativas
+    traza = {"IREN": {"estado_ficha": "VIGENTE", "ret_esp": 0.195, "zona": "MANTENER", "clase": "especulativa"},
+             "SMCI": {"estado_ficha": "VIGENTE", "ret_esp": 0.194, "zona": "COMPRA", "clase": "satelite"},
+             "OKLO": {"estado_ficha": "VIGENTE", "ret_esp": 0.30, "zona": "COMPRA", "clase": "satelite"},   # comprada
+             "NBIS": {"estado_ficha": "EN_REVISION", "ret_esp": 0.40},                                     # no vigente
+             "CAJA": {"caja": "rinde 4,3%"}}
+    txt = _render_alternativas(_decision([_accion("OKLO", 0.03)]), {}, traza)
+    assert txt.index("IREN") < txt.index("SMCI") and "19.5%" in txt
+    assert "OKLO" not in txt and "NBIS" not in txt and "rinde 4,3%" in txt
+    llm = ScriptedLLM([resp_tool("emitir_auditoria", {"objeciones": [], "devuelve_al_pm": False}, _U)])
+    Auditor(Agente("auditor", "auditor_v1", "claude-sonnet-5-5", cliente=llm)).auditar(
+        _decision([_accion("OKLO", 0.03)]), cartera_actual={}, caja_actual=0.97, traza_por_ticker=traza)
+    user = llm.llamadas[0]["messages"][0]["content"]
+    assert "QUE EL PM NO COMPRÓ" in user and "IREN" in user and "ESPERA" in user

@@ -228,6 +228,10 @@ precio implica (expectations investing). Reglas (doc 74 D1):
     cash-boxes que cotizan bajo su caja: recomprar barato ACHICA el conteo y SUBE el valor/acción (caso NNDM). Sin
     esto, una recompra se vería como pura pérdida de caja. Dividendo puro → `buyback_shares`=0.
   - `dilucion_sbc`: dilución por SBC del escenario (si varía por escenario; si no, dejá `null`).
+  - `senior_claims`: lo que se lleva un **TERCERO** del valor de ese escenario antes que el accionista común y que NO
+    está ni en la deuda ni en `instrumentos`: la participación de un socio en una subsidiaria o vehículo (p.ej. un
+    fondo dueño del 15% del común de la sociedad que tiene los activos), una preferida no modelada. En USD, por
+    escenario (puede cambiar entre escenarios porque es un % de un valor distinto). 0 si no hay.
   - **Regla anti-doble-conteo:** la caja de HOY que se gasta en construir (CAPEX) va en `fcf_cumulative` NEGATIVO,
     NO queda intacta — las plantas ya están en la `metrica_terminal`. Si el FCF ya baja la deuda, NO reduzcas además
     acciones por recompras. En el `bear`, si necesita más caja de la que tiene, mostralo en `new_equity`/`new_debt`;

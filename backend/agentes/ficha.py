@@ -700,7 +700,8 @@ def backfill_desde_dossier(ticker: str, dossier, *, deuda_neta: float, acciones:
                         distributions=getattr(e, "distributions", 0.0) or 0.0,
                         buyback_shares=getattr(e, "buyback_shares", 0.0) or 0.0,
                         dividends=getattr(e, "dividends", None),
-                        dilucion_sbc=getattr(e, "dilucion_sbc", None))
+                        dilucion_sbc=getattr(e, "dilucion_sbc", None),
+                        senior_claims=getattr(e, "senior_claims", 0.0) or 0.0)
              for e in (getattr(dossier, "escenarios", None) or [])]
     # auditoría tanda 3 (IA2): escenarios que no dan número (incompletos / horizontes distintos / probs ≠ 1) → la
     # ficha NO sale limpia (antes el puente renormalizaba en silencio y daba otro número).

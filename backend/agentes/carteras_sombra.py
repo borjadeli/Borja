@@ -31,6 +31,7 @@ _MAX_MOVE_PASO = 0.50
 
 # ETFs temáticos (industrias del futuro) + índice amplio, para comparar el picking (doc 59 §6c).
 ETFS_DEFAULT = {"etf_smh": "SMH", "etf_ura": "URA", "etf_ita": "ITA", "etf_copx": "COPX", "spy": "SPY"}
+_SIMBOLOS_ETF = frozenset(ETFS_DEFAULT.values())
 
 
 class SnapshotSombra(BaseModel):
@@ -99,7 +100,10 @@ class LedgerSombras:
                 p0, p1 = prev.precios.get(t), cur.precios.get(t)
                 if p0 and p1:
                     r = p1 / p0 - 1.0
-                    if abs(r) > _MAX_MOVE_PASO:      # print malo/split sin ajustar → descartá la pata (no corrompas)
+                    # print malo/split sin ajustar → descartá la pata, SOLO en los ETF del benchmark (donde un ±50% en
+                    # un paso es casi seguro un dato malo; caso ITA). En una ACCIÓN un +70% es un dato: es justo la
+                    # cola que BORJA quiere medir (IA1, consulta forward-looking 23-12: la pata se borraba).
+                    if abs(r) > _MAX_MOVE_PASO and t in _SIMBOLOS_ETF:
                         _log.warning("sombra %s: salto implausible %s %.2f→%.2f (%+.0f%%) %s→%s — descartado",
                                      cartera, t, p0, p1, r * 100, prev.fecha, cur.fecha)
                         continue

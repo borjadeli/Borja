@@ -245,9 +245,11 @@ def probabilidad_implicita_bull(valor_hoy: float | None, bull: "Escenario | None
         return ProbImplicita(None, None, None, None, "UNKNOWN", "escenarios con horizontes distintos: MOIC no comparable")
     target = (1.0 + tasa) ** anios
     m_bull = _moic(valor_hoy, bull, caja_neta_terminal, dilucion_pct)
-    suma_p = sum(max(0.0, e.prob) for e in resto) or float(len(resto))
-    pesos = [(max(0.0, e.prob) or 1.0) / suma_p for e in resto] if sum(max(0.0, e.prob) for e in resto) > 0 \
-        else [1.0 / len(resto)] * len(resto)
+    # IA1 (23-12): antes `(prob or 1.0)` convertía un peso 0 en 1 si otro era positivo (bear con p=0 pesaba como el
+    # base). Ahora: con masa, se normalizan los pesos tal cual (un 0 queda en 0); sin masa, mezcla pareja.
+    suma_p = sum(max(0.0, e.prob) for e in resto)
+    pesos = ([max(0.0, e.prob) / suma_p for e in resto] if suma_p > 0
+             else [1.0 / len(resto)] * len(resto))
     m_resto = sum(w * _moic(valor_hoy, e, caja_neta_terminal, dilucion_pct) for w, e in zip(pesos, resto))
     # Guard degenerado / mal escalado (smoke 2026-11-03): si el bull NO supera meaningfully al resto, el
     # precio no se justifica por ninguna P(bull) útil (y suele indicar métricas en escala distinta —p.ej. el

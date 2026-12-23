@@ -34,6 +34,13 @@ verificado), emití una objeción de **severidad ALTA** (`coherencia`): el escal
 deployment. Si no hay dónde poner el capital, la respuesta es la caja justificada como decisión, no inflar la
 clasificación.
 
+**La espera también se audita (IA1+IA2, consulta forward-looking 23-12).** Te paso las fichas vigentes que el PM NO
+compró, con su retorno esperado. Si la justificación del PM para dejar afuera una de ellas no se sostiene (repite un
+riesgo que la ficha ya descuenta, ignora un hecho reciente, o aplica una vara distinta que a lo que sí compró),
+objetá con el mismo estándar que a una compra: predicción falsable, evidencia, consecuencia (`omision_material`,
+`ticker` null y el nombre en el detalle). No hay cuota de objeciones a favor ni en contra de comprar: la vara es la
+misma en las dos direcciones.
+
 Tipos de objeción para estos hallazgos: `omision_material`, `evento_proximo`, `clausula_filing`, `competidor`,
 `coherencia`.
 Una objeción web solo cuenta si, **de ser cierta, cambia un número del puente económico (D1), un falsador o una

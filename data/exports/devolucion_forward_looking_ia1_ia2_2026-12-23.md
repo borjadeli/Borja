@@ -238,3 +238,37 @@ propone 4 brazos (con y sin tabla de tasas × con y sin mecanismo) y avisa que c
 **Diferido (no se construye ahora):** el registro estructurado de eventos de discovery, los campos de alternativa
 rechazada en la decisión del PM, la calibración del bull y los hitos, el experimento A-D con réplicas y la interfaz
 del triage.
+
+## 8. Prueba: PM corrido con el paquete (23-12, 19:16 UTC) y auditado
+
+**Aplicado antes de correr** (commit `2103f34`, 1853 tests verdes): A.1-A.4 y B.5-B.7 de la §7.
+
+**Decisión:** compra SMCI. El PM propuso 3% y la bajó a 2% después de la primera ronda del Auditor. Mantiene CSU.TO
+7,5%, INTR 3% e ICHR 2%. Caja 85,5% (antes 87%). Fills del paper: SMCI 75 acciones a $27,17; INTR −4 acciones
+(rebalanceo). Costo: solo PM + Auditor; el mes va en $162 de $200.
+
+**Lo que se ve, con la lente de IA1:**
+1. **SMCI no la trajo el paquete:** su ficha nueva entró a las 16:39 (re-deep de las fichas perdidas), después del PM
+   de las 14:57. Ret. 19,4%, zona COMPRA, Verificador PASS. El conteo es diluido (659M básicas + ~157M de la
+   preferida mandatoria a $27,50 ≈ 845M), así que la primera objeción del Auditor ("se calcula con 660M básicas")
+   partía de una premisa falsa. El PM la contestó con el conteo correcto.
+2. **El Auditor vio las alternativas no compradas** (IREN, APLD, AG1.DE, MKSI, GNRC) y **no objetó la espera**: el
+   PM explicó cada una con un disparador fechado (APLD: 10-Q del 7-ene, ≤400M acciones o ≤$9,5; IREN: gatillo $12,19).
+   Es coherente; n=1.
+3. **El Auditor objeta "omisiones" que el análisis sí cubre.** La objeción ALTA (caso DOJ/Megaspeed) y la media
+   (autorizado de 1.000M a 1.750M, ATM) ya están en el dossier de SMCI: red flag "legal_exportaciones" de
+   severidad alta, el catalizador del voto del 4-feb y el ATM de $1,25B sin usar. El Auditor no ve el dossier, solo
+   la tesis corta del PM. Es el punto 9 de IA1 (§5), visto en una corrida real.
+4. **El hurdle sigue funcionando como umbral en el PM:** IREN queda afuera por 0,5 pp (19,5% contra 20%) y EXE se
+   rechaza como "motivo (b): rinde bajo el hurdle". Causa: `prompts/pm_v1.md` l.101-104 obliga a elegir entre tres
+   motivos de no compra, y uno es "(b) rinde bajo el hurdle". Esa lista contradice la l.17 ("el hurdle es la
+   REFERENCIA… podés comprar por debajo"). Es un residuo de R1 en el prompt del PM.
+5. **El arreglo de las notas puente↔memo llegó al PM:** EXE se lee con el retorno corregido (8,5%/a, 1,28× a 3 años).
+
+**Propuesta (pide OK: son prompts y código):**
+- **P1 (texto, 1 línea, PM):** el motivo (b) pasa a ser "le gana a la caja pero no a la referencia: decí qué del
+  downside o de la evidencia no te deja aceptar ese retorno". Así quedarse a menos de 1 pp de la referencia no es una
+  razón por sí sola. Cambia la decisión en los nombres de borde (hoy IREN; mañana cualquiera a 1 pp).
+- **P2 (chico, Auditor):** pasarle las red flags y los catalizadores del dossier de cada nombre que el PM opera (2-4
+  líneas), para que no gaste objeciones en lo que el análisis ya cubre, y decirle "si el dossier ya lo trae, objetá
+  la valoración, no la omisión". Alternativa sin código: mirar el comité del domingo antes de decidir.

@@ -38,12 +38,31 @@ def _fmt_holguras(holguras: list[Violacion]) -> str:
     return "\n".join(f"- {v.regla}: {v.detalle} (holgura {v.holgura:+.3f})" for v in holguras) or "(sin detalle)"
 
 
-def _fmt_objeciones(objeciones) -> str:
+TITULO_AUDITOR = "EL AUDITOR CUESTIONÓ TU PROPUESTA (no es un rechazo: el Auditor no veta; re-decidí UNA vez)"
+
+
+def _fmt_propuesta(decision) -> str:
+    """La propuesta que el Auditor acaba de revisar, para que el PM la re-decida SOBRE ella (auditoría tanda 4, IA2:
+    la re-decisión arrancaba de cero — INTR bajó de 4% a 3% sin que la objetaran)."""
+    if decision is None:
+        return ""
+    acc = "\n".join(f"- {a.ticker}: {a.accion} → {a.peso_objetivo:.1%} (conv {a.conviccion_0_1:.2f})"
+                    for a in (getattr(decision, "acciones", None) or [])) or "- (sin acciones)"
+    rt = str(getattr(decision, "razon_timing", "") or "")
+    return (f"TU PROPUESTA ANTERIOR (operar_ahora={getattr(decision, 'operar_ahora', None)}):\n{acc}\n"
+            f"Tu razon_timing (inicio): {rt[:1500]}{'…' if len(rt) > 1500 else ''}\n"
+            "Lo que el Auditor no objetó no tiene por qué cambiar: si lo cambiás, decí por qué.\n")
+
+
+def _fmt_objeciones(objeciones, previa=None) -> str:
     """Las objeciones del Auditor, como feedback para que el PM REEVALÚE (doc 85): puede mantener su decisión
     (refutando por escrito) o modificarla. No es una orden del código — es el cuestionamiento del Auditor."""
-    cuerpo = "\n".join(f"- [{o.severidad}] {o.tipo}: {o.detalle}" for o in objeciones) or "(sin detalle)"
-    return ("EL AUDITOR CUESTIONÓ TU DECISIÓN. Reevaluá cada objeción: o la REFUTÁS por escrito (y mantenés la "
-            "acción) o MODIFICÁS la decisión. No la ignores.\n" + cuerpo)
+    cuerpo = "\n".join(f"- [{o.severidad}] {o.tipo}"
+                       + (f" ({o.ticker})" if getattr(o, "ticker", None) else "") + f": {o.detalle}"
+                       for o in objeciones) or "(sin detalle)"
+    return (_fmt_propuesta(previa)
+            + "OBJECIONES DEL AUDITOR. Reevaluá cada una: o la REFUTÁS por escrito (y mantenés la acción) o "
+              "MODIFICÁS la decisión. No la ignores.\n" + cuerpo)
 
 
 def cartera_desde_ledger(session, precios: dict[str, float]) -> tuple[dict[str, float], float, float]:
@@ -460,11 +479,16 @@ class RunnerSemanal:
                                        session=session, cargas=cargas_por_ticker, precios=precios)
 
         # 3. PM decide (con las ops ya usadas en la semana para su dry-run y las alertas previas).
-        def _pm(feedback: str = ""):
-            return self.pm.decidir(dossiers=dossiers, cartera_actual=pesos_actual, caja_actual=caja_pct,
-                                   contexto=contexto, memo_macro=memo_txt, hit_rate_resumen=hr,
-                                   ops_semana_previas=ops_previas, alertas_previas=alertas_previas,
-                                   packet_txt=packet_txt, feedback=feedback)
+        _ultima = {}                       # la última propuesta del PM = la que el gate/Auditor acaba de revisar
+
+        def _pm(feedback: str = "", **kw):
+            d = self.pm.decidir(dossiers=dossiers, cartera_actual=pesos_actual, caja_actual=caja_pct,
+                                contexto=contexto, memo_macro=memo_txt, hit_rate_resumen=hr,
+                                ops_semana_previas=ops_previas, alertas_previas=alertas_previas,
+                                packet_txt=packet_txt, feedback=feedback, **kw)
+            if d is not None:
+                _ultima["d"] = d
+            return d
         decision = _pm()
 
         # 3-sombra. Pasada P1 en SOMBRA (doc 91 §8.ter): registra qué habría decidido la capa fail-closed por cada
@@ -580,7 +604,8 @@ class RunnerSemanal:
             clasif_por_ticker=clasif_por_ticker, bull_por_ticker=bull_por_ticker,
             cargas_por_ticker=cargas_por_ticker,
             memo_macro=memo_txt, repropuesta_fn=lambda holg: _pm(feedback=_fmt_holguras(holg)),
-            reevaluar_auditor_fn=lambda objs: _pm(feedback=_fmt_objeciones(objs)),
+            reevaluar_auditor_fn=lambda objs: _pm(feedback=_fmt_objeciones(objs, previa=_ultima.get("d")),
+                                                  feedback_titulo=TITULO_AUDITOR),
             zonas_por_ticker=zonas_tk, clase_por_ticker=clase_tk_ficha,
             falsador_dossier_por_ticker=fals_dossier, filings_nuevos=filings_nuevos, traza_por_ticker=traza)
 

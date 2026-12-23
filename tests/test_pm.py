@@ -295,3 +295,25 @@ def test_pm_bloque_estable_cacheado_y_feedback_fuera_del_breakpoint():
          + sum(1 for t in llamadas[0]["tools"] if "cache_control" in t)
          + sum(1 for b in b1 if "cache_control" in b) + 1)
     assert n <= 4
+
+
+def test_redecision_por_auditor_no_dice_que_el_gate_rechazo_y_trae_la_propuesta_previa():
+    """Auditoría tanda 4 (IA2, verificado en código): con objeciones del Auditor el PM recibía el título "EL GATE DEL
+    IPS RECHAZÓ TU PROPUESTA ANTERIOR" (falso: el Auditor no veta) y no veía qué había propuesto."""
+    from types import SimpleNamespace as NS
+
+    from backend.agentes.runner_semanal import TITULO_AUDITOR, _fmt_objeciones
+    previa = NS(operar_ahora=True, razon_timing="compro INTR 4% e ICHR 2%",
+                acciones=[NS(ticker="INTR", accion="comprar", peso_objetivo=0.04, conviccion_0_1=0.42)])
+    fb = _fmt_objeciones([NS(severidad="media", tipo="coherencia", detalle="FX BRL vs hurdle USD", ticker="INTR")],
+                         previa=previa)
+    assert "TU PROPUESTA ANTERIOR" in fb and "INTR: comprar → 4.0%" in fb and "(INTR)" in fb
+    pm = _pm([resp_tool("emitir_decision", _decision_payload([_accion_payload()]), _U)])
+    pm.decidir(dossiers=[(_dossier(), _verif())], cartera_actual={}, caja_actual=1.0, contexto=_ctx(),
+               packet_txt="P", feedback=fb, feedback_titulo=TITULO_AUDITOR)
+    txt = _txt(pm.ag._cliente.llamadas[0]["messages"][0]["content"])
+    assert "GATE DEL IPS RECHAZÓ" not in txt and "EL AUDITOR CUESTIONÓ TU PROPUESTA" in txt
+    pm2 = _pm([resp_tool("emitir_decision", _decision_payload([_accion_payload()]), _U)])
+    pm2.decidir(dossiers=[(_dossier(), _verif())], cartera_actual={}, caja_actual=1.0, contexto=_ctx(),
+                packet_txt="P", feedback="- max_por_sector: energia 40% > 30%")       # el gate SÍ conserva su título
+    assert "GATE DEL IPS RECHAZÓ" in _txt(pm2.ag._cliente.llamadas[0]["messages"][0]["content"])

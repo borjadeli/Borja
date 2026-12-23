@@ -321,3 +321,26 @@ def test_caja_o_mantener_no_se_marcan_como_orden_frenada(tmp_path):
     txt = render_packet(construir_packet(fichas={}, posiciones={}, caja_pct=1.0, equity=1e5,
                                          decisiones_previas=list(mem.values())))
     assert "IREN" in txt and "NO ejecutada" not in txt
+
+
+# ------------------------------------------------------------------ (4) caja (auditoría tanda 4, IA2 §7)
+
+
+def test_salidas_mayores_que_un_tag_viejo_no_afirman_deuda_nueva_y_la_reclasificacion_no_es_caja():
+    from backend.agentes.ficha import aplicar_ajustes_balance
+    aj = lambda c, t, m: NS(concepto=c, tipo=t, monto_usd=m, acciones=0.0)   # noqa: E731
+    # IESC: caja que el pack no ve ($119M, tag de 2023) + recompras posteriores ($87M) → la nota NO afirma deuda nueva.
+    d = NS(ajustes_balance=[aj("Caja pro forma post-cierre que el pack no ve", "caja_adicional", 119.1e6),
+                            aj("Recompras posteriores al balance", "caja_no_disponible", 86.8e6)])
+    dn, _, caja, reg, _ = aplicar_ajustes_balance(d, deuda_neta=72.2e6, acciones=40e6, caja=75.8e6)
+    notas = " ".join(r.get("nota") or "" for r in reg)
+    assert "se financió con deuda" not in notas and "puede no haber deuda nueva" in notas
+    assert round(dn / 1e6, 1) == 39.9                                  # el valor refleja ambos ajustes
+    # VST (sin caja no vista): el excedente sí se pagó con deuda → la nota se mantiene.
+    d1 = NS(ajustes_balance=[aj("Adquisición pagada post-balance", "caja_no_disponible", 4200e6)])
+    reg1 = aplicar_ajustes_balance(d1, deuda_neta=0.0, acciones=1e8, caja=2743e6)[3]
+    assert "se financió con deuda" in (reg1[0].get("nota") or "")
+    # AG1.DE / INTR / CENX / MOD: sin emisión, una caja_adicional NO es caja disponible (IA2 tanda 3 P0.1).
+    d2 = NS(ajustes_balance=[aj("RECLASIFICACIÓN (no es caja): financiación ABS sin recurso", "caja_adicional", 1739e6)])
+    dn2, _, caja2, _, _ = aplicar_ajustes_balance(d2, deuda_neta=1053e6, acciones=221e6, caja=757e6)
+    assert caja2 == 757e6 and round(dn2 / 1e6) == -686

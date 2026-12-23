@@ -229,7 +229,9 @@ class PM:
                 contexto: dict[str, ContextoTicker], memo_macro: str = "",
                 hit_rate_resumen: str = "", ops_semana_previas: int = 0,
                 alertas_previas: list[str] | None = None, feedback: str = "",
-                packet_txt: str = "", max_tokens: int = 16384) -> PMDecision:
+                packet_txt: str = "", max_tokens: int = 16384,
+                feedback_titulo: str = "EL GATE DEL IPS RECHAZÓ TU PROPUESTA ANTERIOR (re-proponé UNA vez)"
+                ) -> PMDecision:
         flags_txt, _flags = _render_flags(dossiers)
         cartera_txt = ("\n".join(f"- {t}: {w:.1%}" for t, w in sorted(cartera_actual.items()))
                        or "(cartera vacía)")
@@ -237,8 +239,9 @@ class PM:
                        else "(sin alertas pendientes)")
         extra = ""
         if feedback:
-            extra += (f"\n=== EL GATE DEL IPS RECHAZÓ TU PROPUESTA ANTERIOR (re-proponé UNA vez) ===\n"
-                      f"{feedback}\n")
+            # auditoría tanda 4 (IA2, verificado): el título era SIEMPRE "el gate rechazó", también cuando el que
+            # cuestionaba era el Auditor (que no veta) → empujaba al PM a retroceder. El caller dice quién devuelve.
+            extra += f"\n=== {feedback_titulo} ===\n{feedback}\n"
         packet_bloque = (f"=== PAQUETE DE DECISIÓN (memoria viva: fichas, zonas, banca, oportunidades, alertas; "
                          f"doc 80 §G) ===\n{packet_txt}\n\n") if packet_txt else ""
         # PROMPT CACHING (operador 2026-12-22, B4 tanda 3): el paquete es ~110K tokens y se pagaba ENTERO en cada vuelta

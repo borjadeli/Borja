@@ -593,6 +593,9 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
                 deuda_neta -= monto
                 if acc_extra > 0:          # emisión posterior al cierre: efectivo que entró → caja disponible
                     caja = None if caja is None else caja + monto
+                # Sin emisión NO entra a `caja` (IA2 tanda 3 P0.1): los Analistas usan este tipo también para caja
+                # restringida (CENX, WULF), caja ya usada para pagar deuda (MOD) e inversiones (UEC). La corrección de
+                # un tag de caja VIEJO del pack (AAOI 2015, TMDX 2022, IESC 2023) se arregla en el pack, no acá.
                 acciones += acc_extra
             elif tipo == "activo_no_operativo":   # participación/inversión fuera de la métrica: valor, NO caja
                 deuda_neta -= monto
@@ -609,10 +612,19 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
         # por el total (arriba); la caja no puede quedar negativa → 0. Se deja la explicación en el registro.
         excedente = -caja
         caja = 0.0
+        # auditoría tanda 4 (IA2, IESC): si el Analista declaró caja que el pack no ve, el "excedente" puede no existir
+        # (la caja del pack es un tag viejo) → no se afirma deuda nueva. La deuda neta ya refleja todo en ambos casos.
+        caja_no_vista = sum(r["monto_usd"] for r in registro
+                            if r["tipo"] == "caja_adicional" and r["aplicado"] and not r["acciones"])
         for r in registro:
             if r["tipo"] == "caja_no_disponible" and r["aplicado"]:
-                r["nota"] = (f"las salidas de caja declaradas (${no_disp / 1e6:,.0f}M) superan la caja del pack: el "
-                             f"excedente (${excedente / 1e6:,.0f}M) se financió con deuda → entra como deuda neta")
+                r["nota"] = ((f"las salidas de caja declaradas (${no_disp / 1e6:,.0f}M) superan la caja del pack "
+                              f"(${(caja0 or 0) / 1e6:,.0f}M), pero el Analista declara ${caja_no_vista / 1e6:,.0f}M de "
+                              "caja que el pack no ve: puede no haber deuda nueva. La deuda neta ya refleja ambas; la "
+                              "caja de la ficha queda en 0 hasta reconciliar el dato del pack")
+                             if caja_no_vista > 0 else
+                             (f"las salidas de caja declaradas (${no_disp / 1e6:,.0f}M) superan la caja del pack: el "
+                              f"excedente (${excedente / 1e6:,.0f}M) se financió con deuda → entra como deuda neta"))
     return deuda_neta, acciones, caja, registro, motivos
 
 

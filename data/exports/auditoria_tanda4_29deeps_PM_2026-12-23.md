@@ -26,11 +26,61 @@
 > 7. `cambios_tanda3_paquete_mecanico_2026-12-22.md`: el detalle del paquete mecánico (respuesta a IA1+IA2);
 > 8. `cambios_pantallas_2026-12-22.md` y 9. `cambios_filtro_noticias_2026-12-23.md`: anexos chicos (display y candado).
 >
+> **Antes de recomendar, leé el §0 (el core del diseño):** el PM emite juicio y decide; el determinismo, lo
+> mínimo y necesario; las reglas que limitan el juicio sin proteger hechos o límites duros son candidatas a salir.
+>
 > **Qué evaluar:** (1) ¿la calidad de los deeps se sostiene en 29 nombres sin supervisión, incluidos los de "futuro"
 > (nuclear, SiC, tierras raras, cripto/IA)? (2) ¿el paquete mecánico arregló lo que IA1+IA2 pidieron, sin bugs nuevos?
 > (3) **FOCO DEL OPERADOR (§5):** *"el PM no compra nada: o el prompt del PM es muy conservador o el sistema no
 > distingue el ALPHA FUTURO"* (caso SHMD). ¿Dónde está el cuello: en el PM, en los escenarios del Analista o en las
-> reglas? (4) ¿las 2 decisiones del PM son buenas? (5) ¿qué bugs arreglar primero?
+> reglas? (4) ¿las 2 decisiones del PM son buenas? (5) ¿qué bugs arreglar primero? (6) **¿qué reglas deterministas
+> sacar (§0.1)?**
+
+## 0. EL CORE DEL DISEÑO — restricción para TODAS las recomendaciones (operador, 23-12)
+
+> **El PM emite juicio y decide. El determinismo, lo mínimo y necesario. Si hace falta sacar reglas que pusimos,
+> se sacan.**
+
+Es el paradigma de BORJA desde la v2 (doc 51/52; directiva del 3-12; doc 39): un sistema de PM de IA, no un
+algoritmo de reglas. El alpha es el juicio del futuro (negocio, sector, management, contratos, precio, escenarios,
+probabilidades). En olas anteriores, las auditorías tendieron a proponer más gates, más consistencia y más reglas:
+**esta vez no.**
+
+- **Lo que SÍ es del determinismo (y nada más):** (1) **hechos verdaderos**: acciones de todas las clases, deuda,
+  caja, FX, que la aritmética de los escenarios cierre, filings y eventos detectados; (2) **límites duros del IPS**:
+  peso máximo por nombre, caps de sector, banda de market cap, liquidez, caja, operaciones por semana, presupuesto;
+  (3) **seguridad de proceso**: pipeline vivo, tier A catastrófico (quiebra 8-K 1.03 / restatement 4.02).
+- **Lo que NO es del determinismo:** escenarios bull/base/bear, sus probabilidades, el valor, el precio de entrada,
+  la selección de nombres y el tamaño dentro de los límites. Las tasas base y las calibraciones son *priors* que
+  INFORMAN; nunca techos ni gates.
+- **Cómo pedimos que recomienden:** un bug de datos se arregla en el dato (no con una regla que bloquee). Una
+  preocupación sobre el juicio se le muestra al PM o al Auditor como información, no como regla. **Toda propuesta que
+  agregue una regla sobre el juicio debe justificar por qué el PM no puede manejarlo; toda regla existente que limite
+  el juicio sin proteger hechos o límites duros es candidata a SALIR.**
+
+### 0.1 Inventario de reglas deterministas que HOY tocan el juicio — ¿cuáles sacar?
+
+Para que las IAs lo evalúen. Clasificación propia (a revisar): **J** = toca el juicio (candidata a salir o a pasar a
+información), **H** = protege hechos, **L** = límite duro del IPS.
+
+| # | Regla | Dónde | Qué hace hoy | Clase | Nota |
+|---|---|---|---|---|---|
+| R1 | **Hurdle por clase como regla de entrada** (core 12% / satélite 15% / especulativa 20%) | `config/ips.yaml` `ficha_hurdles`; prompt del PM §1 ("un nombre entra si su retorno esperado supera al hurdle") y motivo de no-compra (b) "rinde bajo el hurdle" | En el gate la zona COMPRA es BLANDA, pero el prompt la convierte en regla: el PM no compra lo que rinde bajo el hurdle (APLD hoy, por 0,4 pp). Los hurdles son "provisionales, puestos a ojo" (comentario en `ficha.py`) | J | ¿Que el hurdle sea referencia y el PM decida contra la caja y su propia vista? |
+| R2 | **Especulativa: COMPRA exige V_bull ≥ 5× el precio** | `ips.yaml` `ficha_bull_min_especulativa: 5.0` | De 8 especulativas solo IREN puede estar en COMPRA (§5.1) | J | Choca de frente con la tesis power-law si el bull del Analista es conservador |
+| R3 | **Gatillo de compra determinista** que el PM debe usar | prompt del PM ("apoyate en ESE gatillo… no inventes un número") | El PM no puede formar su propio precio de entrada ni su propio E[V]: hereda los números del Analista y solo los revisa (en la práctica, hacia abajo: ICHR el 22-12) | J | ¿Que el PM pueda discrepar del valor de la ficha, hacia arriba o hacia abajo, con argumento? |
+| R4 | **Tope del memo**: cada escenario se valúa con el MENOR entre el puente y el memo | `backend/agentes/ficha.py::_reconciliar_puente_memo` (l. 875) | Sesgo conservador por construcción (APLD: puente 19,0% → ficha 15,4%) | J/H | Nació como control de extracción (H); ¿debería ser alerta de inconsistencia y que decida el PM? |
+| R5 | **Piso de riesgo** p(bear) × pérdida bear ≤ 0,35 (core) / 0,50 (satélite) | `ips.yaml` `ficha_pisos`; `ficha.py::calcular_puente` (l. 480) | IA2 (tanda 3): nunca restringe → regla muerta | J | Candidata obvia a salir |
+| R6 | **Asimetría del Verificador con los ajustes**: rechaza los que SUBEN valor sin respaldo verificable, nunca los que bajan | Verificador | CSU.TO: rechazó participaciones cotizadas (Asseco/Topicus, ~$36/acción) | J | ¿Tratar igual los dos sentidos? (H4) |
+| R7 | **Fail-closed sin `factores_carga`**: no se aumenta y el packet la saca de BANCA | `orquestador_decision.py`, `packet_pm.py` | Bloqueó ICHR en la tanda 3 por una clasificación faltante | J/L | Las cargas sirven para medir riesgo conjunto; ¿alerta en vez de bloqueo? |
+| R8 | **Flag de supervivencia no resuelto → tope 4%** | `ips.yaml` `cap_flag_supervivencia: 0.04` | Capa el tamaño si el PM no responde el flag | L/J | ¿Límite de seguridad legítimo o tamaño decidido por regla? |
+| R9 | **Objeción ALTA del Auditor → la compra se demora 1 ciclo**; auditoría sin búsquedas web → ALTA automática | `orquestador_decision.tickers_demorados`, `auditor.py` | Ahora es por nombre (paquete mecánico) | J (proceso) | ¿El Auditor cuestiona y el PM decide, o el Auditor veta? |
+| R10 | **Deuda rancia sin reemplazo fresco se MANTIENE** | data pack (paquete mecánico) | EXE: conserva $875M ya pagados (H2) | H | Sesgo conservador en un HECHO: arreglar el dato, no la regla |
+| R11 | **`datos_conflicted` → EN_REVISION → no comprable** (candado DURO) | `ficha.py`, `ficha_store.comprable_por_ticker` | Correcto como regla (protege hechos), pero con falsos positivos: INTR (dual-class 20-F), ZETA (doble conteo) | H | Mantener la regla; arreglar los extractores (H1, H3) |
+
+**Ya sacadas antes** (referencia de que el criterio funciona): el cap de 3% para entrar fuera de zona (contradecía
+doc 80 §H), el piso de 5% por posición como gate (hoy es guía y lo revisa el Auditor), el clasificador de cuellos
+(backtest pro-cíclico), el Bear (decorativo), el auto-ejecutar todo salvo el tier A (r10).
+
 
 ## 1. El universo al 23-12 — 58 fichas (salida real de la ficha viva, precios del 23-12 ~15:00Z)
 
@@ -727,14 +777,18 @@ espejo: nadie le pide al PM que revise hacia ARRIBA una ficha en RECORTE con evi
 En las 58 fichas se usan solo 8 valores de P(bull): **20% en 30 fichas**, 15% en 12, 25% en 7, 22% en 3, 12% en 3, y
 4%/10%/23% una vez cada uno. Cada escenario trae su `justificacion_prob` (ninguno "SIN fundamento"), pero la mayoría de
 los bull se anclan en la misma tasa base (`margin_expand_5y` 20%, "fila sin verificar") + "traslado explicado".
+**Esto NO es un pedido de anclar las probabilidades con reglas (§0):** que sean juicio es el diseño. La pregunta es
+la inversa: ¿el Analista tiene espacio (y estímulo en su prompt) para separarse de la plantilla cuando su juicio lo
+justifica, en las dos direcciones?
 
 ### 5.4 Las preguntas de fondo (para las IAs)
 
 - ¿El cuello está en el **Analista** (base y bull sistemáticamente conservadores en negocios de expansión), en las
   **reglas** (bull ≥ 5× para especulativas; hurdle 15% satélite; T de 3–5 años con múltiplo de salida sobre una métrica
   terminal), o en el **PM** (que solo podría equivocarse en 4 nombres)?
-- ¿Cómo debería un método falsacionista (reverse underwriting) darle crédito a la opcionalidad de cola sin volverse
-  narrativo? (doc 29/31: carril especulativo, "opción gratis sobre libro duro").
+- ¿Cómo le damos al PM (y al Analista) espacio para juzgar la opcionalidad de cola **sin agregar reglas**? La
+  respuesta esperada no es una regla nueva de valuación sino sacar o aflojar reglas del §0.1 y mejorar la información
+  (hechos verdaderos, lo que exige el precio, falsadores fechados que después se cobran en la cartera sombra).
 - SHMD: bull 2,12x, base 0,71x, bear 0 a 3 años. ¿Qué tendría que ser cierto para que valga lo que el operador cree, y
   el memo lo descartó con evidencia o por plantilla? (memo SHMD en el paquete de la tanda 2; ficha en §1).
 - La prueba controlada que acordamos (una oportunidad claramente barata con datos limpios → ¿el PM compra?) todavía NO
@@ -890,10 +944,17 @@ Además, los bugs del pack de §6 (P1'-P9').
 
 ## 9. Preguntas para las IAs
 
+> Recordatorio del §0: el PM emite juicio y decide; el determinismo, lo mínimo y necesario. No propongan reglas
+> nuevas sobre escenarios, probabilidades, valor, selección o tamaño; si algo del juicio preocupa, propongan cómo
+> mostrárselo al PM/Auditor como información.
+
+0. **Inventario de reglas (§0.1), la pregunta principal:** para cada regla R1-R11, ¿se queda, se saca o pasa a ser
+   información para el PM? Justificá cada "se queda" que no proteja hechos ni un límite duro. ¿Hay reglas que
+   tocan el juicio y no están en la lista? Estimá con los datos de esta tanda qué habría cambiado sin cada una.
 1. **Alpha futuro (§5), la pregunta del operador:** con los datos de §5.1, ¿dónde está el cuello? ¿Los escenarios
    base/bull del Analista son sistemáticamente conservadores en negocios de expansión (nuclear, SiC, tierras raras,
-   IA/cripto), o BORJA tiene razón y el mercado paga de más? ¿Qué cambiarías (método del Analista, regla bull ≥ 5×,
-   hurdles, horizonte) **sin** volver el sistema narrativo? Proponé una prueba que distinga las dos hipótesis con lo
+   IA/cripto), o BORJA tiene razón y el mercado paga de más? ¿Qué sacarías o aflojarías (reglas del §0.1,
+   prompt del Analista/PM) para que el juicio del futuro tenga espacio, **sin** agregar reglas nuevas? Proponé una prueba que distinga las dos hipótesis con lo
    que hay (cartera sombra, falsadores fechados).
 2. **¿El PM es conservador?** En dos corridas con 2 y 4 comprables compró CSU.TO 6% → 8%, INTR 3% e ICHR 2%, y dejó
    APLD. ¿Las tres compras y el rechazo de APLD son buena discreción? ¿Los tamaños (2–8%, 87% caja) son coherentes con

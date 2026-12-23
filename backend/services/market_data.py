@@ -38,8 +38,8 @@ def _new_session():
 class PriceSnapshot:
     ticker: str
     precio_actual: float | None
-    volumen_diario_promedio_30d: float | None  # USD
-    market_cap: float | None
+    volumen_diario_promedio_30d: float | None  # moneda de COTIZACIÓN (NO USD; GBp = peniques) → montos_usd()
+    market_cap: float | None                   # moneda MAYOR de cotización (GBP aunque cotice en GBp) → montos_usd()
     shares_outstanding: float | None = None    # del feed de mercado (no de XBRL) — market cap es una
     currency: str = "USD"                       #   cantidad de mercado; evita el bug de weighted-avg Class A
     max_52s: float | None = None                # máximo de 52 semanas (moneda nativa, como precio) — dato FIJO
@@ -207,7 +207,7 @@ def historico_diario(ticker: str, period: str = "3mo") -> dict:
 def check_liquidity(ticker: str, umbral_usd: float = 1_000_000) -> dict[str, Any]:
     """Liquidez — volumen diario >$1M según doc 01 sec. 6."""
     snap = get_price_snapshot(ticker)
-    vol = snap.volumen_diario_promedio_30d if snap else None
+    _mc, vol = montos_usd(snap)                  # el snapshot viene en moneda de cotización → USD
     return {
         "ticker": ticker.upper(),
         "volumen_diario_usd": vol,
@@ -252,6 +252,39 @@ def precio_a_usd(precio: float | None, currency: str | None, *, fx_fn=None) -> f
         return float(precio)
     fx = fx_fn(cur.upper())
     return float(precio) * fx if fx else None
+
+
+def montos_usd(snap, *, fx_fn=None) -> tuple[float | None, float | None]:
+    """(market_cap_usd, adv_usd) de un PriceSnapshot. El snapshot trae los agregados en moneda de COTIZACIÓN; todo
+    lo que gatea (banda de market cap del IPS, pct_adv_max, embudo, puente económico del PM) razona en USD.
+    Bug 2026-12-23: contexto_de/_filtros_embudo pasaban el valor local como USD (ITECH.ST SEK 888M leído $888M, real
+    $84M; el ADV de VLX.L en peniques leído $648M, real $8M).
+    Unidad menor (GBp/GBX/ZAc/ILA), verificado contra Yahoo en 6 nombres de Londres: el ADV (volumen × close) viene
+    en PENIQUES → /100; el marketCap viene en la moneda MAYOR (GBP). Si hay shares se chequea igual contra
+    precio×shares, por si el feed cambia de convención. None donde falta el dato o el FX."""
+    if snap is None:
+        return None, None
+    if fx_fn is None:
+        fx_fn = fx_a_usd
+    cur = getattr(snap, "currency", None) or "USD"
+    mayor, div = _UNIDAD_MENOR.get(cur, (cur.upper(), 1.0))
+    fx = 1.0 if mayor == "USD" else fx_fn(mayor)          # USD por 1 unidad de la moneda MAYOR
+    if not fx:
+        return None, None
+    adv = getattr(snap, "volumen_diario_promedio_30d", None)
+    adv_usd = (float(adv) / div) * fx if adv is not None else None
+    mc = getattr(snap, "market_cap", None)
+    mc_usd = None
+    if mc is not None:
+        mc_mayor = float(mc)
+        precio, shares = getattr(snap, "precio_actual", None), getattr(snap, "shares_outstanding", None)
+        if div != 1.0 and precio and shares:
+            # ¿el feed lo dio en unidad menor? (≈ precio×shares en peniques) → pasar a mayor
+            ratio = mc_mayor / (float(precio) * float(shares))
+            if 0.5 <= ratio <= 2.0:
+                mc_mayor = mc_mayor / div
+        mc_usd = mc_mayor * fx
+    return mc_usd, adv_usd
 
 
 _YQ: dict = {"session": None, "crumb": None}
@@ -334,8 +367,8 @@ def market_cap_usd(ticker: str) -> float | None:
     snap = get_price_snapshot(ticker)
     if not snap or snap.market_cap is None:
         return None
-    rate = fx_a_usd(snap.currency)
-    return round(snap.market_cap * rate, 2) if rate else None
+    mc, _adv = montos_usd(snap)
+    return round(mc, 2) if mc is not None else None
 
 
 def ping() -> bool:

@@ -107,17 +107,36 @@ def _cuello_primario(session: Session, tk: str) -> str | None:
     return row[0] if row else None
 
 
-def contexto_de(tickers, snapshots: dict, *, session: Session) -> dict[str, ContextoTicker]:
-    """Arma el ContextoTicker MECÁNICO por nombre: sector/cuello del ledger nx_*, market cap/ADV del feed."""
+def fx_memo(fx_fn=None):
+    """fx_fn con cache por moneda (una consulta del par por moneda y por corrida, no una por ticker)."""
+    if fx_fn is None:
+        from backend.services.market_data import fx_a_usd
+        fx_fn = fx_a_usd
+    cache: dict = {}
+
+    def _fx(cur):
+        if cur not in cache:
+            cache[cur] = fx_fn(cur)
+        return cache[cur]
+    return _fx
+
+
+def contexto_de(tickers, snapshots: dict, *, session: Session, fx_fn=None) -> dict[str, ContextoTicker]:
+    """Arma el ContextoTicker MECÁNICO por nombre: sector/cuello del ledger nx_*, market cap/ADV del feed EN USD.
+    Bug 2026-12-23: antes pasaba el valor en moneda local como USD → la banda del IPS, el pct_adv_max y el puente
+    económico del PM leían mal a toda extranjera. Sin FX disponible → None (dato desconocido, no un número falso)."""
+    from backend.services.market_data import montos_usd
+    fx = fx_memo(fx_fn)
     out: dict[str, ContextoTicker] = {}
     for t in tickers:
         tk = t.upper()
         snap = snapshots.get(tk)
+        mc_usd, adv_usd = montos_usd(snap, fx_fn=fx)
         out[tk] = ContextoTicker(
             sector=_sector(session, tk),
             cuello=_cuello_primario(session, tk),
-            market_cap=getattr(snap, "market_cap", None) if snap else None,
-            adv_usd=getattr(snap, "volumen_diario_promedio_30d", None) if snap else None,
+            market_cap=mc_usd,
+            adv_usd=adv_usd,
         )
     return out
 

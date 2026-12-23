@@ -90,9 +90,15 @@ def fuente_mercado(ticker: str, as_of: date, *, snapshot_fn: Callable | None = N
         return []
     tk = ticker.upper()
     src = Source(name="Yahoo Finance", document_type="api")
+    from backend.services.market_data import _UNIDAD_MENOR, montos_usd
     cur = getattr(snap, "currency", "USD") or "USD"
-    fx = fx_fn(cur) if cur != "USD" else 1.0        # USD por 1 unidad de la moneda local
-    nota_fx = None if (cur == "USD" or not fx) else f"convertido de {cur} a USD (fx={fx:.6g})"
+    # unidad menor (GBp = peniques): el FX es el de la moneda MAYOR y el ADV/precio se dividen por 100 (bug 2026-12-23:
+    # el ADV de Londres salía 100× inflado; el marketCap de Yahoo ya viene en GBP)
+    mayor, div = _UNIDAD_MENOR.get(cur, (cur.upper(), 1.0))
+    fx = fx_fn(mayor) if mayor != "USD" else 1.0    # USD por 1 unidad de la moneda MAYOR
+    nota_fx = None if (cur == "USD" or not fx) else (
+        f"convertido de {cur} a USD (fx={fx:.6g}" + (f", {cur} = 1/{div:g} {mayor})" if div != 1.0 else ")"))
+    mc_usd, adv_usd = montos_usd(snap, fx_fn=lambda _c: fx)
     out: list[DataPoint] = []
 
     def add(metric: str, value, unit: str, *, currency: str = "USD", kind: DataKind = DataKind.ORIGINAL,
@@ -114,15 +120,15 @@ def fuente_mercado(ticker: str, as_of: date, *, snapshot_fn: Callable | None = N
             note="precio/máximo_52s − 1 (ratio, negativo = por debajo del máximo)")
     # agregados → USD (si no hay FX, se deja en moneda local CLARAMENTE etiquetada para no leerlo como USD)
     adv = snap.volumen_diario_promedio_30d
-    add("adv_30d_usd", adv * fx if (adv is not None and fx) else adv, "USD",
+    add("adv_30d_usd", adv_usd if fx else adv, "USD",
         currency="USD" if fx else cur, note=nota_fx)
     add("shares_outstanding", snap.shares_outstanding, "shares")
     if snap.market_cap is not None:
-        add("market_cap", snap.market_cap * fx if fx else snap.market_cap, "USD",
-            currency="USD" if fx else cur, note=nota_fx)
+        add("market_cap", mc_usd if fx else snap.market_cap, "USD",
+            currency="USD" if fx else mayor, note=nota_fx)
     elif snap.precio_actual and snap.shares_outstanding:
-        mc_local = snap.precio_actual * snap.shares_outstanding
-        add("market_cap", mc_local * fx if fx else mc_local, "USD", currency="USD" if fx else cur,
+        mc_mayor = (snap.precio_actual / div) * snap.shares_outstanding     # peniques → libras
+        add("market_cap", mc_mayor * fx if fx else mc_mayor, "USD", currency="USD" if fx else mayor,
             kind=DataKind.DERIVED, inputs=["precio", "shares_outstanding"], note=nota_fx)
     return out
 

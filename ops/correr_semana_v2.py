@@ -105,19 +105,21 @@ def _filtros_embudo(candidatos, ips):
     market cap/ADV de los snapshots + el z de precio de cada SenalesTriage."""
     from backend.agentes.embudo import gate_invertibilidad
     from backend.agentes.ips import ContextoTicker
+    from backend.agentes.datos_reales import fx_memo
+    from backend.services.market_data import montos_usd
     snaps = recolectar_snapshots([t for t, _s, _r in candidatos])
+    fx = fx_memo()
+    # market cap/ADV EN USD (bug 2026-12-23: se comparaba el valor en moneda local contra la banda en USD)
+    usd = {tk: montos_usd(s, fx_fn=fx) for tk, s in snaps.items()}
     cap_max = float(ips.cfg.get("market_cap_max_usd", 60e9))
     z_por_tk = {tk.upper(): s.precio_vs_tesis_pct for tk, s, _r in candidatos}
 
     def _invertible(tk: str) -> bool:
-        s = snaps.get(tk.upper())
-        ctx = ContextoTicker(market_cap=getattr(s, "market_cap", None) if s else None,
-                             adv_usd=getattr(s, "volumen_diario_promedio_30d", None) if s else None)
-        return gate_invertibilidad(ctx, ips.cfg)
+        mc, adv = usd.get(tk.upper(), (None, None))
+        return gate_invertibilidad(ContextoTicker(market_cap=mc, adv_usd=adv), ips.cfg)
 
     def _gigante_barato(tk: str) -> bool:
-        s = snaps.get(tk.upper())
-        mc = getattr(s, "market_cap", None) if s else None
+        mc = usd.get(tk.upper(), (None, None))[0]
         z = z_por_tk.get(tk.upper())
         return mc is not None and mc > cap_max and z is not None and z <= -1.5   # gigante que cayó fuerte
 

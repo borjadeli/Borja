@@ -336,10 +336,11 @@ def test_salidas_mayores_que_un_tag_viejo_no_afirman_deuda_nueva_y_la_reclasific
     notas = " ".join(r.get("nota") or "" for r in reg)
     assert "se financió con deuda" not in notas and "puede no haber deuda nueva" in notas
     assert round(dn / 1e6, 1) == 39.9                                  # el valor refleja ambos ajustes
-    # VST (sin caja no vista): el excedente sí se pagó con deuda → la nota se mantiene.
+    # VST (sin caja no vista): el excedente entra como deuda neta, sin afirmar deuda nueva (IA1 §7.1).
     d1 = NS(ajustes_balance=[aj("Adquisición pagada post-balance", "caja_no_disponible", 4200e6)])
     reg1 = aplicar_ajustes_balance(d1, deuda_neta=0.0, acciones=1e8, caja=2743e6)[3]
-    assert "se financió con deuda" in (reg1[0].get("nota") or "")
+    n1 = reg1[0].get("nota") or ""
+    assert "entra como deuda neta" in n1 and "no está documentado" in n1 and "se financió con deuda" not in n1
     # AG1.DE / INTR / CENX / MOD: sin emisión, una caja_adicional NO es caja disponible (IA2 tanda 3 P0.1).
     d2 = NS(ajustes_balance=[aj("RECLASIFICACIÓN (no es caja): financiación ABS sin recurso", "caja_adicional", 1739e6)])
     dn2, _, caja2, _, _ = aplicar_ajustes_balance(d2, deuda_neta=1053e6, acciones=221e6, caja=757e6)

@@ -84,7 +84,7 @@ def test_salidas_de_caja_mayores_que_la_caja_se_aplican_como_deuda():
     assert mot == []                                     # no es error de escala → no bloquea
     assert abs(dn - (18e9 + 4.2e9)) < 1                  # la deuda neta sube por el TOTAL
     assert caja == 0.0                                   # la caja no queda negativa
-    assert all(r["aplicado"] for r in reg) and any("financió con deuda" in (r.get("nota") or "") for r in reg)
+    assert all(r["aplicado"] for r in reg) and any("entra como deuda neta" in (r.get("nota") or "") for r in reg)
 
 
 def test_salidas_de_caja_mayores_dan_ficha_vigente_con_nota():
@@ -92,12 +92,12 @@ def test_salidas_de_caja_mayores_dan_ficha_vigente_con_nota():
     f = backfill_desde_dossier("VST", d, deuda_neta=18e9, acciones=339e6, precio=150.0, caja=2.743e9)
     assert f.estado == "VIGENTE" and not f.datos_conflicted
     assert f.caja == 0.0 and abs(f.deuda_neta - 22.2e9) < 1
-    assert sum("financió con deuda" in n for n in f.notas_verificador) == 1
+    assert sum("entra como deuda neta" in n for n in f.notas_verificador) == 1
     # con VARIOS ajustes de caja (caso VST: 3) la nota sale UNA vez, no una por ajuste
     d3 = _D(_esc(), [_aj("caja_no_disponible", 2.2e9), _aj("caja_no_disponible", 1.0e9),
                      _aj("caja_no_disponible", 1.0e9)])
     f3 = backfill_desde_dossier("VST", d3, deuda_neta=18e9, acciones=339e6, precio=150.0, caja=2.743e9)
-    assert sum("financió con deuda" in n for n in f3.notas_verificador) == 1
+    assert sum("entra como deuda neta" in n for n in f3.notas_verificador) == 1
 
 
 def test_caja_no_disponible_10x_sigue_siendo_error_de_escala():

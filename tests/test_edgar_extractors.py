@@ -307,3 +307,15 @@ def test_holding_parent_only_toma_solo_el_contexto_del_registrante():
             + _ifact("us-gaap:LongTermDebtNoncurrent", "h25", "430,095", scale=3))
     h = edgar._parse_holding(html)
     assert (h["fecha_balance"], h["caja"], h["deuda"]) == ("2025-12-31", 335_923_000.0, 430_095_000.0)
+
+
+def test_portada_clase_combinada_no_se_suma_dos_veces():
+    """Auditoría tanda 4 (IA1 §7.2, H1): ZETA informa A, B y el miembro combinado A+B → 510,9M en vez de 255,5M."""
+    ab = (_AX, "zeta:CommonClassAAndCommonClassBMember")
+    html = (_ctx("a", (_AX, "us-gaap:CommonClassAMember")) + _ctx("b", (_AX, "us-gaap:CommonClassBMember"))
+            + _ctx("ab", ab) + _fact("a", "231,820,551") + _fact("b", "23,638,426") + _fact("ab", "255,458,977"))
+    assert sum(f["valor"] for f in edgar._parse_portada_acciones(html)) == 255_458_977.0
+    # control (VICR): dos clases válidas, ninguna es la suma de la otra → se suman las dos
+    html2 = (_ctx("a", (_AX, "us-gaap:CommonClassAMember")) + _ctx("b", (_AX, "us-gaap:CommonClassBMember"))
+             + _fact("a", "34,268,000") + _fact("b", "11,881,000"))
+    assert sum(f["valor"] for f in edgar._parse_portada_acciones(html2)) == 46_149_000.0

@@ -616,3 +616,28 @@ def test_auditoria_ia1_resolver_converge_en_v_no_solo_en_el_set():
     eq, acc = _equity_y_acciones(esc, deuda_neta=2.0e9, acciones=200e6, dilucion_total=0.0, dc=0.0, sc=sc,
                                  senior=0.0, wcash=0.0)
     assert abs(v - eq / acc) < 1e-3 and det["acciones_nuevas"] > 0
+
+
+# ------------------------------------------------------------- auditoría tanda 4 (IA1 §7.2): bordes del puente
+def test_solo_el_base_no_da_numero_ni_compra():
+    from backend.agentes.ficha import calcular_puente, validar_escenarios
+    solo_base = [EscenarioF("base", metrica_terminal=200e6, multiplo_salida=10, anios=3, prob=1.0)]
+    assert "faltan escenarios" in validar_escenarios(solo_base)
+    assert calcular_puente(solo_base, precio=10.0, deuda_neta=0.0, acciones=100e6, dilucion_total=0.0,
+                           clase="especulativa") is None
+    assert validar_escenarios(_ESC) is None                      # bull/base/bear completos: sin cambio
+
+
+def test_recalcular_con_precio_o_acciones_en_cero_no_pisa_la_ficha():
+    from dataclasses import replace
+    from backend.agentes.ficha import recalcular
+    from tests.test_ciclo_integracion import _ficha
+    f = _ficha("ASPI", 20.0)
+    zona, precio0, acc0 = f.latido.zona, f.puente.precio, f.acciones
+    recalcular(f, precio=0.0, acciones=0.0)                     # feed roto: no toca nada
+    assert (f.latido.zona, f.puente.precio, f.acciones, f.estado) == (zona, precio0, acc0, f.estado)
+    recalcular(f, precio=21.0, acciones=0.0)                    # precio bueno, conteo inválido: no se guarda el 0
+    assert f.acciones == acc0 and f.puente.precio == 21.0
+    g = replace(f, acciones=None, estado="VIGENTE", motivos_revision=[])
+    recalcular(g, precio=21.0)                                   # sin conteo válido → revisión, no zona congelada
+    assert g.estado == "EN_REVISION" and any("acciones" in m for m in g.motivos_revision)

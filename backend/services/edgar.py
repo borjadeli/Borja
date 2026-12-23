@@ -762,6 +762,16 @@ def _parse_portada_acciones(html: str) -> list[dict]:
         if ctx and ctx not in filas and ctx not in ctx_ajeno:   # el inline XBRL repite el fact (dedup por contexto)
             filas[ctx] = {"valor": val, "contexto": ctx, "clase": ctx_clase.get(ctx)}
     por_clase = [f for f in filas.values() if f["clase"]]
+    # (3) auditoría tanda 4 (IA1 §7.2, H1 ZETA): un miembro de clase COMBINADO (CommonClassAAndCommonClassBMember) es
+    # el total de las otras clases con dimensión → se sumaba dos veces (510,9M vs 255,5M). Se descarta la fila que ≈
+    # la suma de las DEMÁS (±1%) solo si hay ≥3 filas (con 2 clases válidas, como VICR, nunca se toca ninguna).
+    if len(por_clase) >= 3:
+        for f in sorted(por_clase, key=lambda x: -x["valor"]):
+            resto = sum(g["valor"] for g in por_clase if g is not f)
+            if resto > 0 and abs(f["valor"] - resto) <= 0.01 * resto:
+                filas = {k: v for k, v in filas.items() if v is not f}
+                por_clase = [g for g in por_clase if g is not f]
+                break
     sin_dim = [f for f in filas.values() if not f["clase"]]
     if por_clase and len(sin_dim) == 1:
         suma = sum(f["valor"] for f in por_clase)

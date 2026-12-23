@@ -406,6 +406,11 @@ def validar_escenarios(escenarios: list[EscenarioF]) -> str | None:
     esc = [e for e in (escenarios or []) if e is not None]
     if not esc:
         return "sin escenarios"
+    # auditoría tanda 4 (IA1 §7.2): con SOLO el base (p=1) la ficha quedaba en COMPRA — faltaban los extremos y nadie lo
+    # notaba. El método promete bull/base/bear: si falta uno (o se repite), no hay número (no se inventa ni renormaliza).
+    nombres = sorted(str(e.nombre) for e in esc)
+    if nombres != ["base", "bear", "bull"]:
+        return f"faltan escenarios: se esperan bull/base/bear y hay {', '.join(nombres)}"
     incompletos = [e.nombre for e in esc if e.metrica_terminal is None or e.multiplo_salida is None
                    or not e.anios or e.anios <= 0 or e.prob is None or e.prob < 0]
     if incompletos:
@@ -623,8 +628,11 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
                               "caja que el pack no ve: puede no haber deuda nueva. La deuda neta ya refleja ambas; la "
                               "caja de la ficha queda en 0 hasta reconciliar el dato del pack")
                              if caja_no_vista > 0 else
-                             (f"las salidas de caja declaradas (${no_disp / 1e6:,.0f}M) superan la caja del pack: el "
-                              f"excedente (${excedente / 1e6:,.0f}M) se financió con deuda → entra como deuda neta"))
+                             # auditoría tanda 4 (IA1 §7.1, VST): que el puente cierre NO documenta deuda nueva → no
+                             # se afirma el origen del financiamiento; solo cómo entra al cálculo.
+                             (f"las salidas de caja declaradas (${no_disp / 1e6:,.0f}M) superan la caja del pack "
+                              f"(${(caja0 or 0) / 1e6:,.0f}M): el excedente (${excedente / 1e6:,.0f}M) entra como deuda "
+                              "neta; el origen de ese financiamiento no está documentado (reconciliar)"))
     return deuda_neta, acciones, caja, registro, motivos
 
 
@@ -964,9 +972,14 @@ def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, 
                **pol) -> Ficha:
     """Recalcula SOLO el reloj rápido (puente/gatillos/latido) sin tocar la tesis. Es el trabajo diario por nombre
     y lo que hace que una caída de precio actualice la zona SIN re-correr el comité (doc 80 §F, caso del operador)."""
+    # auditoría tanda 4 (IA1 §7.2): con precio y acciones en 0 la ficha quedaba VIGENTE con el precio viejo y, peor,
+    # guardaba acciones=0 (ningún recálculo posterior volvía a dar número). Un precio inválido es un fallo transitorio
+    # del feed → no se toca nada; un conteo inválido NO se guarda.
+    if precio is None or not precio > 0:
+        return ficha
     if deuda_neta is not None:
         ficha.deuda_neta = deuda_neta
-    if acciones is not None:
+    if acciones is not None and acciones > 0:
         ficha.acciones = acciones
     res = calcular_puente(ficha.escenarios, precio=precio, deuda_neta=ficha.deuda_neta, acciones=ficha.acciones,
                           dilucion_total=ficha.dilucion_total, clase=ficha.clase_d4,
@@ -979,6 +992,8 @@ def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, 
     # no se renormalizan en silencio → calcular_puente da None. Sin esto, una ficha VIGENTE del store quedaba con la
     # zona CONGELADA al precio viejo (p.ej. COMPRA) y el packet la seguía ofreciendo. Se marca para revisión.
     motivo = validar_escenarios(ficha.escenarios)
+    if not motivo and not (ficha.acciones and ficha.acciones > 0):
+        motivo = "sin conteo de acciones válido"
     if motivo:
         m = f"escenarios inválidos: {motivo} → sin valuación; re-extraer del memo"
         ficha.datos_conflicted = True

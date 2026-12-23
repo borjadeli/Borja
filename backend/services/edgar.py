@@ -220,18 +220,26 @@ def texto_documento_sec(url: str, max_chars: int = 3_000_000) -> str | None:
 # ---------- Ticker → CIK ----------
 
 _ticker_map_cache: dict[str, str] | None = None
+_titulos_cache: dict[str, str] | None = None
+
+
+def _company_tickers_raw() -> dict | None:
+    cached = _cache_read("company_tickers")
+    if cached is None:
+        cached = _fetch(_BASE_TICKERS)
+        if cached is None:
+            return None
+        _cache_write("company_tickers", cached)
+    return cached
 
 
 def _load_ticker_map() -> dict[str, str]:
     global _ticker_map_cache
     if _ticker_map_cache is not None:
         return _ticker_map_cache
-    cached = _cache_read("company_tickers")
+    cached = _company_tickers_raw()
     if cached is None:
-        cached = _fetch(_BASE_TICKERS)
-        if cached is None:
-            return {}
-        _cache_write("company_tickers", cached)
+        return {}
     # estructura: {"0":{"cik_str":320193,"ticker":"AAPL","title":"Apple Inc."},...}
     mapping: dict[str, str] = {}
     for _, row in (cached or {}).items():
@@ -239,6 +247,23 @@ def _load_ticker_map() -> dict[str, str]:
             mapping[row["ticker"].upper()] = str(row["cik_str"]).zfill(10)
     _ticker_map_cache = mapping
     return mapping
+
+
+def get_company_title(ticker: str) -> str | None:
+    """Razón social registrada en la SEC (`title` de company_tickers.json), p.ej. "Hims & Hers Health, Inc.".
+    None si el ticker no está (extranjeras sin SEC) o la descarga falla. Mismo JSON cacheado que `get_cik`."""
+    global _titulos_cache
+    try:
+        if _titulos_cache is None:
+            raw = _company_tickers_raw()
+            if raw is None:
+                return None
+            _titulos_cache = {str(r["ticker"]).upper(): str(r.get("title") or "")
+                              for r in raw.values() if isinstance(r, dict) and r.get("ticker")}
+        return _titulos_cache.get(ticker.upper().replace(".", "-")) or None
+    except Exception as e:  # noqa: BLE001
+        log.warning("get_company_title(%s) fallo: %s", ticker, e)
+        return None
 
 
 def get_cik(ticker: str) -> str | None:

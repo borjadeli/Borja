@@ -107,6 +107,19 @@ def _fetch_yahoo_chart(ticker: str, range_: str = "3mo", interval: str = "1d") -
     return r.json()
 
 
+def nombre_yahoo(ticker: str) -> str | None:
+    """Nombre de la empresa según Yahoo (meta del chart: `longName`, si no `shortName`). Sirve para las extranjeras
+    sin SEC (CSU.TO → "Constellation Software Inc."). Mismo endpoint que el precio, sin crumb. None si falla."""
+    try:
+        payload = _fetch_yahoo_chart(ticker, range_="1d")
+        meta = (((payload or {}).get("chart") or {}).get("result") or [{}])[0].get("meta") or {}
+        n = (meta.get("longName") or meta.get("shortName") or "").strip()
+        return n or None
+    except Exception as e:  # noqa: BLE001
+        log.warning("nombre_yahoo(%s) fallo: %s", ticker, e)
+        return None
+
+
 def _parse_chart(payload: dict) -> tuple[list[dict], dict]:
     if not payload:
         return [], {}

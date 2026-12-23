@@ -88,10 +88,21 @@ def correr(dias: int = 7) -> None:
     # RSS $0, sin LLM: un titular material nuevo sobre una vigilada → EN_REVISION (igual que un 8-K). El deep (LLM)
     # recién lo dispara el drenaje. Envuelto: un fallo de RSS NO debe tumbar el poller de EDGAR.
     try:
-        from backend.agentes.noticias_monitor import cargar_revisadas, noticias_materiales
+        from backend.agentes.noticias_monitor import cargar_nombres, cargar_revisadas, noticias_materiales
         from backend.services.news import get_material_news
+        # un titular cuenta solo si NOMBRA a la empresa (ticker o nombre): el feed de Yahoo mezcla notas de otras
+        # empresas y Google trae parecidas (~20 de 73 alertas hasta el 22-12 eran de otra empresa).
+        nombres = cargar_nombres(list(fichas))
+        sin_nombre = sorted(set(fichas) - set(nombres))
+        if sin_nombre:
+            print(f"aviso: sin nombre de empresa (el filtro de noticias acepta solo el ticker): {sin_nombre}")
+        descartados: list = []
         nr, nev = noticias_materiales(fichas, news_fn=get_material_news, hoy=date.today(),
-                                      revisadas=cargar_revisadas())
+                                      revisadas=cargar_revisadas(), nombres=nombres, descartados=descartados)
+        if descartados:
+            print(f"📰 {len(descartados)} titular(es) material(es) descartado(s) por no nombrar a la empresa:")
+            for tk, tit in descartados:
+                print(f"  {tk:6} ✗ {tit[:100]}")
         for tk in nr:
             if tk in fichas:
                 store.set(fichas[tk])

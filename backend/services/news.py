@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import quote_plus
 
 import feedparser
 from curl_cffi import requests as cffi_requests
@@ -125,8 +126,8 @@ def fetch_google_news(ticker: str, nombre: str | None = None) -> list[NewsItem]:
     query = f"{ticker} stock"
     if nombre:
         query = f'"{nombre}" OR {ticker} stock'
-    params_q = query.replace(" ", "+")
-    url = f"{_GOOGLE_NEWS_RSS}?q={params_q}&hl=en-US&gl=US&ceid=US:en"
+    # codificar la consulta: un nombre con "&" (Hims & Hers, Kulicke & Soffa) cortaba el parámetro q
+    url = f"{_GOOGLE_NEWS_RSS}?q={quote_plus(query)}&hl=en-US&gl=US&ceid=US:en"
     xml = _http_get(url)
     if not xml:
         return []

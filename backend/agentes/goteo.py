@@ -81,14 +81,18 @@ def seleccionar(queue, fichas: dict, *, max_n: int = MAX_POR_CORRIDA, no_comprab
     """Cierra a $0 los pedidos ya cubiertos por un deep POSTERIOR (misma regla que el drenaje) y devuelve los
     próximos `max_n` PENDIENTE por prioridad (P0 primero, FIFO). Un ticker aparece una sola vez (la cola ya
     deduplica pedidos activos por ticker). `no_comprable` (ticker → motivo|None): un pedido fuera de la banda del
-    IPS se DESCARTA sin deep (operador 2026-12-23); None = no se chequea."""
+    IPS se DESCARTA sin deep (operador 2026-12-23); None = no se chequea. Antes de elegir, `politica_redeep.depurar`
+    DESCARTA los re-deeps sin motivo de cadencia (operador 2026-12-23: "los redeeps ya habíamos dicho que no")."""
+    from backend.agentes.politica_redeep import depurar
     from ops.drenar_cola import cubierto_por_deep_posterior
     elegidos = []
-    for req in queue.pendientes():
+    for req in queue.pendientes():          # 1º lo cubierto por un deep posterior (HECHO, no "sin motivo")
         motivo = cubierto_por_deep_posterior(req, fichas)
         if motivo:
             queue.marcar(req.id, "HECHO", costo_usd=0.0, resultado={"cubierto_por": motivo})
-            continue
+    for d in depurar(queue, fichas):
+        _log.info("re-deep descartado: %s (%s) — %s", d["ticker"], ",".join(d["origen"]), d["motivo"])
+    for req in queue.pendientes():
         if len(elegidos) >= max_n:
             continue
         fuera = no_comprable(req.ticker) if no_comprable is not None else None
@@ -257,13 +261,13 @@ def _goteo_activo(agenda: list[dict]) -> dict | None:
 
 
 def agendar_goteo(queue=None, *, ahora: datetime | None = None, agendar_fn=None, agenda_fn=None,
-                  cuando: datetime | None = None) -> str | None:
-    """Si hay pedidos PENDIENTE en la cola, agenda UNA corrida de goteo (para ya, o para `cuando`; el tick de
-    `claude_agenda`, cada 10', la lanza). Si ya hay una corrida de goteo activa (agendada o corriendo), no duplica.
-    Devuelve el id o None."""
+                  cuando: datetime | None = None, forzar: bool = False) -> str | None:
+    """Si hay pedidos PENDIENTE en la cola (o `forzar`: hay fichas EN_REVISION para el mantenimiento del Paso 0),
+    agenda UNA corrida de goteo (para ya, o para `cuando`; el tick de `claude_agenda`, cada 10', la lanza). Si ya hay
+    una corrida de goteo activa (agendada o corriendo), no duplica. Devuelve el id o None."""
     from backend.agentes.research_queue import ResearchQueue
     q = queue or ResearchQueue()
-    if not q.pendientes():
+    if not q.pendientes() and not forzar:
         return None
     ahora = ahora or datetime.now(timezone.utc)
     if agendar_fn is None:

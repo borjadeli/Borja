@@ -71,7 +71,7 @@ class RunnerSemanal:
                  alertas_path: Path | str | None = _ALERTAS_PATH, verif_ciego_fn=None,
                  candado_on: bool = False, pipeline_fresco: bool = True, nota_macro: str = "",
                  sombra_p1_on: bool = False, datos_fn=None, novedades_fn=None, costo_caja_fn=None,
-                 reconsideracion_fn=None):
+                 reconsideracion_fn=None, pedidos_deep_fn=None):
         self.research = research
         self.pm = pm
         self.decision = decision          # su `.ledger` es el ledger de decisiones (fuente del hit-rate)
@@ -103,6 +103,9 @@ class RunnerSemanal:
         # IA1 §11: `reconsideracion_fn(eventos_ledger, fichas, tenencias, precios) -> [Vendida]` = lo vendido con la
         # condición que dejó el PM + novedades desde la venta. OPT-IN (red): None en tests.
         self.reconsideracion_fn = reconsideracion_fn
+        # `pedidos_deep_fn() -> [{ticker, creado, estado, detalle}]`: los SOLICITAR_DEEP recientes del PM y qué pasó
+        # con cada uno (política de re-deeps, operador 2026-12-23). None (tests) → sección vacía.
+        self.pedidos_deep_fn = pedidos_deep_fn
 
     def _cargar_alertas(self) -> list[str]:
         if self.alertas_path and self.alertas_path.exists():
@@ -253,12 +256,18 @@ class RunnerSemanal:
                                                        {t.upper() for t in pesos}, precios or {}) or []
                 except Exception:  # noqa: BLE001 — contexto; sin red el PM decide igual (y queda en el log)
                     _log.warning("no pude armar la reconsideración de vendidas", exc_info=True)
+            pedidos = []
+            if self.pedidos_deep_fn is not None:
+                try:
+                    pedidos = self.pedidos_deep_fn() or []
+                except Exception:  # noqa: BLE001 — contexto; sin la cola el PM decide igual (y queda en el log)
+                    _log.warning("no pude leer los pedidos de deep del PM", exc_info=True)
             pack = construir_packet(fichas=fichas, posiciones=pesos, caja_pct=caja_pct, equity=equity,
                                     scores=scores, memo_macro=memo, decisiones_previas=list(memoria.values()),
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy,
                                     exposicion_supuestos=exposicion, correlaciones=correlaciones,
                                     track_decisiones=track, dossiers=dossiers, novedades=self._novedades,
-                                    caja_info=self._caja_info, vendidas=vendidas)
+                                    caja_info=self._caja_info, vendidas=vendidas, pedidos_deep=pedidos)
             return render_packet(pack)
         except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio
             # Fix 0 (spec Parte C §0): el except mudo dejaba al PM decidir CIEGO sin que nadie se enterara.

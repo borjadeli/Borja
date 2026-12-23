@@ -43,11 +43,13 @@ _CAMPOS_RESULTADO = ("estado_ficha", "zona", "veredicto", "modo", "motivos", "fl
 
 
 def drenar(queue, *, deep_fn, presupuesto_disponible: float, costo_estimado: float = 2.0,
-           max_n: int | None = None, cubierto_fn=None) -> ResultadoDrenaje:
+           max_n: int | None = None, cubierto_fn=None, fichas_politica: dict | None = None) -> ResultadoDrenaje:
     """`queue` = ResearchQueue. `deep_fn(ticker, *, ciego) -> {estado_ficha, zona, costo, veredicto, modo, ...}`.
     Reserva el costo estimado ANTES de cada deep (no rompe el presupuesto). Devuelve el resultado; marca las
     solicitudes. `cubierto_fn(req) -> str | None`: si devuelve un motivo, la solicitud YA quedó cubierta por un deep
-    POSTERIOR a su creación (p.ej. un deep por goteo) → se cierra HECHO a $0 sin volver a pagar el mismo análisis."""
+    POSTERIOR a su creación (p.ej. un deep por goteo) → se cierra HECHO a $0 sin volver a pagar el mismo análisis.
+    `fichas_politica` ({TICKER: Ficha}): si se pasa, después de cerrar lo cubierto se DESCARTAN los re-deeps sin motivo
+    de cadencia (`politica_redeep`, operador 2026-12-23). Mismo filtro que el goteo."""
     res = ResultadoDrenaje(corridos=[], saltados=[])
     restante = float(presupuesto_disponible or 0.0)
     pend = queue.pendientes()
@@ -64,6 +66,12 @@ def drenar(queue, *, deep_fn, presupuesto_disponible: float, costo_estimado: flo
             else:
                 quedan.append(req)
         pend = quedan
+    if fichas_politica is not None:
+        from backend.agentes.politica_redeep import depurar
+        for d in depurar(queue, fichas_politica):
+            res.saltados.append({"ticker": d["ticker"], "motivo": f"sin motivo de deep: {d['motivo']}"})
+        vivos = {r.id for r in queue.pendientes()}
+        pend = [r for r in pend if r.id in vivos]
     if max_n is not None:
         pend = pend[:max_n]
     for req in pend:

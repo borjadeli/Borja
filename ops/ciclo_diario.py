@@ -307,24 +307,35 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                 return []
             from backend.agentes.drenaje import drenar
             from backend.agentes.research_queue import ResearchQueue
-            from ops.drenar_cola import _deep_real, cubierto_fn_real
+            from ops.drenar_cola import _deep_real, _fichas_politica, cubierto_fn_real
             q = ResearchQueue()
-            if not q.pendientes():
-                return []
             # DEEPS POR GOTEO (operador 2026-12-21): no se drena con la API — se cierran a $0 los pedidos ya cubiertos
-            # por un deep posterior y se AGENDA la corrida de goteo (Claude Code en plan flat, la lanza el tick de
-            # claude_agenda). El PM lo despierta el propio goteo al terminar (deep → COMPRA o tenencia).
+            # por un deep posterior, se DESCARTAN los re-deeps sin motivo (politica_redeep, 23-12) y se AGENDA la corrida
+            # de goteo (Claude Code en plan flat, la lanza el tick de claude_agenda). La corrida empieza por el
+            # MANTENIMIENTO de fichas EN_REVISION (23-12: "que funcione fluido") → se agenda también si solo hay eso.
             from backend.agentes.goteo import agendar_goteo, deeps_via
             if deeps_via() == "goteo":
                 from backend.agentes.ficha_store import StoreFichas
                 from backend.agentes.goteo import seleccionar
+                fichas_hoy = {tk.upper(): f for tk, f in StoreFichas().todos().items()}
                 try:
-                    seleccionar(q, {tk.upper(): f for tk, f in StoreFichas().todos().items()}, max_n=0)
+                    seleccionar(q, fichas_hoy, max_n=0)
                 except Exception as e:  # noqa: BLE001 — cerrar cubiertos es higiene; no frena el agendado
                     print(f"  aviso: no pude cerrar pedidos cubiertos: {e}")
-                gid = agendar_goteo(q)
-                print(f"  cola → goteo: {len(q.pendientes())} pedido(s) pendiente(s); "
+                try:
+                    from backend.agentes.mantenimiento_fichas import pendientes as _pend_mant
+                    mant = [m["ticker"] for m in _pend_mant(fichas_hoy)]
+                except Exception as e:  # noqa: BLE001 — sin la lista, el goteo igual corre si hay pedidos
+                    print(f"  aviso: no pude listar el mantenimiento de fichas: {e}")
+                    mant = []
+                if not q.pendientes() and not mant:
+                    return []
+                gid = agendar_goteo(q, forzar=bool(mant))
+                print(f"  cola → goteo: {len(q.pendientes())} pedido(s) pendiente(s)"
+                      + (f" + mantenimiento de {', '.join(mant)}" if mant else "") + "; "
                       + (f"agendado {gid}" if gid else "sin agendar (vacía o ya hay una corrida activa hoy)"))
+                return []
+            if not q.pendientes():
                 return []
             # F3 (2ª IA): el drenaje NO puede gastar $6/día ciego (~$126/mes vs tope $100) — mata el sobre del comité
             # semanal, que entra en modo corte y saltea el deep por evento de las TENENCIAS. Capea contra lo que queda
@@ -346,7 +357,7 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                 return []
             # cubierto_fn: un pedido que ya tuvo un deep POSTERIOR (p.ej. por goteo) se cierra a $0, no se re-paga.
             r = drenar(q, deep_fn=_deep_real, presupuesto_disponible=disponible, costo_estimado=2.0,
-                       cubierto_fn=cubierto_fn_real())
+                       cubierto_fn=cubierto_fn_real(), fichas_politica=_fichas_politica())
             return r.corridos
 
         res = correr_ciclo(poller_fn=_poller, latido_fn=_latido, drenar_fn=_drenar, pm_fn=None)

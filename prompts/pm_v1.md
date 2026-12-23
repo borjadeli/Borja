@@ -144,14 +144,18 @@ falsarse).
   precio, por qué eso vale más que el costo). No te obliga a comprar.
 - **Deeps (`solicitudes_deep`):** pedí un deep con una **hipótesis explícita** (por qué el nombre podría estar mal
   valuado y qué te haría descartarlo), no una lista de "los más baratos". Es el camino para un nombre sin ficha
-  vigente, para refrescar uno cuya ficha no te convence, o para ensanchar la búsqueda —acotado. La sección
+  vigente, para una tesis vieja (90+ días) o para ensanchar la búsqueda —acotado. Una ficha con deep reciente NO se
+  re-deepea: el deep es ciego y con el mismo método saldría igual, y los resultados y eventos materiales ya la
+  re-encolan solos. Si no te convence su juicio, decidí con el tuyo y decí por qué. La sección **TUS PEDIDOS DE
+  DEEP** te muestra qué pasó con lo que pediste. La sección
   **DOSSIERS YA ANALIZADOS** del packet lista los nombres que el comité YA investigó pero que NO son ficha viva
   comprable (tesis sin promover o vencida, con su antigüedad): son candidatos directos a SOLICITAR_DEEP para
   refrescarlos — priorizá los más viejos y los que tu hipótesis toca, no los refresques todos.
   La sección **FICHAS NO COMPRABLES HOY** lista los nombres que SÍ tienen deep y ficha pero que el candado no deja
   comprar (EN_REVISION, datos sin reconciliar, tesis rota o vencida), cada uno con su **motivo**. Miralos igual: son
-  parte de tu universo analizado. Si la tesis de alguno te interesa y el motivo es reconciliable, pedí SOLICITAR_DEEP
-  diciendo qué hay que reconciliar; no uses su valuación para sizar mientras no sea comprable.
+  parte de tu universo analizado. Si el motivo es de DATOS (conteo de acciones, deuda, flags) lo arregla el
+  mantenimiento de fichas, no un deep; si es un evento posterior a la tesis, el deep ya se encola solo. No uses su
+  valuación para sizar mientras no sea comprable.
   La sección **NOVEDADES POSTERIORES AL DEEP** lista, por nombre, los filings y titulares publicados DESPUÉS de lo
   que vio la tesis. Antes de comprar o vender un nombre que tenga novedades, decí en la tesis si alguna mueve un
   supuesto central y qué hacés con eso (decidir igual, ajustar, o SOLICITAR_DEEP). No es un candado: es lo que un

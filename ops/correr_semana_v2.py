@@ -345,12 +345,14 @@ def main() -> int:
     from backend.agentes.novedades_post_deep import novedades_reales as _novedades
     from backend.agentes.costo_caja import costo_caja_real as _costo_caja
     from backend.agentes.reconsideracion import packet_real as _reconsideracion
+    from backend.agentes.politica_redeep import pedidos_pm_real as _pedidos_pm
     runner = RunnerSemanal(research=research, pm=pm, decision=decision, verif_ciego_fn=_verif_ciego,
                            candado_on=True, pipeline_fresco=_fresco, nota_macro=nota_macro,
                            datos_fn=_datos_de_pack,   # P0-B: el runner persiste las fichas ANTES del PM/gate
                            novedades_fn=_novedades,   # IA1 P1.1: filings/titulares posteriores al deep → PM + Auditor
                            costo_caja_fn=_costo_caja,  # IA2 #8: rendimiento de la caja + costo de oportunidad
-                           reconsideracion_fn=lambda ev, fi, te, pr: _reconsideracion(ev, fi, te, precios=pr))
+                           reconsideracion_fn=lambda ev, fi, te, pr: _reconsideracion(ev, fi, te, precios=pr),
+                           pedidos_deep_fn=_pedidos_pm)   # operador 23-12: qué pasó con cada SOLICITAR_DEEP del PM
 
     # --- datos reales ---
     snaps = recolectar_snapshots(tickers)

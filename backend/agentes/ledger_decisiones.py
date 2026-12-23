@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -334,6 +334,28 @@ class LedgerDecisiones:
             m["falsador"] = {"afirmacion": d.falsador_afirmacion, "fecha": d.falsador_fecha_limite,
                              "vencido": vencido, "resuelto": resuelto}
             m["_ts"] = d.ts
+        # H8 (auditoría tanda 4, caso ICHR 22/23-12): un rechazo del PM NO genera registro `decision` (vive solo en
+        # el razon_timing de la cartera). Si la última decisión de un nombre quedó SIN ejecutar y después hubo otras
+        # corridas del PM que no lo operaron, la "última" NO es la última palabra: el PM la leía como una orden
+        # pendiente y la "ejecutaba" sin dato nuevo. Se agrega cuántas corridas vinieron después y lo que el PM
+        # escribió de ese nombre en la más reciente que lo menciona (sus palabras, sin interpretar).
+        carteras = [(c.ts if c.ts.tzinfo else c.ts.replace(tzinfo=timezone.utc), c.razon_timing or "")
+                    for c in self.carteras()]
+        for tk, m in out.items():
+            ult = m.get("ultima") or {}
+            if ult.get("ejecutada", True) or ult.get("accion") not in _ACCIONES_QUE_OPERAN or "_ts" not in m:
+                continue                            # caja/mantener nunca "se ejecutan": no es una orden frenada
+            t0 = m["_ts"] if m["_ts"].tzinfo else m["_ts"].replace(tzinfo=timezone.utc)
+            despues = [(ts, txt) for ts, txt in carteras if ts > t0 + timedelta(seconds=60)]
+            if not despues:
+                continue
+            menciona = [(ts, txt) for ts, txt in despues if _extracto_ticker(txt, tk)]
+            ts_m, txt_m = menciona[-1] if menciona else (None, "")
+            m["despues"] = {"corridas": len(despues), "ultima_corrida": despues[-1][0].strftime("%Y-%m-%d %H:%MZ"),
+                            "mencion": ts_m.strftime("%Y-%m-%d %H:%MZ") if ts_m else None,
+                            "extracto": _extracto_ticker(txt_m, tk) if ts_m else None}
+            if ts_m is not None:
+                m["_ts"] = max(t0, ts_m)            # lo discutido hace poco no se cae del recorte del packet
         # r13 #8: tenencias primero (no se caen del recorte del packet); dentro de cada grupo, recientes primero.
         ordenado = dict(sorted(out.items(),
                                key=lambda kv: (0 if kv[0] in tenencias else 1, -kv[1]["_ts"].timestamp())))
@@ -426,3 +448,36 @@ class LedgerDecisiones:
             objeciones_acertadas=sum(1 for e in obj_res if e.get("estado") == "acertada"),
             n_bull_resueltos=n_bull,
             brier_bull=round(suma_bull / n_bull, 4) if n_bull else None)
+
+
+_ACCIONES_QUE_OPERAN = ("comprar", "aumentar", "recortar", "vender")
+
+
+def _extracto_ticker(texto: str, ticker: str, max_chars: int = 700) -> str:
+    """Las oraciones del texto que nombran a `ticker` (palabra entera; para 'CSU.TO' también 'CSU') más las dos que
+    siguen a cada una, hasta `max_chars`. Copia literal: no resume ni interpreta. '' si no lo menciona."""
+    import re
+    if not texto or not ticker:
+        return ""
+    tk = ticker.upper()
+    nombres = {tk}
+    base = tk.split(".")[0]
+    if "." in tk and len(base) >= 3:
+        nombres.add(base)
+    patron = re.compile(r"(?<![A-Z0-9])(" + "|".join(re.escape(n) for n in sorted(nombres, key=len, reverse=True))
+                        + r")(?![A-Z0-9])")
+    oraciones = [o.strip() for o in re.split(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿¡(\-•0-9])|\n+", texto) if o.strip()]
+    elegidas: list[int] = []
+    for i, o in enumerate(oraciones):
+        if patron.search(o):
+            for j in (i, i + 1, i + 2):
+                if j < len(oraciones) and j not in elegidas:
+                    elegidas.append(j)
+    out = ""
+    for j in elegidas:
+        cand = (out + " " + oraciones[j]).strip()
+        if len(cand) > max_chars:
+            out = (cand[:max_chars - 1] + "…") if not out else out + " …"
+            break
+        out = cand
+    return out

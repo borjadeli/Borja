@@ -67,6 +67,15 @@ def cubierto_por_deep_posterior(req, fichas: dict, *, hoy: date | None = None) -
     return None
 
 
+def _fichas_politica() -> dict | None:
+    """{TICKER: Ficha} para la política de re-deeps del drenaje (best-effort: sin store → None = no se filtra)."""
+    try:
+        from backend.agentes.ficha_store import StoreFichas
+        return {tk.upper(): f for tk, f in StoreFichas().todos().items()}
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def cubierto_fn_real():
     """`cubierto_fn` para `drenar` leyendo el store de fichas UNA vez (best-effort: sin store → no cubre nada)."""
     try:
@@ -142,7 +151,7 @@ def correr(presupuesto: float = 8.0, max_n: int | None = None) -> None:
         return
     print(f"pendientes: {[(r.ticker, r.prioridad, r.origen) for r in pend]}")
     res = drenar(q, deep_fn=_deep_real, presupuesto_disponible=presupuesto, costo_estimado=2.0, max_n=max_n,
-                 cubierto_fn=cubierto_fn_real())
+                 cubierto_fn=cubierto_fn_real(), fichas_politica=_fichas_politica())
     print(f"\ndrenaje: {len(res.corridos)} corridos · costo ${res.costo_total:.4f}")
     for c in res.corridos:
         print(f"  {c['ticker']:6} → {c['estado_ficha']}/{c['zona']}  (${c['costo']:.2f})")

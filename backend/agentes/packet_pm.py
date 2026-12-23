@@ -62,6 +62,7 @@ class PaquetePM:
     novedades: dict = field(default_factory=dict)                        # TK → filings/titulares POSTERIORES al deep
     caja_info: dict = field(default_factory=dict)                        # IA2 #8: rendimiento + costo de oportunidad
     vendidas: list = field(default_factory=list)                         # IA1 §11: vendidos + condición + novedades
+    pedidos_deep: list = field(default_factory=list)                     # tus SOLICITAR_DEEP recientes y qué pasó
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -125,7 +126,7 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      data_cutoff: str | None = None, exposicion_supuestos=None,
                      correlaciones=None, track_decisiones=None, dossiers: dict | None = None,
                      novedades: dict | None = None, caja_info: dict | None = None,
-                     vendidas: list | None = None) -> PaquetePM:
+                     vendidas: list | None = None, pedidos_deep: list | None = None) -> PaquetePM:
     """Arma el packet. `fichas`: {ticker: Ficha}. `posiciones`: {ticker: peso} del ledger. `scores`: FilaScore
     de P1 (oportunidades ficha-less). `dossiers`: {ticker: {fecha, veredicto}} del cache del comité → los que YA
     se analizaron pero NO son ficha viva comprable, para que el PM pida SOLICITAR_DEEP. TODO con un solo corte."""
@@ -142,7 +143,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      correlaciones=list(correlaciones or []),
                      track_decisiones=list(track_decisiones or []),
                      novedades={t.upper(): list(v) for t, v in (novedades or {}).items() if v},
-                     caja_info=dict(caja_info or {}), vendidas=list(vendidas or []))
+                     caja_info=dict(caja_info or {}), vendidas=list(vendidas or []),
+                     pedidos_deep=list(pedidos_deep or []))
 
     # 1 página por TENENCIA (con ficha) + alertas de posición.
     for tk, w in sorted(pos_u.items(), key=lambda x: -x[1]):
@@ -215,8 +217,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
         if f.estado == "VIGENTE" and not r.motivos_revision:
             if r.zona == "COMPRA" and not (getattr(f, "factores_carga", None) or {}):
                 r.motivos_revision = ["VIGENTE en zona COMPRA pero SIN cargas de factor (ficha de la plantilla vieja): "
-                                      "el gate NO deja abrir (fail-closed) — pedí SOLICITAR_DEEP; si el deep tiene "
-                                      "menos de 7 días solo lo fuerza el operador"]
+                                      "el gate NO deja abrir (fail-closed) — es un dato faltante: lo completa el "
+                                      "mantenimiento de fichas, no un deep"]
             else:
                 r.motivos_revision = [f"VIGENTE en zona {r.zona or 'sin calcular'} (sin gatillo de compra activo)"]
         pack.fichas_no_comprables.append(r)
@@ -413,9 +415,9 @@ def render_packet(pack: PaquetePM) -> str:
         L.append("\nFICHAS NO COMPRABLES HOY (tienen deep y ficha, pero el candado NO deja abrir posición — leé el "
                  "MOTIVO; su valuación puede NO ser limpia, no la uses para sizar). SOLICITAR_DEEP re-hace el ANÁLISIS: "
                  "sirve si la tesis está vieja o el motivo es del análisis (Verificador/claims). NO arregla un bloqueo de "
-                 "DATOS (conteo de acciones, deuda, flags del pack: eso se corrige en la capa de datos) y un deep de "
-                 "menos de 7 días NO se repite (la cola lo da por cubierto). Están acá para que decidas con TODO a la "
-                 "vista:")
+                 "DATOS (conteo de acciones, deuda, flags del pack: eso lo corrige el mantenimiento de fichas) y una "
+                 "tesis reciente sin evento nuevo NO se re-deepea (política de re-deeps). Están acá para que decidas "
+                 "con TODO a la vista:")
         for r in pack.fichas_no_comprables:
             dist = (f" ({(r.precio / r.gatillo_compra - 1) * 100:+.0f}% del gatillo)"
                     if (r.precio and r.gatillo_compra) else "")
@@ -494,15 +496,35 @@ def render_packet(pack: PaquetePM) -> str:
                 if orig.get("tesis"):
                     L.append(f"    tesis ORIGINAL de entrada ({orig.get('ciclo', '?')}): {str(orig['tesis'])[:140]}")
                 if ult:
-                    ejec = "" if ult.get("ejecutada", True) else " [NO ejecutada — el gate la frenó]"
+                    ejec = ("" if ult.get("ejecutada", True) or ult.get("accion") not in
+                            ("comprar", "aumentar", "recortar", "vender")       # caja/mantener no operan
+                            else " [NO ejecutada — el gate la frenó; NO es una orden pendiente]")
                     L.append(f"    última ({ult.get('ciclo', '?')}): {ult.get('accion')}{ejec} · conv "
                              f"{ult.get('conviccion')} · {str(ult.get('tesis', ''))[:140]}")
+                desp = d.get("despues") or {}
+                if desp:                                          # H8: corridas posteriores que no lo operaron
+                    vez = "vez" if desp.get("corridas") == 1 else "veces"
+                    L.append(f"    después corriste el PM {desp.get('corridas')} {vez} SIN operar {d.get('ticker')} "
+                             f"(última: {desp.get('ultima_corrida')}).")
+                    if desp.get("extracto"):
+                        L.append(f"    lo que escribiste de {d.get('ticker')} el {desp.get('mencion')}: "
+                                 f"«{desp['extracto']}»")
+                    else:
+                        L.append("    (en esas corridas no lo mencionaste)")
                 if fals.get("afirmacion"):
                     estado_f = (" (falsador RESUELTO)" if fals.get("resuelto")
                                 else " ⚠ VENCIDO — revisalo" if fals.get("vencido") else "")
                     L.append(f"    tu falsador: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')}){estado_f}")
             else:                                                 # formato legacy (última acción + tesis plana)
                 L.append(f"- {d.get('ticker')}: {d.get('accion')} ({d.get('tesis', '')[:80]})")
+    if pack.pedidos_deep:
+        L.append("\nTUS PEDIDOS DE DEEP (últimos 14 días) — qué pasó con cada uno. Un re-deep solo corre por CADENCIA "
+                 "(nombre sin deep, tesis de 90+ días, ficha legacy, o un EVENTO posterior a la tesis que la puso "
+                 "EN_REVISION); los resultados y eventos materiales re-encolan el deep SOLOS. Lo demás se descarta: "
+                 "decidí con la ficha que hay y tu juicio.")
+        for pd in pack.pedidos_deep[:12]:
+            L.append(f"- {pd.get('ticker')} (pedido {pd.get('creado')}): {pd.get('estado')}"
+                     + (f" — {pd['detalle']}" if pd.get("detalle") else ""))
     if pack.track_decisiones:
         L.append("\nAPRENDIZAJE — cómo te fue por TIPO de decisión (excedente vs el contrafáctual: comprar/aumentar "
                  "vs CAJA · vender/recortar vs SEGUIR TENIENDO; desde tu ÚLTIMA decisión, NO desde la compra). Es "

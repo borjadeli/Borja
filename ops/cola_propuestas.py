@@ -203,8 +203,12 @@ def _una_corrida(ctx: dict, foco: str, max_prop: int) -> dict:
 
 
 def _imprimir(s: dict) -> None:
-    if s["descartes"]:
-        print("  descartadas: " + ", ".join(f"{d['ticker']} ({d['motivo'].split(':')[0]})" for d in s["descartes"]))
+    nov = [d for d in s["descartes"] if "novedad" in d.get("motivo", "")]
+    otras = [d for d in s["descartes"] if d not in nov]
+    if otras:
+        print("  descartadas: " + ", ".join(f"{d['ticker']} ({d['motivo'].split(':')[0]})" for d in otras))
+    for d in nov:      # IA1 (23-12): una empresa conocida con un hecho nuevo — se muestra, no se pierde
+        print(f"  NOVEDAD {d['ticker']}: {d.get('por_que_ahora') or '—'}  [{', '.join(d.get('fuentes') or [])[:160]}]")
     for r in s["cuellos"]:
         print(f"  cuello «{r['nombre']}» → {r['estado']}" + (f" — {r['veredicto']}" if r.get("veredicto") else ""))
     for r in s["empresas"]:

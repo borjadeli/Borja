@@ -306,7 +306,7 @@ PROMPT_VERSION_CURADOR = "curador_mapa_v1"
 _PROMPT_CURADOR = (Path(__file__).resolve().parent.parent.parent / "prompts" / "curador_mapa_v1.md").read_text()
 
 # Acotado por presupuesto: discovery es el motor de alpha pero debe ser BARATO (Sonnet + pocas búsquedas).
-WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 5}
+WEB_SEARCH_TOOL = {"type": "web_search_20260209", "name": "web_search", "max_uses": 15}   # 23-12: con 5 se agotaba antes de salir del primer hecho (corrida libre: "se agotó el límite de búsquedas"); el texto nuevo pide seguir el dinero desde el documento primario
 WEB_SEARCH_CURADOR = {"type": "web_search_20260209", "name": "web_search", "max_uses": 3}
 
 _S = {"type": "string"}
@@ -401,8 +401,8 @@ class AgenteDiscovery:
             f"Proponé HASTA {max_propuestas} empresas nuevas (preferí pocas y buenas) y/o los cuellos que "
             f"el mapa no tenga.\n\n"
             f"=== YA EN EL UNIVERSO / EN OBSERVACIÓN (no son propuestas nuevas; si encontraste un HECHO primario "
-            f"nuevo que cambia la economía de una de ellas, incluila igual: queda registrada como NOVEDAD para su "
-            f"ficha, no como alta) ===\n"
+            f"nuevo que cambia la economía de una de ellas, incluila igual: sale como NOVEDAD aparte, no como "
+            f"alta) ===\n"
             f"Universo: {', '.join(universo) or '(vacío)'}\nObservación: {', '.join(obs) or '(ninguna)'}\n\n"
             f"=== CUELLOS DEL MAPA (cada empresa va con el nodo_ref del cuello que ocupa) ===\n{listado}\n\n"
             f"=== FOCO DE ESTA RONDA ===\n"

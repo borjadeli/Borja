@@ -698,9 +698,15 @@ Detalle en el anexo de cambios §B. Resumen de lo que mueve el universo que ve e
 | HIMS | falso positivo de prensa (Hepsiburada "HEPS") | EN_REVISION | VIGENTE / RECORTE |
 | **INTR** | conteo por clase verificado en la nota 23.a de los intermedios al 30-9-2026: A 325.822.548 + B 115.720.675 = 441.543.223 = market cap/precio (0,0%). La ficha ya valuaba con ese total; solo se levantó el bloqueo | EN_REVISION / COMPRA | **VIGENTE / COMPRA 16,7%** |
 
-Quedan 3 EN_REVISION, ninguna en zona de compra: **ZETA** (conteo de acciones: el pack suma la portada DOS veces, ver
-H1), **TE** (conteo de acciones viejo tras +38% de dilución post-30-sep; el memo usa 413,4M pro forma) y **MTZ** (8-K
-5.02 del 22-12 posterior a la tesis).
+Después de la corrida del PM (23-12 ~15:20Z) se resolvieron las 3 EN_REVISION que quedaban, sin deep (ninguna estaba en
+zona de compra; las 58 fichas quedan VIGENTES):
+
+| Ticker | Motivo | Resolución (verificada en la fuente primaria) | Zona |
+|---|---|---|---|
+| MTZ | 8-K 5.02 del 22-12 posterior a la tesis | leído: se retira un director independiente (Robert J. Dwyer) el 31-12. Gobierno, no toca la tesis | RECORTE 7,6% (sin cambio) |
+| ZETA | conteo de acciones (feed 239,3M vs XBRL 510,9M) | portada del 10-Q: A 231.820.551 + B 23.638.426 = 255.458.977 (+~10,2M Tealium) ≈ market cap/precio 262,9M. El 510,9M es el doble conteo de H1 | RECORTE 7,2% (sin cambio) |
+| TE | conteo de acciones viejo tras la dilución de diciembre | prospecto 424B5: 413.388.132 acciones post-oferta (con pre-funded, Evervolt en abeyance y ATM). La ficha tenía 453,0M: el feed (360,2M) ya incluía parte de las emisiones y los ajustes del Analista las volvían a sumar | RECORTE −16,8% → −15,2% |
+
 
 ## 4. Qué cazó el Verificador / el motor en los 29 deeps (determinismo informando, no decidiendo)
 
@@ -936,7 +942,7 @@ las extranjeras usa FX constante? Si sí, todas las no-USD están sesgadas a fav
 | H6 | **Google News sigue devolviendo 429** en la corrida del 23-12 (p.ej. "S stock") y el fallo es silencioso (B2 de la tanda 3, no arreglado) | `data/logs/pm_solo_2026-12-23T1450Z.log` | No visible |
 | H7 | **Cupo del plan flat al 95% semanal** (renueva el 28-12 00:00Z): el goteo va a frenar con 26 pedidos en cola (SMCI, NBIS, CCJ, RKLB, COHR, LITE, MRVL, MU, DLO, NVMI, KLAR y 10 europeas) | `rate_limit_event` del goteo 13:10Z | Ritmo de deeps, no decisiones |
 | H9 | **El log de la corrida imprime la 1ª decisión, no la final.** `correr_semana_v2` muestra "INTR 4%, ICHR 2,5%, caja 85,5%"; el ledger y los fills son la final (3%, 2%, 87%) | `data/logs/pm_solo_2026-12-23T1450Z.log` vs ledger | No (trazabilidad) |
-| H10 | **Los pedidos de deep del PM no respetan su "no antes de" ni las cancelaciones del operador.** El PM pidió re-deep de ICHR "después del 10-K/8-K del 4T26 (feb-2027)" y de MKSI; la cola los tomó como P2 PENDIENTE sin fecha → el goteo los corre apenas haya cupo (~28-12), antes del dato que el PM quiere. Además el operador había cancelado esos mismos re-deeps el 22-12 ("no quiero un redeep") | `data/research_queue.json` (ICHR/MKSI PENDIENTE, origen PM, 23-12 14:57Z) | Gasto de cupo + deep prematuro |
+| H10 | **Los pedidos de deep del PM no respetan su "no antes de" ni las cancelaciones del operador.** El PM pidió re-deep de ICHR "después del 10-K/8-K del 4T26 (feb-2027)" y de MKSI; la cola los tomó como P2 PENDIENTE sin fecha → el goteo los habría corrido apenas hubiera cupo (~28-12), antes del dato que el PM quiere. Además el operador había cancelado esos mismos re-deeps el 22-12 ("no quiero un redeep"). **Cancelados por el operador el 23-12**; la cola no tiene una regla que los frene sola | `data/research_queue.json` (ICHR/MKSI PENDIENTE, origen PM, 23-12 14:57Z) | Gasto de cupo + deep prematuro |
 | H11 | **El filtro de relevancia de noticias (A7) NO se aplica a las "novedades post-deep" que ven el PM y el Auditor.** `novedades_post_deep` usa `news.get_news_for_ticker` sin `nombra_empresa`; el Auditor marcó como ruido las de INTR (Pyxus, BLS, West International: otros emisores) | `backend/agentes/novedades_post_deep.py` (sin filtro) vs `noticias_monitor.nombra_empresa`; auditoría final 23-12 | No hoy (el Auditor lo detectó); ruido en el packet |
 
 Además, los bugs del pack de §6 (P1'-P9').

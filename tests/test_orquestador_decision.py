@@ -355,7 +355,8 @@ def test_violacion_agregada_es_no_action(tmp_path):
 
 
 def test_objecion_alta_demora_aumentos(tmp_path):
-    aud = _FakeAuditor([AuditObjecion(tipo="concentracion", detalle="1 apuesta macro", severidad="alta")])
+    # R9 partido (23-12): demora una falla de PROCESO / VERIFICACIÓN; una ALTA de inversión vuelve al PM pero no demora.
+    aud = _FakeAuditor([AuditObjecion(tipo="verificacion_fallida", detalle="la deuda no concilia", severidad="alta")])
     res = _orq(tmp_path, auditor=aud).procesar(
         _decision([_accion("OKLO", 0.1, "comprar"), _accion("MP", 0.0, "vender")]),
         cartera_actual={"MP": 0.1}, caja_actual=0.9, contexto=_ctx(), ciclo="c")
@@ -363,10 +364,19 @@ def test_objecion_alta_demora_aumentos(tmp_path):
     assert res.auditoria is not None and res.auditoria.devuelve_al_pm is True
 
 
+def test_alta_de_inversion_no_demora_la_compra(tmp_path):
+    """R9 (operador 23-12, IA1+IA2): una objeción ALTA por discrepancia de inversión ya no es un veto."""
+    aud = _FakeAuditor([AuditObjecion(tipo="concentracion", detalle="1 apuesta macro", severidad="alta")])
+    res = _orq(tmp_path, auditor=aud).procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={},
+                                               caja_actual=1.0, contexto=_ctx(), ciclo="c")
+    assert res.demoradas == [] and res.pesos_finales.get("OKLO") == 0.1
+
+
 def test_compra_demorada_no_figura_ejecutada_en_ledger(tmp_path):
     # r13: una compra DEMORADA por objeción ALTA no la hace el paper → ejecutada=False en el ledger (si no, la
     # memoria la muestra como comprada: el PM cree que tiene algo que nunca compró, y cuenta como op).
-    aud = _FakeAuditor([AuditObjecion(tipo="concentracion", detalle="1 apuesta macro", severidad="alta")])
+    aud = _FakeAuditor([AuditObjecion(tipo="coherencia", detalle="auditoría NO completó", severidad="alta",
+                                      proceso=True)])
     orq = _orq(tmp_path, auditor=aud)
     orq.procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
                  contexto=_ctx(), ciclo="c")
@@ -795,3 +805,33 @@ def test_auditor_ve_conviccion_del_pm_y_del_analista_y_la_ficha_no_vigente():
                            {"MP": {"conviccion_analista": 0.4, "estado_ficha": "EN_REVISION"}})
     assert "convicción PM 0.70" in txt and "Analista 0.40" in txt and "ficha EN_REVISION" in txt
     assert "Analista" not in _render_decision(_decision([_accion("MP", 0.0, "vender")]))   # sin traza: como antes
+
+
+# ------------------------------------------------------- límite de liquidez pct_adv_max (auditoría tanda 4, IA1 §7.4)
+def test_pct_adv_max_topa_la_posicion_por_volumen(tmp_path):
+    """El IPS decía 'una posición no supera el 10% del ADV' y el código no lo aplicaba en ningún lado."""
+    orq = _orq_ips(tmp_path, _ips(adv_min_usd=0, pct_adv_max=0.10, micro_cap_usd=300e6))
+    ctx = _ctx(OKLO=ContextoTicker(sector="energia", cuello="smr", market_cap=5e9, adv_usd=40_000.0))
+    # NAV $100k: 10% del ADV $40k = $4k = 4% del NAV → el 10% pedido se recorta a 4%
+    res = orq.procesar(_decision([_accion("OKLO", 0.10)]), cartera_actual={}, caja_actual=1.0, contexto=ctx,
+                       ciclo="c", nav_usd=100_000.0)
+    assert abs(res.pesos_finales["OKLO"] - 0.04) < 1e-9
+    assert any("LIQUIDEZ" in a for a in res.alertas)
+    # ADV holgado → sin efecto; sin NAV (llamada vieja) → no aplica
+    res2 = orq.procesar(_decision([_accion("OKLO", 0.10)]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(),
+                        ciclo="c2", nav_usd=100_000.0)
+    assert res2.pesos_finales["OKLO"] == 0.10
+    res3 = orq.procesar(_decision([_accion("OKLO", 0.10)]), cartera_actual={}, caja_actual=1.0, contexto=ctx, ciclo="c3")
+    assert res3.pesos_finales["OKLO"] == 0.10
+
+
+def test_pct_adv_max_sin_dato_de_adv_bloquea_solo_micro(tmp_path):
+    orq = _orq_ips(tmp_path, _ips(adv_min_usd=0, pct_adv_max=0.10, micro_cap_usd=300e6, market_cap_min_usd=50e6))
+    micro = _ctx(OKLO=ContextoTicker(sector="energia", cuello="smr", market_cap=120e6, adv_usd=None))
+    res = orq.procesar(_decision([_accion("OKLO", 0.03)]), cartera_actual={}, caja_actual=1.0, contexto=micro,
+                       ciclo="c", nav_usd=100_000.0)
+    assert "OKLO" not in res.pesos_finales and any("sin dato de ADV" in a for a in res.alertas)
+    grande = _ctx(OKLO=ContextoTicker(sector="energia", cuello="smr", market_cap=5e9, adv_usd=None))
+    res2 = orq.procesar(_decision([_accion("OKLO", 0.03)]), cartera_actual={}, caja_actual=1.0, contexto=grande,
+                        ciclo="c2", nav_usd=100_000.0)
+    assert res2.pesos_finales["OKLO"] == 0.03 and any("NO verificado" in a for a in res2.alertas)

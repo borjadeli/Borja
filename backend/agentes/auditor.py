@@ -124,7 +124,8 @@ class Auditor:
             f"predicciones falsables; máx {_MAX_OBJECIONES}, cada una material (cambia un número de D1, un "
             f"falsador o una clasificación), con evidencia (url) y consecuencia. En cada objeción poné `ticker`: el "
             f"ticker EXACTO de la orden a la que apunta (como figura en la decisión), o null si es sobre la cartera o "
-            f"la decisión entera — una ALTA con ticker demora SOLO esa compra; una ALTA sin ticker demora todas."
+            f"la decisión entera. Una objeción tuya (aun ALTA) NO demora la compra: vuelve al PM, que re-decide UNA "
+            f"vez. Solo demora una falla de verificación (`verificacion_fallida`: un dato central no se sostiene)."
         )
         payload, _fuentes, meta = self.ag.agentico(
             system=_PROMPT, user=user, tools=[WEB_SEARCH_TOOL, EMITIR_AUDITORIA_TOOL],
@@ -138,7 +139,7 @@ class Auditor:
             return AuditReport(
                 meta=meta, devuelve_al_pm=True,
                 objeciones=[AuditObjecion(
-                    tipo="coherencia", severidad="alta",
+                    tipo="coherencia", severidad="alta", proceso=True,
                     detalle="auditoría NO completó (posible truncación: thinking + salida excedieron max_tokens) — "
                             "la decisión NO se puede dar por auditada; reintentar con más tokens antes de ejecutar aumentos")])
         payload["objeciones"] = (payload.get("objeciones") or [])[:_MAX_OBJECIONES]   # materialidad: cap duro
@@ -147,7 +148,7 @@ class Auditor:
         # Es un control de PROCESO (como el fail-safe de arriba), no un juicio sobre la decisión.
         if (meta.web_searches or 0) == 0 and any(a.accion in ("comprar", "aumentar") for a in decision.acciones):
             payload["objeciones"].append({
-                "tipo": "omision_material", "severidad": "alta", "ticker": None,
+                "tipo": "omision_material", "severidad": "alta", "ticker": None, "proceso": True,
                 "detalle": "auditoría SIN búsqueda web (0 búsquedas ejecutadas): no se chequearon eventos externos de "
                            "las compras → la decisión no se da por auditada; las compras se demoran 1 ciclo"})
         payload.setdefault("devuelve_al_pm", bool(payload["objeciones"]))

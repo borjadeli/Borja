@@ -111,7 +111,7 @@ def _snap(f) -> dict:
             "acciones": f.acciones, "deuda_neta": f.deuda_neta, "datos_conflicted": f.datos_conflicted}
 
 
-def liberar(ticker: str, *, codigos: list[str], nota: str, fuente: str, actor: str,
+def liberar(ticker: str, *, codigos: list[str], nota: str, fuente: str, actor: str, overrides_path=None,
             acciones: float | None = None, deuda_neta: float | None = None,
             store=None, log_path: Path | None = None, hoy: date | None = None, backup: bool = True) -> dict:
     """Libera una ficha EN_REVISION (→ VIGENTE) después de verificar en la fuente primaria. Guardas (lanza ValueError):
@@ -173,6 +173,22 @@ def liberar(ticker: str, *, codigos: list[str], nota: str, fuente: str, actor: s
         shutil.copy2(store.path, Path(str(store.path) + f".bak_mant_{sello}_{tk}"))
     if acciones is not None or deuda_neta is not None:
         recalcular(f, precio=precio, acciones=acciones, deuda_neta=deuda_neta)
+    # bug 23-12 (MTZ): liberar un EVENTO no dejaba registro de que ese filing ya se revisó → el poller horario lo
+    # volvía a marcar (ref = max(conocido_hasta, fecha_deep)). Se avanza `conocido_hasta` a la fecha del filing
+    # revisado: la ficha "conoce" hasta ahí. Funciona también con el poller del host sin reiniciar.
+    if "EVENTO_INMATERIAL" in cods:
+        fechas = [c["fecha"] for c in filings_citados(motivos_previos) if c.get("fecha")]
+        if fechas and max(fechas) > (f.conocido_hasta or ""):
+            f.conocido_hasta = max(fechas)
+    # un DATO corregido se guarda como override del deep → sobrevive a `ops.rehacer_fichas` (riesgo tanda 4)
+    if acciones is not None or deuda_neta is not None or "CLASES_RECONCILIADAS" in cods or "DATO_VERIFICADO" in cods:
+        from backend.agentes import overrides_fichas as ov
+        try:
+            ov.registrar(tk, f.fecha_deep, campos={"acciones": acciones, "deuda_neta": deuda_neta},
+                         motivos_resueltos=[m.split(":")[0][:60] for m in motivos_previos if m], nota=nota,
+                         fuente=fuente, actor=actor, path=overrides_path)
+        except ValueError:
+            pass
     f.datos_conflicted = False
     f.motivos_revision = []
     f.estado = "VIGENTE"

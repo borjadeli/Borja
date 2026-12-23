@@ -229,3 +229,16 @@ def test_variant_vacia_no_se_propaga():
                  variant={"consenso_mercado": "", "vista_propia": "   ", "evidencia_que_resuelve": ""})
     f = backfill_desde_dossier("MP", d, deuda_neta=0.0, acciones=100e6, precio=50.0)
     assert f.variant is None
+
+
+def test_radar_ordenado_por_retorno_esperado_y_recorte_rotulado_para_no_tenencias():
+    """Auditoría tanda 4 (IA1: ordenar por cercanía al gatillo ancla la atención; IA2: RECORTE en un nombre que no se
+    tiene confunde). Operador 23-12."""
+    a, b = _ficha("AAA", 50.0), _ficha("BBB", 40.0)        # BBB más barato → mayor retorno esperado
+    pack = construir_packet(fichas={"AAA": a, "BBB": b}, posiciones={}, caja_pct=0.9, equity=100000.0)
+    rets = [r.retorno_esperado for r in pack.radar]
+    assert rets == sorted(rets, reverse=True)
+    txt = render_packet(pack)
+    assert "ordenadas por retorno esperado" in txt
+    if any(r.zona == "RECORTE" for r in pack.radar):
+        assert "[bajo 8%]" in txt and "[RECORTE]" not in txt.split("RADAR", 1)[1].split("\n\n", 1)[0]

@@ -110,7 +110,11 @@ def tickers_demorados(auditoria: AuditReport | None, decision: PMDecision, carte
     Aumento = orden rotulada comprar/aumentar o cuyo peso final sube respecto de la cartera (como clasifica el gate)."""
     if auditoria is None:
         return []
-    altas = [o for o in auditoria.objeciones if o.severidad == "alta"]
+    # R9 (operador 23-12, auditoría tanda 4 IA1+IA2): una ALTA por DISCREPANCIA DE INVERSIÓN ya no demora (el PM la
+    # re-decide). Demoran solo las fallas de PROCESO (auditoría truncada / sin web: `proceso=True`, las pone el código)
+    # y las de VERIFICACIÓN (un dato central que no se sostiene: hecho, no juicio).
+    altas = [o for o in auditoria.objeciones if o.severidad == "alta"
+             and (getattr(o, "proceso", False) or getattr(o, "tipo", "") == "verificacion_fallida")]
     if not altas:
         return []
     aumentos = [a.ticker.upper() for a in decision.acciones
@@ -167,13 +171,14 @@ class OrquestadorDecision:
                  clasif_por_ticker: dict | None = None, bull_por_ticker: dict | None = None,
                  comprable_por_ticker: dict[str, bool] | None = None, pipeline_fresco: bool = True,
                  admisible_duro_por_ticker: dict[str, bool] | None = None,
-                 memo_macro: str = "", repropuesta_fn=None, reevaluar_auditor_fn=None,
+                 memo_macro: str = "", repropuesta_fn=None, reevaluar_auditor_fn=None, nav_usd: float | None = None,
                  zonas_por_ticker: dict[str, str] | None = None,
                  clase_por_ticker: dict[str, str] | None = None,
                  falsador_dossier_por_ticker: dict[str, dict] | None = None,
                  filings_nuevos: dict[str, bool] | None = None,
                  traza_por_ticker: dict[str, dict] | None = None) -> ResultadoDecision:
         hoy = hoy or date.today()
+        self._nav_usd = nav_usd           # NAV en USD para el límite pct_adv_max (lo lee `_gate`)
         # TRAZA (auditoría tanda 2, IA1 P0.3 / IA2 #6): hash + veredicto + estado de la ficha + convicción del Analista
         # de TODO lo que tiene dossier, incluidas las fichas NO VIGENTES. Solo para el LEDGER y el Auditor — NO entra a
         # `verifs` (que autoriza compras en el gate: ampliarlo aflojaría el candado). Las ventas de HIMS/OSCR del 21-12
@@ -373,6 +378,29 @@ class OrquestadorDecision:
             tope, etiq_tam = tope_por_tamano(getattr(contexto.get(tk), "market_cap", None), self.ips.cfg)
             if etiq_tam and tgt > tope + 1e-9:
                 alertas.append(f"{tk}: cap por tamaño ({etiq_tam} ≤ {tope:.0%}) — recortado de {tgt:.0%}")
+            # LIQUIDEZ (IPS pct_adv_max, auditoría tanda 4 IA1 §7.4): la posición no supera el X% del ADV. Estaba
+            # declarado en el IPS y NO se aplicaba en ningún lado (el piso de market cap se bajó a $50M contando con
+            # él). Tope de peso = pct × ADV_usd / NAV_usd. Sin ADV: una micro (o sin market cap) NO se abre — es
+            # justo el caso que el límite protege —; el resto pasa con alerta. Sin NAV (tests/llamadas viejas) no aplica.
+            pct_adv = self.ips.cfg.get("pct_adv_max")
+            nav = getattr(self, "_nav_usd", None)
+            if pct_adv and nav and nav > 0:
+                ctx_tk = contexto.get(tk)
+                adv = getattr(ctx_tk, "adv_usd", None)
+                mc = getattr(ctx_tk, "market_cap", None)
+                if adv is None or adv <= 0:
+                    if mc is None or mc < float(self.ips.cfg.get("micro_cap_usd", 0) or 0):
+                        alertas.append(f"{tk}: sin dato de ADV — el límite de liquidez ({float(pct_adv):.0%} del ADV) "
+                                       f"no se puede verificar en una micro/sin market cap: no se abre/aumenta")
+                        continue
+                    alertas.append(f"{tk}: sin dato de ADV — límite de liquidez NO verificado (revisá el volumen)")
+                else:
+                    tope_adv = float(pct_adv) * adv / nav
+                    if tope_adv < tope:
+                        if tgt > tope_adv + 1e-9:
+                            alertas.append(f"{tk}: límite de LIQUIDEZ ({float(pct_adv):.0%} del ADV ${adv / 1e3:,.0f}k "
+                                           f"= {tope_adv:.1%} del NAV) — recortado de {tgt:.1%}")
+                        tope = tope_adv
             # r12 #1 — CAP DURO por clasificación (doc 80 §H): especulativa ≤10%, watchlist 0 (no comprable).
             cap_cl = _cap_por_clase(clase_tk.get(tk), self.ips)
             if cap_cl is not None and cap_cl <= 0.0:

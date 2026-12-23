@@ -26,3 +26,10 @@ def _aislar_cola_y_registros(monkeypatch, tmp_path):
     monkeypatch.setattr(rq, "_DEFAULT_PATH", tmp_path / "research_queue.json")
     monkeypatch.setattr(orq, "REGISTRO_NOMBRES_PATH", tmp_path / "corridas" / "comite_por_nombre.jsonl")
     monkeypatch.setattr(gt, "GOTEO_COLA_DIR", tmp_path / "goteo" / "cola")
+
+
+@pytest.fixture(autouse=True)
+def _aislar_overrides(monkeypatch, tmp_path):
+    """Overrides de datos (tanda 4): ningún test lee ni escribe `data/overrides_fichas.json` de PROD."""
+    import backend.agentes.overrides_fichas as ov
+    monkeypatch.setattr(ov, "PATH", tmp_path / "overrides_fichas.json")

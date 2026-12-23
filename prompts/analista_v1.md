@@ -239,12 +239,15 @@ precio implica (expectations investing). Reglas (doc 74 D1):
     cierre → baja la deuda neta; poné en `acciones` las acciones emitidas) · `activo_no_operativo` (participaciones
     o inversiones a valor de mercado que NO generan la métrica terminal: baja la deuda neta pero **NO es caja**; una
     reclasificación tampoco es caja) · `pasivo_tipo_deuda` (pasivos de adquisición/earn-outs, leasing financiero que
-    no está en la deuda → sube la deuda neta).
+    no está en la deuda → sube la deuda neta) · `deuda_ya_cancelada` (deuda que el pack cuenta pero que ya NO existe a
+    la fecha del balance: un tag viejo o un bono rescatado antes del cierre → baja la deuda neta; no es caja).
   - `monto_usd` en DÓLARES ABSOLUTOS y **POSITIVO** (el signo lo da el `tipo`; un negativo no se aplica y deja la
     ficha EN_REVISION). `fecha` del saldo, `source_url` + `cited_text` del filing o comunicado.
-  - `ancla_memo`: la frase **TEXTUAL** del memo que lo declara (copiada tal cual, sin parafrasear). Una
-    `caja_adicional` o `activo_no_operativo` sin fuente de filing/comunicado o sin ancla en el memo NO se aplica (sube
-    el valor sin respaldo).
+  - `ancla_memo`: la frase **TEXTUAL** del memo que lo declara (copiada tal cual, sin parafrasear). Un ajuste sin
+    ancla textual en el memo NO se aplica, suba o baje el valor; uno sin fuente primaria se aplica con nota para el PM
+    (mismo estándar en las dos direcciones).
+  - **Dividendos:** si hay `distributions`, completá SIEMPRE `dividends` (la parte que COBRA el accionista; 0 si son
+    recompras o retenciones de impuestos) y no incluyas un dividendo ya pagado antes de hoy.
 - **Fundamento de CADA probabilidad (`justificacion_prob`, en los tres escenarios, incluido el BEAR):** 1-2 frases
   del memo con la tasa base y cómo se traslada al caso, o "juicio propio" + la evidencia. Si el memo no fundamenta
   una probabilidad, dejá `justificacion_prob` en `null` — no la inventes (el Verificador muestra al PM cuál es
@@ -287,8 +290,9 @@ precio implica (expectations investing). Reglas (doc 74 D1):
   modo de éxito/falla): en el escenario `bull`, poné `ancla_tasa_base` = la **id** de la
   fila de la tabla de tasas base que mejor corresponde a lo que el bull exige (p.ej. sostener cierto CAGR, FOAK
   en fecha, captura del líder). Si de verdad ninguna aplica, poné `"sin_muestra"` (es juicio explícito). **No
-  cites libros de memoria** — usá SOLO las ids de la tabla provista. La P(bull) no debería superar 2x la tasa
-  base de su ancla sin una razón de peso (el Verificador lo baja a REVIEW).
+  cites libros de memoria** — usá SOLO las ids de la tabla provista. La tasa base es un PUNTO DE PARTIDA, no un
+  techo: si el caso tiene un mecanismo que lo aleja de la muestra (contrato, financiación de un tercero, una
+  estructura que cambió), apartate de ella en la dirección que corresponda y decí por qué.
 
 ARQUETIPO Y BANDA (bloque `underwriting`, doc 91 §7) — el eje que decide QUÉ preguntás al underwriting y cómo
 el código calcula la banda de compra cada día. El sistema PROPONE un arquetipo desde las señales del pack; vos lo

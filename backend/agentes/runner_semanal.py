@@ -599,7 +599,7 @@ class RunnerSemanal:
             decision, cartera_actual=pesos_actual, caja_actual=caja_pct, contexto=contexto, ciclo=ciclo,
             hoy=hoy, precios=precios, dossier_hash_por_ticker=hashes, verif_por_ticker=verifs,
             comprable_por_ticker=comprable_tk, pipeline_fresco=self.pipeline_fresco,
-            admisible_duro_por_ticker=admis_duro_tk,
+            admisible_duro_por_ticker=admis_duro_tk, nav_usd=_equity,
             flags_por_ticker=flags, ciego_por_ticker=ciego_vered,
             clasif_por_ticker=clasif_por_ticker, bull_por_ticker=bull_por_ticker,
             cargas_por_ticker=cargas_por_ticker,

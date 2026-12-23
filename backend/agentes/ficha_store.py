@@ -117,6 +117,10 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
     # Refinamiento IA2 (2026-12-17): un HECHO CENTRAL NUMÉRICO de fuente no-primaria sin contraste XBRL no es
     # verificable → la ficha NO sale VIGENTE (caso SHMD). No bloquea el veredicto (pasa con observación), pero
     # no se la trata como comprable hasta reconciliar contra fuente primaria.
+    # overrides de DATOS verificados para ESTE deep (auditoría tanda 4): sin esto `ops.rehacer_fichas` pisaba los
+    # arreglos (INTR clases, TE acciones, EXE deuda y dividendos). Un deep nuevo (otra fecha_deep) no los arrastra.
+    from backend.agentes.overrides_fichas import aplicar as _aplicar_overrides
+    _aplicar_overrides(f)
     if central_sin_verificar:
         f.datos_conflicted = True
         if f.estado == "VIGENTE":

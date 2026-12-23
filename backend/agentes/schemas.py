@@ -153,7 +153,7 @@ class AjusteBalance(BaseModel):
     concepto: str                                     # "capital regulado de las subsidiarias aseguradoras"
     # activo_no_operativo (tanda 3, IA2 P0.1): participaciones/inversiones fuera de la métrica → baja la deuda neta (valor)
     # pero NO es caja disponible. caja_adicional = efectivo que entró después del cierre (emisión → con `acciones`).
-    tipo: Literal["caja_no_disponible", "caja_adicional", "activo_no_operativo", "pasivo_tipo_deuda"]
+    tipo: Literal["caja_no_disponible", "caja_adicional", "activo_no_operativo", "pasivo_tipo_deuda", "deuda_ya_cancelada"]
     monto_usd: float                                  # dólares ABSOLUTOS, POSITIVO. Un negativo NO se aplica y la
                                                       # ficha queda EN_REVISION (doc 101 §3.2: rechazar, no corregir el signo)
     acciones: float = 0.0                             # acciones emitidas asociadas (p.ej. ATM posterior al cierre)
@@ -470,6 +470,9 @@ class AuditObjecion(BaseModel):
     # auditoría tanda 3 (B7, IA1+IA2): a qué ORDEN apunta (ticker exacto de la decisión). None = la cartera/decisión
     # entera. Una ALTA con ticker demora SOLO esa compra; sin ticker (o con uno que no está en la decisión) demora todas.
     ticker: str | None = None
+    # R9 (operador 23-12, auditoría tanda 4): solo una falla de PROCESO (auditoría truncada, sin web) o de VERIFICACIÓN
+    # demora compras. Una objeción de INVERSIÓN, aun ALTA, vuelve al PM (re-decide) pero no demora. Lo fija el código.
+    proceso: bool = False
 
 
 class AuditReport(BaseModel):

@@ -114,6 +114,7 @@ def test_auditor_truncado_no_aprueba_en_silencio():
     assert rep.devuelve_al_pm is True
     assert len(rep.objeciones) == 1 and rep.objeciones[0].severidad == "alta"
     assert "truncación" in rep.objeciones[0].detalle
+    assert rep.objeciones[0].proceso is True          # R9 (23-12): es falla de PROCESO → sí demora
 
 
 def test_auditoria_de_compras_sin_busqueda_web_no_se_da_por_completa():
@@ -122,7 +123,7 @@ def test_auditoria_de_compras_sin_busqueda_web_no_se_da_por_completa():
     cli = ScriptedLLM([resp_tool("emitir_auditoria", {"objeciones": [], "devuelve_al_pm": False}, _U_SIN_WEB)])
     rep = Auditor(Agente("auditor", "auditor_v1", "claude-sonnet-5-5", cliente=cli)).auditar(
         _decision([_accion()]), cartera_actual={}, caja_actual=1.0)
-    assert [(o.severidad, o.ticker) for o in rep.objeciones] == [("alta", None)]
+    assert [(o.severidad, o.ticker, o.proceso) for o in rep.objeciones] == [("alta", None, True)]
     assert "SIN búsqueda web" in rep.objeciones[0].detalle
     venta = _accion("OKLO", 0.0).model_copy(update={"accion": "vender"})
     cli2 = ScriptedLLM([resp_tool("emitir_auditoria", {"objeciones": [], "devuelve_al_pm": False}, _U_SIN_WEB)])

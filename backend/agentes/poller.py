@@ -150,11 +150,16 @@ def _es_extranjero(ticker: str) -> bool:
     return ("." in t) or t[:1].isdigit()
 
 
-def revalidaciones_por_tiempo(fichas, *, posiciones, hoy, dias: int = 30, cap: int = 2) -> list[str]:
+def revalidaciones_por_tiempo(fichas, *, posiciones, hoy, dias: int | None = None, cap: int = 2) -> list[str]:
     """TTL para los nombres que el poller por EVENTO NO puede ver (EXTRANJEROS sin filings SEC): una ficha VIGENTE
     no-tenencia cuya evidencia (`conocido_hasta`) tiene más de `dias` → revalidar por tiempo. Auditoría 2026-11-27:
     sin esto la ficha de un extranjero nunca se refresca (su vigencia es por evento, y el evento es un filing SEC que
     no existe). ~42% de las altas del operador son extranjeras. Las US las cubre el poller por evento."""
+    # auditoría tanda 4 (IA2, operador 23-12): el plazo es el MISMO TTL de la ficha (≈ un trimestre: la ficha vive hasta
+    # los resultados siguientes) y las TENENCIAS entran (antes quedaban afuera: una tenencia extranjera vencía y nadie
+    # la re-deepeaba). Tenencias primero; VIGENTE o ya VENCIDA.
+    from backend.agentes.ficha import _TTL_EXTRANJERO_DIAS
+    dias = _TTL_EXTRANJERO_DIAS if dias is None else dias
     pos = {t.upper() for t in (posiciones or set())}
     try:
         hoy_d = hoy if hasattr(hoy, "year") else date.fromisoformat(str(hoy)[:10])
@@ -164,7 +169,7 @@ def revalidaciones_por_tiempo(fichas, *, posiciones, hoy, dias: int = 30, cap: i
     cand: list[tuple[str, str]] = []
     for tk, f in (fichas or {}).items():
         tku = tk.upper()
-        if tku in pos or not _es_extranjero(tku) or getattr(f, "estado", None) != "VIGENTE":
+        if not _es_extranjero(tku) or getattr(f, "estado", None) not in ("VIGENTE", "VENCIDA"):
             continue
         ref = getattr(f, "fecha_deep", None) or getattr(f, "conocido_hasta", None)
         try:
@@ -173,5 +178,5 @@ def revalidaciones_por_tiempo(fichas, *, posiciones, hoy, dias: int = 30, cap: i
             viejo = True
         if viejo:
             cand.append((tku, ref or ""))
-    cand.sort(key=lambda x: x[1])                 # ROTA por el más viejo (fecha_deep menor) primero
+    cand.sort(key=lambda x: (x[0] not in pos, x[1]))   # tenencias primero; después ROTA por el más viejo
     return [tk for tk, _ in cand[:max(0, cap)]]

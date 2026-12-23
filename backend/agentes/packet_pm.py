@@ -200,8 +200,9 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                 pack.alertas.append({"ticker": tku, "tipo": "entrada", "detalle": f"{tku} ficha en zona COMPRA"})
         elif zona in ("MANTENER", "RECORTE"):
             pack.radar.append(_resumen_de_ficha(f, peso=0.0))
-    # RADAR ordenado por CERCANÍA al gatillo de compra (lo más cerca de entrar, primero).
-    pack.radar.sort(key=lambda r: (r.precio / r.gatillo_compra) if (r.precio and r.gatillo_compra) else 9e9)
+    # RADAR ordenado por RETORNO ESPERADO (auditoría tanda 4, IA1: ordenar por cercanía al gatillo anclaba la atención
+    # del PM en el precio de entrada de la ficha antes de juzgar; operador 23-12). Sin retorno, al fondo.
+    pack.radar.sort(key=lambda r: -(r.retorno_esperado if r.retorno_esperado is not None else -9e9))
 
     # FICHAS NO COMPRABLES (2026-12-21): TODA ficha que no quedó en tenencias/banca/radar — EN_REVISION, VENCIDA, ROTA,
     # VIGENTE en COMPRA con datos conflicted, VIGENTE en SALIDA o sin zona. Antes se caían de TODAS las secciones (el
@@ -399,10 +400,13 @@ def render_packet(pack: PaquetePM) -> str:
             for lp in (getattr(r, "lineas_puente", None) or []):
                 L.append(f"    ⚖ {lp}")
     if pack.radar:
-        L.append("\nRADAR (fichas VIGENTE fuera de zona de compra — cuánto falta para entrar, ordenado por cercanía):")
+        L.append("\nRADAR (fichas VIGENTE fuera de zona de compra, ordenadas por retorno esperado — el gatillo es la "
+                 "referencia de la ficha, no un precio obligatorio; [bajo 8%] = rinde menos que el mínimo, en un nombre "
+                 "que no tenés):")
         for r in pack.radar:
             dist = f"+{(r.precio / r.gatillo_compra - 1) * 100:.0f}%" if (r.precio and r.gatillo_compra) else "—"
-            L.append(f"- {r.ticker} [{r.zona}] precio {r.precio} vs compra {r.gatillo_compra} ({dist} del gatillo) · "
+            _z = "bajo 8%" if r.zona == "RECORTE" else r.zona     # RECORTE es una señal para TENENCIAS (IA2)
+            L.append(f"- {r.ticker} [{_z}] precio {r.precio} vs compra {r.gatillo_compra} ({dist} del gatillo) · "
                      f"ret_esp {r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")

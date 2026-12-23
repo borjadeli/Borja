@@ -36,7 +36,10 @@ _DOM_REGULADOR = ("sec.gov", "nrc.gov", "fda.gov", "ferc.gov", "federalregister.
                   "hkexnews.hk",        # Hong Kong (HKEX)
                   "sedarplus.ca", "sedar.com",   # Canadá
                   "asx.com.au",         # Australia (ASX announcements)
-                  "londonstockexchange.com")     # Reino Unido (RNS)
+                  "londonstockexchange.com",     # Reino Unido (RNS)
+                  # auditoría tanda 4 (IA1 H4): Corea (DART/KIND), Japón (EDINET/TDnet), Brasil (CVM). Doosan
+                  # (dart.fss.or.kr) caía como 'media_o_busqueda' y sus ajustes favorables se rechazaban.
+                  "dart.fss.or.kr", "kind.krx.co.kr", "edinet-fsa.go.jp", "release.tdnet.info", "cvm.gov.br")
 _MARCA_PR = ("globenewswire", "prnewswire", "businesswire", "newswire", "accesswire", "/press-release",
              "ir.", "investors.", "/investors")
 
@@ -325,9 +328,12 @@ def notas_probabilidades(escenarios) -> list[str]:
 
 
 def revisar_ajustes_balance(ajustes, *, memo: str | None) -> tuple[list[int], list[str]]:
-    """(índices a NO aplicar, notas). Rechaza un ajuste que SUBE el valor (caja_adicional/activo_no_operativo) si su fuente no es un
-    filing/comunicado de la empresa, o si hay memo y su `ancla_memo` falta o no aparece textual en él. Un ajuste que
-    BAJA el valor nunca se rechaza (es conservador), pero sin respaldo deja nota."""
+    """(índices a NO aplicar, notas). R6 SIMÉTRICO (operador 23-12, auditoría tanda 4 IA1+IA2, H4): el MISMO estándar
+    para el ajuste que sube el valor y para el que lo baja. Antes se rechazaba un favorable con la misma objeción de
+    fuente con la que se aceptaba un adverso (CSU.TO: +$769M rechazados y $811M de pasivos aceptados, mismo informe).
+    - Fidelidad (hecho): si hay memo y el `ancla_memo` falta o no aparece textual → NO se aplica, en las dos direcciones
+      (la extracción no se puede atar a lo que el Analista escribió).
+    - Calidad de la fuente (no primaria): se APLICA con nota, en las dos direcciones — el PM la pondera."""
     rech, notas = [], []
     memo_n = _norm_cita(memo) if memo else None
     for i, a in enumerate(ajustes):
@@ -340,13 +346,11 @@ def revisar_ajustes_balance(ajustes, *, memo: str | None) -> tuple[list[int], li
         if not problemas:
             continue
         concepto = (getattr(a, "concepto", "") or "")[:70]
-        if getattr(a, "tipo", "") in ("caja_adicional", "activo_no_operativo"):    # suben el valor → respaldo
+        if ancla_ok is False:                                    # fidelidad: no se ata al memo → no se aplica
             rech.append(i)
-            _t = "caja adicional" if getattr(a, "tipo", "") == "caja_adicional" else "activo no operativo"
-            notas.append(f"ajuste de balance '{concepto}' ({_t}) NO aplicado: {', '.join(problemas)}")
+            notas.append(f"ajuste de balance '{concepto}' NO aplicado: {', '.join(problemas)}")
         else:
-            notas.append(f"ajuste de balance '{concepto}' aplicado (es conservador) pero sin respaldo pleno: "
-                         f"{', '.join(problemas)}")
+            notas.append(f"ajuste de balance '{concepto}' aplicado, con respaldo a ponderar: {', '.join(problemas)}")
     return rech, notas
 
 

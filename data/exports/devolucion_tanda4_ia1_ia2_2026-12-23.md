@@ -132,6 +132,51 @@ defecto.
   rechazo al precio.
 
 ---
+## 7. Paquete de reglas APLICADO (23-12 noche, OK del operador: "avancemos con todo")
+
+### 7.1 Qué cambió
+| Regla | Antes | Ahora | Dónde |
+|---|---|---|---|
+| R2 | especulativa exigía bull ≥5× | sin requisito (opt-in en `ips.yaml`) | `ficha.py`, `config/ips.yaml` |
+| R4 | min(memo, puente) por escenario | valúa con el PUENTE; memo = contraste en nota (zona con cada lectura) | `ficha.py::_reconciliar_puente_memo` |
+| R5 | piso de pérdida por clase | sin piso (opt-in) | `PISOS_DEFAULT`, `ips.yaml` |
+| R6 | favorable exigía fuente primaria; adverso pasaba | MISMO estándar: rechaza solo si el memo lo contradice (ancla) | `verificador.py::revisar_ajustes_balance` |
+| R1/R3 | hurdle/gatillo como regla | REFERENCIA: el PM puede discrepar diciendo qué supuesto cambia | `prompts/pm_v1.md` |
+| R9 | toda ALTA demoraba | demora solo `verificacion_fallida` o falla de PROCESO (`proceso=True`: truncada / sin web) | `auditor.py`, `schemas.py`, `orquestador_decision.py::tickers_demorados` |
+| R10 | deuda pagada se metía como "caja" | tipo `deuda_ya_cancelada` | `schemas.py`, `ficha.py`, prompt del Analista |
+| ADV | `pct_adv_max` no se aplicaba | tope = 10% del ADV / NAV; sin ADV: micro no abre, resto alerta | `orquestador_decision.py::_gate` |
+| TTL ext. | 30 días | 100 días (hasta los resultados siguientes); tenencias se revalidan PRIMERO | `ficha.py`, `poller.py::revalidaciones_por_tiempo` |
+| Radar | por cercanía al gatillo; "RECORTE" | por retorno esperado; "bajo 8%" en no tenencias | `packet_pm.py` |
+| Analista | "P(bull) ≤ 2× tasa base" | la tasa base es un punto de partida, no un techo; `dividends` SIEMPRE (sugerencia (c) de IA1) | `prompts/analista_v1.md` |
+| PM | "el futuro solo cuenta si tiene fecha, financiación y evidencia" | "el futuro cuenta aunque no esté en los números: juzgá tamaño, probabilidad, quién lo captura y cuándo" | `prompts/pm_v1.md` |
+
+Se quedan R7, R8 y R11.
+
+### 7.2 Además (sin preguntar, por protocolo)
+- **Overrides de datos** (`backend/agentes/overrides_fichas.py`, `data/overrides_fichas.json`): un dato corregido
+  queda atado a (ticker, fecha_deep); `escribir_ficha_desde_dossier` lo re-aplica → `ops.rehacer_fichas` ya no pisa
+  los arreglos. Un deep nuevo no lo arrastra. `mantenimiento_fichas.liberar` lo escribe solo.
+- **Bug MTZ:** liberar un EVENTO no dejaba constancia → el poller volvía a marcar la ficha por el MISMO 8-K. Ahora
+  `conocido_hasta` avanza a la fecha del filing revisado (funciona también con el poller del host sin reiniciar).
+- **Migración de las 60 fichas** (backup `fichas_v2.json.bak_20261223_reglas_tanda4`): APLD con la participación de
+  MAM en TopCo 2 (memo: $3.823M / $2.319M / 0) → concilia; CSU.TO (−$769M) y 034020.KS (−$2.159M) con los ajustes
+  favorables aplicados (R6); tope de las extranjeras a 100 días; notas puente↔memo reescritas; el valor del memo ya
+  no se persiste en el escenario (el host sin reiniciar lo usaría como tope).
+- **Efecto:** ninguna ficha cambia de zona (5 COMPRA · 13 MANTENER · 41 RECORTE · 1 SALIDA; 60/60 VIGENTE).
+
+### 7.3 Anexo de auditoría — preguntas y qué mirar en las próximas corridas reales
+1. **R9:** en la próxima corrida con objeciones ALTA de inversión, ¿la compra se ejecuta y el PM responde la objeción
+   por escrito? Una auditoría truncada o sin web, ¿sigue demorando TODO? (mirar `ledger.ultima_cartera().demoradas`)
+2. **ADV:** ¿alguna propuesta se recortó por "límite de LIQUIDEZ"? ¿El NAV que usa el gate es el del ledger?
+3. **R6:** en los deeps nuevos, ¿aparecen ajustes favorables aplicados con "respaldo a ponderar"? ¿Alguno es
+   claramente inflado? (el ancla del memo es la única guarda: si falla, endurecer la fidelidad, no la clase de fuente)
+4. **R4:** ¿el PM lee la nota "no conciliado" (LMND, BELFB) y la usa? Si una compra depende de esa brecha, ¿la marca?
+5. **Overrides:** un `rehacer_fichas` en seco sobre EXE/INTR/TE ¿deja los datos corregidos? (`--dry-run`)
+6. **MTZ:** en el próximo poll horario, ¿sigue VIGENTE?
+7. **TTL:** CSU.TO vence el 2027-04-01; ¿el re-deep entra antes, ya con los resultados del 4T?
+8. **Hipótesis del operador:** si con los límites fuera el PM sigue 87% caja, el cuello está aguas arriba (escenarios
+   y cola del Analista, discovery) → consulta forward-looking (`consulta_auditores_forward_looking_alpha_2026-12-23.md`).
+
 ## Anexo A — IA1, texto recibido (solo la pregunta 0)
 
 Le devolvería al PM la autoridad sobre el precio de entrada, el valor y la selección. Mantendría los controles sobre

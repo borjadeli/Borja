@@ -94,7 +94,7 @@ market_cap_max_usd: 60000000000     # $60B
 adv_min_usd: 0                      # LIQUIDEZ NO ES FILTRO (decisión del operador: entra con poco capital).
                                     #   El pct_adv_max de abajo igual evita tomar una posición mayor que lo
                                     #   que el mercado soporta, así que no hace falta un piso de ADV.
-pct_adv_max: 0.10                   # una posición no supera el 10% del ADV
+pct_adv_max: 0.10                   # una posición no supera el 10% del ADV (APLICADO en el gate desde 2026-12-23)
 
 # --- Regla condicional de supervivencia (doc 55 §4.5: el cap vive en el IPS, no por fuera) ---
 # Un flag de supervivencia NO resuelto (ni refutado con evidencia ni aceptado como falsador) → el nombre
@@ -202,13 +202,16 @@ ficha_hurdles:
   satelite: 0.15
   especulativa: 0.20
   watchlist: 0.20
-ficha_pisos:                            # pérdida ESPERADA máxima aceptable (prob_bear × pérdida_bear)
-  core: 0.35
-  satelite: 0.50
+# operador 2026-12-23 (auditoría tanda 4, IA1+IA2): R5 y R2 SALEN de la zona — el piso de pérdida esperada no
+# restringía a ninguna ficha y el bull ≥5× era un requisito sobre el juicio. La pérdida bear y el upside del bull
+# quedan como INFORMACIÓN para el PM. Los hurdles quedan como REFERENCIA (zonas = información, no órdenes).
+ficha_pisos:                            # (sin uso en la zona) pérdida ESPERADA máxima — null = sin piso
+  core: null
+  satelite: null
   especulativa: null
   watchlist: null
 ficha_hurdle_min: 0.08
-ficha_bull_min_especulativa: 5.0        # especulativa COMPRA exige además V_bull ≥ 5× el precio
+ficha_bull_min_especulativa: null       # (sin uso) antes: especulativa COMPRA exigía V_bull ≥ 5× el precio
 
 # --- Duro e innegociable ---
 ordenes_reales: false          # PROHIBIDO enviar órdenes reales / conectar bróker con escritura

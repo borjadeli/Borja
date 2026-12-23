@@ -162,9 +162,10 @@ def test_activo_no_operativo_baja_deuda_neta_sin_tocar_caja():
 
 def test_verificador_exige_respaldo_al_activo_no_operativo():
     from backend.agentes.verificador import revisar_ajustes_balance
+    # R6 simétrico (23-12): sin memo que lo contradiga, una fuente no primaria se APLICA con nota (igual que un adverso)
     rech, notas = revisar_ajustes_balance([_Aj("stake", "activo_no_operativo", 100e6, source_url="https://blog.x")],
                                           memo=None)
-    assert rech == [0] and "activo no operativo" in notas[0]
+    assert rech == [] and "respaldo a ponderar" in notas[0]
 
 
 # --------------------------------------------------------------------------- cita a filing
@@ -217,14 +218,13 @@ def test_tope_que_no_cambia_la_zona_queda_vigente():
 
 
 def test_tope_que_cambia_la_zona_avisa_sin_bloquear():
-    """La lectura conservadora (menor valor por escenario) nunca es más optimista que el puente ni que el memo → si la
-    zona cambia según la lectura, la ficha usa la conservadora y AVISA; no bloquea (bloquear frenaba fichas en el borde
-    según el precio del día y disparaba re-deeps automáticos). Revisión de código 2026-12-22."""
+    """R4 sale (23-12): la ficha valúa con el PUENTE; si la zona cambia con los valores del memo, AVISA (no bloquea ni
+    toma el menor). Bloquear frenaba fichas en el borde según el precio del día (revisión 2026-12-22)."""
     # puente E[V] = 0,25·10 + 0,5·40 + 0,25·108 = 49,5 → COMPRA core si precio ≤ 49,5/1,12⁴ ≈ 31,46. Justo adentro con
     # el puente; con el memo (base 30 → E[V] 44,5) queda afuera → la zona depende de la lectura.
     precio = 49.5 / (1.12 ** 4) - 0.2
     f = backfill_desde_dossier("X", _dossier_memo({"base": 30.0}), deuda_neta=0.0, acciones=100e6, precio=precio)
-    assert f.estado == "VIGENTE" and f.latido.zona != "COMPRA"          # actúa con la lectura conservadora
+    assert f.estado == "VIGENTE" and f.latido.zona == "COMPRA"          # valúa con el puente
     assert any("la zona CAMBIA según la lectura" in n for n in f.notas_verificador)
 
 
@@ -246,8 +246,16 @@ def _aud(*objs):
                        objeciones=list(objs), devuelve_al_pm=bool(objs))
 
 
-def _obj(sev="alta", ticker=None):
-    return AuditObjecion(tipo="coherencia", detalle="d", severidad=sev, ticker=ticker)
+def _obj(sev="alta", ticker=None, tipo="verificacion_fallida", proceso=False):
+    # R9 (23-12): demoran solo las fallas de VERIFICACIÓN o de PROCESO → los tests de alcance usan esas
+    return AuditObjecion(tipo=tipo, detalle="d", severidad=sev, ticker=ticker, proceso=proceso)
+
+
+def test_alta_de_inversion_no_demora_nada():
+    """R9 (operador 23-12, IA1+IA2): una ALTA por discrepancia de inversión vuelve al PM, no demora."""
+    dec = _dec([_acc("AG1.DE"), _acc("ICHR")])
+    assert tickers_demorados(_aud(_obj(ticker="ICHR", tipo="coherencia")), dec, {}, {}) == []
+    assert tickers_demorados(_aud(_obj(tipo="omision_material")), dec, {}, {}) == []
 
 
 def test_alta_sobre_un_nombre_no_demora_a_los_otros():
@@ -288,7 +296,7 @@ class _AuditorSecuencia:
 
     def auditar(self, *a, **k):
         self.n += 1
-        return _aud(AuditObjecion(tipo="omision_material", detalle=f"ronda {self.n}", severidad="alta",
+        return _aud(AuditObjecion(tipo="verificacion_fallida", detalle=f"ronda {self.n}", severidad="alta",
                                   ticker="OKLO"))
 
 
@@ -314,7 +322,8 @@ def test_circuito_demora_por_orden_y_persiste_las_dos_auditorias(tmp_path):
 def test_auditoria_truncada_sigue_bloqueando_todo():
     """El fail-safe del Auditor (payload None → ALTA sin ticker) mantiene el bloqueo total."""
     dec = _dec([_acc("OKLO"), _acc("MP")])
-    assert tickers_demorados(_aud(_obj("alta", None)), dec, {}, {"OKLO": 0.03, "MP": 0.03}) == ["OKLO", "MP"]
+    trunc = _obj("alta", None, tipo="coherencia", proceso=True)
+    assert tickers_demorados(_aud(trunc), dec, {}, {"OKLO": 0.03, "MP": 0.03}) == ["OKLO", "MP"]
 
 
 # --------------------------------------------------------------------------- pack P1/P2

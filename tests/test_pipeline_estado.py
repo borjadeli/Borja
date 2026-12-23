@@ -219,7 +219,15 @@ def test_revalidaciones_por_tiempo_solo_extranjeros_viejos():
     }
     out = revalidaciones_por_tiempo(fichas, posiciones={"BESI.AS"}, hoy=_d(2026, 11, 27), dias=30, cap=5)
     assert "7826.T" in out and "KSPI" not in out and "MP" not in out and "DLO" not in out
-    assert "BESI.AS" not in out               # es tenencia → la cubre la regla de salida
+    # auditoría tanda 4 (IA2): una TENENCIA extranjera vieja SÍ se revalida, y primero (antes quedaba afuera y vencía
+    # sin que nadie la re-deepeara: CSU.TO)
+    assert out[0] == "BESI.AS"
+    fichas["BESI.AS"] = _f("VENCIDA", "2026-08-15")                 # ya vencida → también entra
+    assert revalidaciones_por_tiempo(fichas, posiciones={"BESI.AS"}, hoy=_d(2026, 11, 27), dias=30, cap=5)[0] == "BESI.AS"
+    # sin `dias`: el mismo TTL de la ficha (100d) → 7826.T (118 días) entra, BESI.AS (87 días) todavía no
+    out2 = revalidaciones_por_tiempo({"7826.T": _f("VIGENTE", "2026-08-01"), "BESI.AS": _f("VIGENTE", "2026-09-01")},
+                                     posiciones=set(), hoy=_d(2026, 11, 27))
+    assert out2 == ["7826.T"]
 
 
 def test_reval_ranking_no_lanza_typeerror_con_fechas_mixtas():

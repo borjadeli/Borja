@@ -106,8 +106,10 @@ def test_caja_no_disponible_mayor_que_la_caja_no_se_aplica():
 
 
 def test_ajuste_rechazado_por_el_verificador_no_se_aplica():
-    d = _D(_esc(), [_aj("caja_adicional", 620e6, acciones=40e6, url=BLOG)])
-    rech, notas = revisar_ajustes_balance(d.ajustes_balance, memo=None)
+    # R6 simétrico (23-12): se rechaza por FIDELIDAD (el ancla no está en el memo), no por la dirección del ajuste
+    memo = "Después del cierre la compañía levantó $620 million vía ATM en octubre."
+    d = _D(_esc(), [_aj("caja_adicional", 620e6, acciones=40e6, url=BLOG, ancla="levantó 900 millones")])
+    rech, notas = revisar_ajustes_balance(d.ajustes_balance, memo=memo)
     assert rech == [0] and "NO aplicado" in notas[0]
     f = backfill_desde_dossier("X", d, deuda_neta=100e6, acciones=100e6, precio=30.0, caja=500e6,
                                ajustes_rechazados=rech)
@@ -127,7 +129,21 @@ def test_caja_adicional_necesita_fuente_y_ancla_en_el_memo():
 
 def test_ajuste_conservador_sin_respaldo_se_aplica_con_nota():
     rech, notas = revisar_ajustes_balance([_aj("pasivo_tipo_deuda", 733.9e6, url=BLOG)], memo=None)
-    assert rech == [] and "aplicado (es conservador)" in notas[0]
+    assert rech == [] and "aplicado, con respaldo a ponderar" in notas[0]
+
+
+def test_r6_mismo_estandar_en_las_dos_direcciones():
+    """Auditoría tanda 4 (IA1+IA2, H4 CSU.TO): +$769M rechazados y $811M de pasivos aceptados con la MISMA objeción de
+    fuente. Ahora: fuente no primaria → se aplica con nota EN LAS DOS direcciones; sin ancla → se rechaza en las dos."""
+    memo = "Asseco a valor de mercado $663M. Holdbacks por $590M."
+    fav = _aj("caja_adicional", 663e6, url=BLOG, ancla="Asseco a valor de mercado $663M")
+    adv = _aj("pasivo_tipo_deuda", 590e6, url=BLOG, ancla="Holdbacks por $590M")
+    assert revisar_ajustes_balance([fav, adv], memo=memo)[0] == []
+    fav_x = _aj("activo_no_operativo", 663e6, url=PR, ancla="no está")
+    adv_x = _aj("pasivo_tipo_deuda", 590e6, url=PR, ancla="tampoco está")
+    assert revisar_ajustes_balance([fav_x, adv_x], memo=memo)[0] == [0, 1]
+    from backend.agentes.verificador import clase_por_url
+    assert clase_por_url("https://dart.fss.or.kr/report/viewer.do?rcpNo=1") == "primaria_regulatoria"
 
 
 # ---- punto 4: de dónde sale cada probabilidad ----
@@ -163,8 +179,8 @@ def test_verificar_devuelve_ajustes_rechazados_y_notas():
                    conviccion_0_1=0.5, escenarios=[_ev("bear", 0.35)],
                    ajustes_balance=[_aj("caja_adicional", 2_256e6, url=BLOG, concepto="caja restringida")])
     r = verificar(d, ["https://sec.gov/a"])
-    assert r.ajustes_rechazados == [0]
-    assert any("caja restringida" in n and "NO aplicado" in n for n in r.notas)
+    assert r.ajustes_rechazados == []                 # R6 simétrico: fuente no primaria → se aplica con nota
+    assert any("caja restringida" in n and "respaldo a ponderar" in n for n in r.notas)
     assert any(n.startswith("P(bear) SIN fundamento") for n in r.notas)
 
 
@@ -226,4 +242,11 @@ def test_ingesta_del_goteo_pasa_los_rechazos_del_verificador_real(monkeypatch):
     d = _dossier("IREN")
     d.ajustes_balance = [_aj("pasivo_tipo_deuda", 311e6), _aj("caja_adicional", 2_256e6, url=BLOG)]
     ing.ingestar("IREN", d, ["https://sec.gov/a"], persistir=True)
-    assert cap["ajustes_rechazados"] == [1]
+    assert cap["ajustes_rechazados"] == []            # R6 simétrico: sin memo que contradiga, se aplica con nota
+
+
+def test_deuda_ya_cancelada_baja_la_deuda_neta_sin_tocar_la_caja():
+    """R10 (operador 23-12, IA2; EXE $875M): deuda que el pack cuenta y ya no existe → tipo propio, no 'caja'."""
+    d = _D(_esc(), [_aj("deuda_ya_cancelada", 875e6)])
+    dn, acc, caja, reg, mot = aplicar_ajustes_balance(d, deuda_neta=5_475e6, acciones=230e6, caja=118e6)
+    assert round(dn / 1e6) == 4_600 and caja == 118e6 and reg[0]["aplicado"] is True

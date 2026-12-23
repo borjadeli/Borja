@@ -140,10 +140,13 @@ def test_piso_perdida_esperada():
     assert abs(sin_piso - 28.30) < 0.1 and con_piso < sin_piso
 
 
-def test_especulativa_exige_bull_5x():
-    # especulativa: compra = min(E[V]/1.2^4=23.87, V_bull/5=108/5=21.6) → el bull≥5× ata
+def test_especulativa_ya_no_exige_bull_5x():
+    # R2 SALE (operador 23-12, auditoría tanda 4): compra = E[V]/1.2^4 = 49.5/2.0736 = 23.87 (antes min con V_bull/5=21.6)
     g = calcular_puente(_ESC, precio=40, clase="especulativa", **_POL)[1]
-    assert abs(g.compra - 21.6) < 0.1
+    assert abs(g.compra - 23.87) < 0.1
+    # el parámetro sigue existiendo (opt-in explícito) para medir qué cambiaría
+    g5 = calcular_puente(_ESC, precio=40, clase="especulativa", bull_min_especulativa=5.0, **_POL)[1]
+    assert abs(g5.compra - 21.6) < 0.1
 
 
 @dataclass
@@ -355,7 +358,7 @@ def test_falsador_no_confirma_sobre_periodo_anterior():
     assert any(x["id"] == "F" and x["estado"] == "CONFIRMED" for x in out2.get("AAA", []))  # llegó FY2027 e incumple
 
 
-def test_puente_memo_divergente_valua_con_el_menor_sin_bloquear():
+def test_puente_memo_divergente_valua_con_el_puente_y_muestra_el_memo():
     # 2026-12-22 (operador: "lo concreto se arregla sin deep"). Antes (IA2 §2 + C3) una diferencia >5% entre el puente
     # y el valor por acción del memo dejaba la ficha EN_REVISION, aunque no cambiara ninguna decisión (6 de 10 fichas
     # trabadas el 22-12). Ahora: el valor del memo es un TOPE por escenario → la ficha valúa con el MENOR de los dos
@@ -366,19 +369,19 @@ def test_puente_memo_divergente_valua_con_el_menor_sin_bloquear():
     f0 = backfill_desde_dossier("AAA", d, **kw)
     vb = f0.puente.valor_accion["base"]
 
-    escen[1].valor_accion_memo = vb * 0.7           # memo MÁS BAJO → el puente sale más optimista
+    escen[1].valor_accion_memo = vb * 0.7           # memo MÁS BAJO → R4 SALE (23-12): la ficha valúa con el PUENTE
     f1 = backfill_desde_dossier("AAA", d, **kw)
     assert f1.datos_conflicted is False and f1.estado == "VIGENTE"
-    assert abs(f1.puente.valor_accion["base"] - vb * 0.7) < 1e-3          # valúa con el MENOR (el del memo)
-    assert f1.puente.e_v < f0.puente.e_v
-    assert any("MENOR" in n and "base +43%" in n for n in f1.notas_verificador)   # (vb − 0,7·vb)/(0,7·vb) = +43%
-    assert any("solo memo" in n for n in f1.notas_verificador)             # la zona según cada lectura
-    # el tope SOBREVIVE al recálculo diario y a la persistencia (JSON)
-    from backend.agentes.ficha import Ficha, recalcular
+    assert abs(f1.puente.valor_accion["base"] - vb) < 1e-3                # el puente, no el menor
+    assert abs(f1.puente.e_v - f0.puente.e_v) < 1e-6
+    assert any("NO CONCILIADO" in n and "base +43%" in n for n in f1.notas_verificador)  # (vb − 0,7·vb)/(0,7·vb)
+    assert any("con los valores del memo" in n for n in f1.notas_verificador)   # la zona según cada lectura
+    # el valor del memo NO se persiste en el escenario (un host con el código anterior lo usaría como tope): las dos
+    # cifras viven en la nota. El recálculo diario sigue con el puente.
+    from backend.agentes.ficha import recalcular
+    assert all(e.valor_memo is None for e in f1.escenarios)
     recalcular(f1, precio=45.0)
-    assert abs(f1.puente.valor_accion["base"] - vb * 0.7) < 1e-3
-    f1b = Ficha.from_dict(f1.to_dict())
-    assert f1b.escenarios[1].valor_memo == escen[1].valor_accion_memo
+    assert abs(f1.puente.valor_accion["base"] - vb) < 1e-3
 
     escen[1].valor_accion_memo = vb * 1.3           # memo MÁS ALTO (puente pesimista) → el menor es el puente
     fc = backfill_desde_dossier("AAA", d, **kw)
@@ -575,8 +578,8 @@ def test_caso_del_operador_cara_cae_compra_sin_redeep():
 
 
 def test_tope_duro_extranjeras_expira_por_tiempo_us_no():
-    # IA2: las extranjeras no reportan a la SEC → sin tope_duro quedaban VIGENTE/comprables para siempre. Ahora
-    # expiran por TIEMPO (fecha_deep + 30d); las US siguen con vigencia por EVENTO (tope_duro=None).
+    # IA2: las extranjeras no reportan a la SEC → sin tope_duro quedaban VIGENTE/comprables para siempre. Expiran por
+    # TIEMPO: fecha_deep + 100d (tanda 4: un trimestre + publicación; 30d vencía antes de los resultados). US: evento.
     from datetime import date, timedelta
     from backend.agentes.ficha import evaluar_vigencia
     esc = [_Esc("bear", 200e6, 5, 4, 0.25), _Esc("base", 500e6, 8, 4, 0.5), _Esc("bull", 900e6, 12, 4, 0.25)]
@@ -584,10 +587,11 @@ def test_tope_duro_extranjeras_expira_por_tiempo_us_no():
     d = _Dossier(_Inv("satelite"), esc, _Fals("x", "2027-06-30"), dilucion_esperada_pct=0.0)
     fx = backfill_desde_dossier("6315.T", d, deuda_neta=0.0, acciones=100e6, precio=50.0, hoy=hoy)
     us = backfill_desde_dossier("OKLO", d, deuda_neta=0.0, acciones=100e6, precio=50.0, hoy=hoy)
-    assert fx.tope_duro == (hoy + timedelta(days=30)).isoformat()      # extranjera: expira
+    assert fx.tope_duro == (hoy + timedelta(days=100)).isoformat()     # extranjera: expira
     assert us.tope_duro is None                                        # US: vigencia por evento
-    assert evaluar_vigencia(fx, hoy=hoy + timedelta(days=31)) == "VENCIDA"   # el candado bloquea la compra
-    assert evaluar_vigencia(us, hoy=hoy + timedelta(days=31)) == us.estado   # US no vence por tiempo
+    assert evaluar_vigencia(fx, hoy=hoy + timedelta(days=31)) == fx.estado   # a los 31 días sigue vigente
+    assert evaluar_vigencia(fx, hoy=hoy + timedelta(days=101)) == "VENCIDA"  # el candado bloquea la compra
+    assert evaluar_vigencia(us, hoy=hoy + timedelta(days=101)) == us.estado  # US no vence por tiempo
 
 
 def test_auditoria_ia1_convertibles_por_modalidad():

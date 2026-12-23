@@ -41,7 +41,9 @@ from datetime import date, timedelta
 # fundamentó). NO es la más restrictiva en silencio: la ficha cae en datos_conflicted (EN_REVISION, no comprable)
 # y usa este bucket neutro (hurdle conservador, SIN la regla 5x de especulativa, cap 0 en el IPS) hasta clasificar.
 HURDLES_DEFAULT = {"core": 0.12, "satelite": 0.15, "especulativa": 0.20, "watchlist": 0.20, "sin_clasificar": 0.20}
-PISOS_DEFAULT = {"core": 0.35, "satelite": 0.50, "especulativa": None, "watchlist": None, "sin_clasificar": None}
+# R5 (auditoría tanda 4, IA1+IA2 → operador 23-12): el piso de pérdida esperada SALE de la zona (no restringía a
+# ninguna de las 58 fichas; la pérdida del bear queda como INFORMACIÓN para el PM). Se conserva el parámetro.
+PISOS_DEFAULT = {"core": None, "satelite": None, "especulativa": None, "watchlist": None, "sin_clasificar": None}
 HURDLE_MIN_DEFAULT = 0.08
 _INF = float("inf")
 
@@ -181,7 +183,10 @@ def _solo_campos(tipo, d: dict) -> dict:
     return {k: v for k, v in d.items() if k in campos}
 
 
-_TTL_EXTRANJERO_DIAS = 30   # igual que poller.revalidaciones_por_tiempo (dias=30)
+# auditoría tanda 4 (IA2, operador 23-12): 30 días vencía las extranjeras ANTES de sus próximos resultados (CSU.TO el
+# 21-1, resultados ≈10-3) y una tenencia vencida no se re-deepeaba. ~100 días = un trimestre + el plazo de publicación:
+# la ficha vive hasta los resultados siguientes. poller.revalidaciones_por_tiempo usa la misma constante.
+_TTL_EXTRANJERO_DIAS = 100
 
 
 def _es_extranjero(ticker: str) -> bool:
@@ -393,9 +398,9 @@ def _por_nombre(escenarios: list[EscenarioF], *, deuda_neta, acciones, dilucion_
         else:
             v = valor_accion(e, deuda_neta=deuda_neta, acciones=acciones, dilucion_total=dilucion_total)
         if v is not None:
-            vm = getattr(e, "valor_memo", None)
-            if vm is not None and vm >= 0:
-                v = min(v, vm)          # lectura conservadora: nunca más optimista que el memo del Analista
+            # R4 (operador 23-12, auditoría tanda 4 IA1+IA2): el "menor entre memo y puente" SALE como valuación
+            # central — elegía el error cuando el equivocado era el memo y no era "nunca más optimista" (ASPI, WOLF).
+            # `valor_memo` queda como CONTRASTE informativo (nota al PM con las dos cifras y su zona).
             out[e.nombre] = round(v, 4)
     return out
 
@@ -457,7 +462,7 @@ def _dividendos_por_accion(e: EscenarioF, *, acciones: float, dilucion_total: fl
 def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: float, acciones: float,
                     dilucion_total: float, clase: str,
                     hurdles=None, pisos=None, hurdle_min: float = HURDLE_MIN_DEFAULT,
-                    bull_min_especulativa: float = 5.0, instrumentos: list["Instrumento"] | None = None,
+                    bull_min_especulativa: float | None = None, instrumentos: list["Instrumento"] | None = None,
                     valores_override: dict[str, float] | None = None
                     ) -> tuple[Puente, Gatillos, Latido] | None:
     """Corazón del reloj rápido: de los escenarios (reloj lento) + el precio de hoy → puente, zonas y latido.
@@ -503,7 +508,8 @@ def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: 
         p_compra_piso = (v_bear / k) if k > 0 else _INF           # k≤0 → la pérdida esperada nunca excede el piso
     else:
         p_compra_piso = _INF
-    # especulativa: además exige V_bull ≥ bull_min × precio → P ≤ V_bull / bull_min (doc 80 §3)
+    # R2 (operador 23-12, auditoría tanda 4): el bull ≥5× de las especulativas SALE por default (None). El upside
+    # queda como dato (valor_accion bull / precio) para el juicio del PM.
     p_compra_bull = (v_bull / bull_min_especulativa) if (clase == "especulativa" and v_bull is not None
                                                          and bull_min_especulativa) else _INF
     compra = None if p_compra_ret is None else round(min(p_compra_ret, p_compra_piso, p_compra_bull), 4)
@@ -592,7 +598,7 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
             motivos.append(f"ajuste de balance '{getattr(a, 'concepto', '')[:60]}' con signo inválido → no se "
                            "aplicó; re-extraer (doc 101: rechazar, no corregir)")
         elif i in rech:
-            aplicado, motivo = False, "sube el valor sin respaldo verificable (Verificador)"
+            aplicado, motivo = False, "sin ancla textual en el memo (Verificador: fidelidad de la extracción)"
         elif tipo == "caja_no_disponible" and escala_mala:
             aplicado, motivo = False, "la caja no disponible total supera 10× la caja del pack (probable error de escala)"
         if aplicado:
@@ -611,6 +617,10 @@ def aplicar_ajustes_balance(dossier, *, deuda_neta: float, acciones: float, caja
                 deuda_neta -= monto
             elif tipo == "pasivo_tipo_deuda":
                 deuda_neta += monto
+            elif tipo == "deuda_ya_cancelada":
+                # R10 (operador 23-12, IA2; caso EXE $875M): deuda que el pack cuenta pero ya NO existe a la fecha del
+                # balance (tag viejo / rescatada antes del cierre) → baja la deuda neta. No es caja.
+                deuda_neta -= monto
         registro.append({"concepto": getattr(a, "concepto", ""), "tipo": tipo, "monto_usd": monto,
                          "acciones": acc_extra, "aplicado": aplicado, "motivo": motivo,
                          "source_url": getattr(a, "source_url", None)})
@@ -904,12 +914,11 @@ def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> 
     hizo simétrico. Resultado: 6 de 10 fichas EN_REVISION el 2026-12-22 por diferencias que NO cambiaban ninguna
     decisión, y la única salida era un deep nuevo. Directiva del operador (2026-12-22): lo concreto se arregla sin deep.
 
-    Ahora: en cada escenario que difiere >5%, el valor del memo queda como TOPE (`EscenarioF.valor_memo`) → la ficha
-    valúa con el MENOR de los dos (nunca más optimista que el propio memo, también en el recálculo diario). Al PM le
-    llegan las dos cifras y la zona según cada lectura (conservadora / solo puente / solo memo). Bloquea (EN_REVISION)
-    en dos casos: (a) NO son comparables (algún escenario difiere >3× o uno ≈0: escala, moneda o unidad del memo) y
-    (b) NO bloquea si la ZONA cambia según la lectura: la conservadora nunca es más optimista que ninguna de las dos;
-    la nota lo marca para el PM (revisión de código 2026-12-22). Muta `ficha` (escenarios, puente, notas). Opt-in: solo si el Analista emitió valor_accion_memo."""
+    Ahora (R4, operador 23-12): en cada escenario que difiere >5%, el valor del memo queda como CONTRASTE
+    y la ficha valúa con el PUENTE; el PM ve las dos cifras, la zona según cada una y la nota "no conciliado" hasta que
+    se arregle el dato que falta (APLD: el socio de TopCo 2). Bloquea (EN_REVISION) solo si NO son comparables (algún
+    escenario difiere >3× o uno ≈0: escala, moneda o unidad del memo). Si la ZONA cambia según la lectura, AVISA sin
+    bloquear (revisión de código 2026-12-22). Muta `ficha` (notas). Opt-in: solo si el Analista emitió valor_accion_memo."""
     _p = getattr(ficha, "puente", None)
     _divs = dict(getattr(_p, "dividendos_accion", None) or {})
     # el memo da el valor de la acción SIN dividendos cobrados → se compara contra el puente sin dividendos (P0.2)
@@ -937,12 +946,11 @@ def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> 
         gap = (va[e.nombre] - memo[e.nombre]) / max(abs(memo[e.nombre]), precio * 0.01)
         if abs(gap) > _TOL_PUENTE_MEMO:
             difieren[e.nombre] = (gap, va[e.nombre], memo[e.nombre])
-            e.valor_memo = memo[e.nombre]
+            # R4 sale (23-12): el valor del memo NO se persiste en el escenario — el código nuevo no lo lee y un
+            # proceso con el código anterior (host sin reiniciar) lo usaría como TOPE. Las dos cifras van en la nota.
     if not difieren:
         return
-    p_solo, z_solo = ficha.puente, (ficha.latido.zona if ficha.latido else None)
-    recalcular(ficha, precio=precio, **pol)                       # lectura conservadora = la que queda en la ficha
-    p_cons, z_cons = ficha.puente, (ficha.latido.zona if ficha.latido else None)
+    p_solo, z_solo = ficha.puente, (ficha.latido.zona if ficha.latido else None)   # el puente: lo que queda
     r_memo = calcular_puente([replace(e, valor_memo=None) for e in ficha.escenarios], precio=precio,
                              deuda_neta=ficha.deuda_neta, acciones=ficha.acciones, dilucion_total=ficha.dilucion_total,
                              clase=ficha.clase_d4, instrumentos=ficha.instrumentos, valores_override=memo, **pol)
@@ -954,23 +962,24 @@ def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> 
     orden = ("bull", "base", "bear")
     det = ", ".join(f"{n} {difieren[n][0]:+.0%} (puente ${difieren[n][1]:,.2f} vs memo ${difieren[n][2]:,.2f})"
                     for n in sorted(difieren, key=lambda x: orden.index(x) if x in orden else 9))
-    zonas = (f"zona {z_cons} (retorno esperado {_ret(p_cons)}) con la lectura conservadora · solo puente: {z_solo} "
-             f"({_ret(p_solo)}) · solo memo: {z_memo} ({_ret(r_memo[0] if r_memo else None)})")
+    zonas = (f"zona {z_solo} (retorno esperado {_ret(p_solo)}) con el puente · con los valores del memo: {z_memo} "
+             f"({_ret(r_memo[0] if r_memo else None)})")
     # ACUERDO DE ZONA (auditoría tanda 3, IA1+IA2; caso NRG) → INFORMACIÓN, no bloqueo. La lectura conservadora toma
     # el MENOR valor por escenario: nunca es más optimista que el puente ni que el memo, así que no puede empujar una
     # compra equivocada. Bloquear (EN_REVISION) solo frenaba fichas en el borde según el precio del día (CENX entraba y
     # salía entre dos mediciones; IREN a 0,1pp de COMPRA) y el poller las mandaba a re-deep — contra la directiva del
     # operador del 22-12 (lo concreto se arregla sin deep). Revisión de código 2026-12-22. El PM ve las tres lecturas
     # y juzga; si la diferencia decide una venta de una tenencia, la nota se lo dice.
-    cambia = len({z for z in (z_cons, z_solo, z_memo) if z}) > 1
+    cambia = len({z for z in (z_solo, z_memo) if z}) > 1
     if cambia:
-        zonas += (" — ⚠ la zona CAMBIA según la lectura: la ficha usa la conservadora; una acción que dependa de esa "
-                  "diferencia (p.ej. recortar una tenencia) merece pedir la re-extracción del memo")
+        zonas += (" — ⚠ la zona CAMBIA según la lectura: juzgá cuál está bien; una acción que dependa de esa "
+                  "diferencia merece conciliar el dato primero (mantenimiento de fichas)")
     else:
         zonas += " — la diferencia no cambia la zona"
     ficha.notas_verificador = list(getattr(ficha, "notas_verificador", None) or []) + [
-        f"puente↔memo: el puente difiere >5% del valor del memo en {det} → la ficha valúa cada escenario con el MENOR "
-        f"de los dos (nunca más optimista que el memo); posible insumo perdido o duplicado en la extracción", zonas]
+        f"puente↔memo NO CONCILIADO: el puente difiere >5% del valor del memo en {det} → la ficha valúa con el "
+        f"PUENTE; el memo es el contraste. Posible insumo perdido o duplicado en la extracción (o un derecho de un "
+        f"tercero que el puente no representa): juzgá cuál está bien", zonas]
 
 
 def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, acciones: float | None = None,

@@ -345,3 +345,39 @@ def test_salidas_mayores_que_un_tag_viejo_no_afirman_deuda_nueva_y_la_reclasific
     d2 = NS(ajustes_balance=[aj("RECLASIFICACIÓN (no es caja): financiación ABS sin recurso", "caja_adicional", 1739e6)])
     dn2, _, caja2, _, _ = aplicar_ajustes_balance(d2, deuda_neta=1053e6, acciones=221e6, caja=757e6)
     assert caja2 == 757e6 and round(dn2 / 1e6) == -686
+
+
+# ------------------------------------------------------------------ (5) overrides + evento revisado (23-12 noche)
+
+
+def test_liberar_evento_avanza_conocido_hasta_y_el_poller_no_lo_vuelve_a_marcar(store, tmp_path):
+    """Bug 23-12 (MTZ): liberada dos veces, el poller horario la volvía a poner EN_REVISION por el MISMO 8-K."""
+    from backend.agentes.poller import pollear
+    mf.liberar("MTZ", codigos=["EVENTO_INMATERIAL"], nota="8-K 5.02: se retira un director independiente el "
+               "31-12; no toca números ni supuestos", fuente=URL, actor="goteo", store=store,
+               log_path=tmp_path / "m.jsonl", backup=False)
+    f = store.get("MTZ")
+    assert f.conocido_hasta == "2026-12-22" and f.estado == "VIGENTE"
+    ocho_k = [NS(tipo="8-K", items="5.02", fecha="2026-12-22", accession_number="x")]
+    pollear({"MTZ": f}, filings_fn=lambda tk: ocho_k, hoy=date(2026, 12, 23))
+    assert f.estado == "VIGENTE"                                       # el mismo 8-K ya no la marca
+    otro = [NS(tipo="8-K", items="5.02", fecha="2026-12-23", accession_number="y")]
+    pollear({"MTZ": f}, filings_fn=lambda tk: otro, hoy=date(2026, 12, 23))
+    assert f.estado == "EN_REVISION"                                   # uno NUEVO sí (control)
+
+
+def test_override_de_datos_sobrevive_al_rehacer_del_mismo_deep_y_no_a_un_deep_nuevo(tmp_path):
+    from backend.agentes import overrides_fichas as ov
+    from tests.test_ciclo_integracion import _ficha as _fc
+    f = _fc("EXE", 50.0, fecha_deep="2026-12-22")
+    e0 = f.puente.e_v
+    ov.registrar("EXE", "2026-12-22", campos={"deuda_neta": -500e6},
+                 escenarios={"base": {"dividends": 0.0}}, nota="10-Q: el bono de 2029 ya se rescató",
+                 fuente="https://www.sec.gov/x", actor="consola")
+    hecho = ov.aplicar(f)
+    assert f.deuda_neta == -500e6 and f.puente.e_v > e0 and any("deuda_neta" in h for h in hecho)
+    assert "override de datos re-aplicado" in f.notas_verificador[-1]
+    g = _fc("EXE", 50.0, fecha_deep="2027-03-01")                       # deep NUEVO: no se arrastra
+    assert ov.aplicar(g) == [] and g.deuda_neta == 0.0
+    with pytest.raises(ValueError):
+        ov.registrar("EXE", "2026-12-22", campos={}, nota="x" * 30, fuente="u", actor="c")

@@ -1,8 +1,9 @@
 # Devoluciones de la tanda 4 (IA1 + IA2) y cruce verificado — 23-12-2026
 
-Pegadas por el operador el 23-12 a la tarde. **IA1** respondió solo la pregunta 0 (qué reglas sacar). **IA2** mandó
-la devolución completa. El tercer texto pegado ("análisis", auditoría de la tanda 3) es la devolución de IA2 de la
-tanda 3, que ya estaba en `devolucion_tanda3_ia2_2026-12-22.md`: no es nuevo.
+Pegadas por el operador el 23-12. Primera tanda (tarde): **IA2** completa y, de **IA1**, solo la pregunta 0. El
+"análisis" de esa vez era la devolución de IA2 de la tanda 3 (ya estaba en `devolucion_tanda3_ia2_2026-12-22.md`).
+Segunda tanda (noche): **IA1 completa**, en dos partes: un resumen (§0–§9) y el informe largo ("BORJA · Auditoría
+independiente de la tanda 4"). Las dos partes son de IA1: coinciden los números de ICHR e INTR. Se cruza en el **§6**.
 
 ## 1. Las reglas del §0 — dónde convergen
 
@@ -67,6 +68,68 @@ resolverlo en el extractor, no a mano".
 ## 5. Pendiente de decisión del operador
 El paquete de reglas del §1 (sacar R2/R4/R5/R6/la frase del 2×; R1/R3 a información; partir R9; TTL de extranjeras;
 etiqueta RECORTE; orden del radar; frase del PM) y R8 (mandato).
+
+## 6. IA1 completa (23-12 noche) — verificación y lo hecho
+
+**Veredicto de IA1:** "Seguiría con el proyecto. Todavía no escalaría la confianza en las decisiones de cartera." Su
+preocupación principal es la **pérdida de información entre Analista → ficha → PM → Auditor**:
+- ICHR pierde su decisión anterior;
+- INTR pierde el supuesto cambiario que el memo ya tenía;
+- KLIC pierde dividendos;
+- EXE conserva deuda que ya pagó;
+- APLD pierde los derechos económicos del socio.
+
+Su consigna: arreglar eso, devolverle el juicio al PM y no agregar más reglas de inversión. **Reglas:** coincide con
+IA2 en todo (R9: "limitar a fallas técnicas y factuales").
+
+**Una corrección a nuestro propio diagnóstico (§5.1 del principal).** La "P(bull) necesaria" que calculamos, con el
+base fijo, es **inviable en 9 de los 10** nombres de futuro con retorno negativo: exige un bear negativo (en SHMD,
+66,4% de bull con 45% de base da −11,4% de bear). En OKLO, WOLF, LEU, MP y LYC.AX **ni con 100% de bull** se llega al
+hurdle (OKLO 2,43× contra 2,49× necesario). → El debate no está en las probabilidades sino en la **magnitud económica de
+los escenarios** (qué mecanismo cambia el beneficio por acción y cuándo). Las cifras del 47%–98% de IA2 tienen el mismo
+defecto.
+
+| Hallazgo de IA1 | Verificación de la consola | Estado |
+|---|---|---|
+| Una ficha con **solo el base** (p=1) queda en COMPRA | Cierto: `validar_escenarios` no controlaba qué escenarios había | **ARREGLADO** (d34ebec). Exige bull/base/bear; las 59 fichas ya los tienen |
+| `recalcular` con precio y acciones en 0 deja la ficha VIGENTE con el precio viejo | Cierto, y además **guardaba acciones=0**: ningún recálculo posterior volvía a dar número | **ARREGLADO** (d34ebec) |
+| ZETA: el parser suma A + B + el miembro combinado A+B (510,9M) | Cierto (`edgar.py`: solo descartaba el total sin dimensión) | **ARREGLADO** (d34ebec), con un control de VICR |
+| Convertible cash-settled fuera de la deuda: 19,09 vs 18,18 | Cierto. Ninguna ficha actual tiene esa combinación | **ARREGLADO** (commit siguiente) |
+| La nota "el excedente se financió con deuda" (VST) afirma algo no documentado | Cierto | **ARREGLADO**: texto neutral en código y en la ficha VST |
+| **EXE** acredita el dividendo del 4T ($0,575, pagado el 3-dic) a un comprador de hoy | Cierto: memo "4T26 $133M" dentro de los $1.726M | **ARREGLADO** en la ficha: dividendos $1.593M (bear $1.061M) → **8,1%, sigue MANTENER** (IA1: 8,06%) |
+| **BWXT** acredita el dividendo pagado el 10-dic ($24,7M) | Cierto | **ARREGLADO**: 4,54% → 4,48% (= IA1) |
+| **KLIC** pierde $130M de dividendos (~$2,4/acción) | Cierto: falta el campo `dividends` y, como hay recompras, la regla conservadora lo deja en 0 | **ARREGLADO**: 0,6% → 2,0% (= IA1), sigue RECORTE |
+| **CIEN**: las "distribuciones" son retenciones de impuestos sobre compensación en acciones, y la regla legacy las cuenta como cobro | Cierto (memo: "retenciones (distribuciones) $1.200M") | **ARREGLADO**: 2,4% → 1,7%, sigue RECORTE |
+| **El 10% del ADV no se aplica** (`pct_adv_max` del IPS) | **Cierto y grave**: `pct_adv_max: 0.10` no aparece en ningún archivo `.py`. El piso de market cap se bajó a $50M el 23-12 suponiendo que la liquidez la cubría ese límite | **Decisión del operador** (toca el gate) |
+| El ledger marca `ejecutada` por cambio de peso, no por fill (el paper puede redondear a 0) | Cierto (`orquestador_decision._registrar`). Sin daño observado: los 4 fills se informaron | Propuesta: que salga del fill (toca la operación autónoma) |
+| R4 "nunca más optimista que el memo" es falso (ASPI: diferencia de bull 3,93% < 5% → queda el puente) | Cierto en el código (`valor_memo` solo se fija con una diferencia >5%) | Se resuelve con la decisión sobre R4 |
+| TE: 413.388.132 es un conteo **pro forma** del 424B5 | Cierto. No hay doble conteo: reemplaza el total; la caja entra una sola vez | Nota agregada en la ficha |
+| CSU.TO: Leonard no "sigue como director" | **Verificado**: anunció su salida el 27-mar-2026 y salió en la asamblea del 15-may-2026; queda como asesor | Nota agregada en la ficha (la valuación no cambia) |
+| INTR: Inter Seguros restada dos veces (≈17,65%) | Coincide con IA2; misma zona | Pendiente: conciliar con los importes sin redondear |
+| NRG: venta a LS Power por $4.000M, cierre en el 2T27; los $3.800M netos no están explicados; posible doble conteo si sigue el EBITDA vendido | Sin verificar | Pendiente (falta el campo "producto de desinversión") |
+| SHMD: el residual entre el memo y la ficha no se explica solo por el precio | Coincide con IA2 (deuda vieja) | Pendiente: conciliar XJ, notas, caja y acciones |
+| Runner: la verificación ciega corre sobre las compras de la PRIMERA vuelta; la consola imprime la decisión inicial (H9) | Sin verificar a fondo | Pendiente |
+| LMND: la carga "idiosincrática" la exime del 30% por factor | Coincide con IA2 | Anotado |
+
+**Juicio de IA1 sobre las decisiones (no se toca nada, decide el PM):**
+- CSU.TO es la mejor defendida.
+- INTR es defendible con cautela. Su recálculo cambiario: 16,7% → 14,0% con 5% anual de depreciación → 10,8% con 8%.
+- ICHR es defendible como posición táctica, pero el fundamento registrado no vale: el 11,5% del PM "mezclaba
+  conceptos" (15,4–15,7% con la caja terminal; 12,4% con la de hoy). No hay que venderla automáticamente.
+- APLD: avala el rechazo.
+- GNRC es "la primera exclusión que reconsideraría".
+- El 87% de caja es defendible por una noche, insuficiente como política: el PM tiene que comparar la caja contra las
+  alternativas que rechazó (GNRC, MKSI, IREN).
+
+**Sugerencias de IA1 que cambian prompts o el packet (decide el operador):**
+- (a) Mostrarle al PM el resultado de esperar contra las alternativas que rechazó.
+- (b) Que el Analista reconstruya el historial de cada equipo: qué prometió, qué logró por acción y cuánto capital
+  necesitó.
+- (c) Que el Analista separe los dividendos que salen desde la fecha del balance de los que cobra el comprador (con
+  fecha de pago), y que siempre extraiga `dividends` cuando hay distribuciones.
+- (d) Que el Auditor vea el mejor argumento omitido, a favor y en contra.
+- (e) Una prueba controlada: CSU.TO a un precio 20% menor, con réplicas ciegas, para ver si el PM sigue atribuyendo el
+  rechazo al precio.
 
 ---
 ## Anexo A — IA1, texto recibido (solo la pregunta 0)

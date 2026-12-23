@@ -1,0 +1,63 @@
+{# Último ciclo del PM (decisión de CARTERA, B5): plan, caja justificada, auditorías. Uso:
+   {% set abierto = true %}{% include "_ciclo_pm.html" %}  — requiere `ciclo` (ui_v2.ultimo_ciclo) en el contexto. #}
+{% if ciclo %}
+<div class="bb-card">
+  <div class="bb-card-header flex items-center gap-3">
+    <h3 class="flex-1">Último ciclo del PM · {{ ciclo.ciclo }}</h3>
+    <span class="text-[11px] text-slate-500">{{ ciclo.ts }}</span>
+  </div>
+  <div class="px-5 py-4 space-y-3 text-sm">
+    <div class="grid grid-cols-3 gap-4">
+      <div><div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">Caja</div>
+        <div class="font-mono text-navy-900">{{ '%.0f' % (100 * ciclo.caja_previa) }}% → <b>{{ '%.0f' % (100 * ciclo.caja_final) }}%</b></div></div>
+      <div><div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">Antes</div>
+        <div class="font-mono text-xs text-slate-700">
+          {% for tk, w in ciclo.cartera_previa.items() %}{{ tk }} {{ '%.1f' % (100 * w) }}%{% if not loop.last %} · {% endif %}{% else %}100% caja{% endfor %}</div></div>
+      <div><div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">Autorizada (pasó el gate)</div>
+        <div class="font-mono text-xs text-navy-900 font-semibold">
+          {% for tk, w in ciclo.cartera_autorizada.items() %}{{ tk }} {{ '%.1f' % (100 * w) }}%{% if not loop.last %} · {% endif %}{% else %}100% caja{% endfor %}</div></div>
+    </div>
+
+    {% if ciclo.decisiones %}
+    <div>
+      <div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold mb-1">Decisiones por nombre de esta sesión</div>
+      {% for d in ciclo.decisiones %}
+        <span class="inline-block mr-2 mb-1 text-xs rounded px-2 py-0.5 {{ 'bg-emerald-50 text-emerald-800 border border-emerald-200' if d.ejecutada else 'bg-slate-100 text-slate-500 border border-slate-200' }}">
+          {{ d.ticker }} · {{ d.accion }}{% if d.peso %} {{ '%.1f' % (100 * d.peso) }}%{% endif %}
+          · {{ 'ejecutada' if d.ejecutada else 'NO ejecutada' }}{% if d.fuera_de_zona %} · fuera de zona{% endif %}</span>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="text-xs text-slate-600 space-y-0.5">
+      {% if ciclo.bloqueadas %}<div><b>Bloqueadas por el gate:</b> {{ ciclo.bloqueadas | join(', ') }} (el PM las quería; el IPS/candado no las autorizó)</div>{% endif %}
+      {% if ciclo.demoradas %}<div><b>Demoradas por el Auditor:</b> {{ ciclo.demoradas | join(', ') }} (1 ciclo)</div>{% endif %}
+      {% if ciclo.restricciones %}<div><b>Restricciones del IPS activas:</b> {{ ciclo.restricciones | join(' · ') }}</div>{% endif %}
+      {% if ciclo.deeps_pedidos %}<div><b>Deeps pedidos:</b> {{ ciclo.deeps_pedidos | join(', ') }}</div>{% endif %}
+    </div>
+
+    {% if ciclo.razon_timing %}
+    <details {% if abierto %}open{% endif %} class="border-t border-slate-100 pt-2">
+      <summary class="cursor-pointer text-[11px] uppercase tracking-widest text-navy-700 font-semibold">Razonamiento del PM (incluye la justificación de la caja)</summary>
+      <pre class="mt-2 font-sans text-xs leading-relaxed text-slate-700 whitespace-pre-wrap">{{ ciclo.razon_timing }}</pre>
+    </details>
+    {% endif %}
+
+    {% for titulo, lista in [('Auditoría inicial', ciclo.auditoria_inicial), ('Auditoría final (tras la respuesta del PM)', ciclo.auditoria_final)] %}
+      {% if lista %}
+      <details class="border-t border-slate-100 pt-2">
+        <summary class="cursor-pointer text-[11px] uppercase tracking-widest text-navy-700 font-semibold">{{ titulo }} · {{ lista | length }} objeción(es)</summary>
+        <div class="mt-2 space-y-2">
+        {% for o in lista %}
+          <div class="text-xs text-slate-700 border-l-2 {{ 'border-rose-400' if o.severidad in ('alta','critica') else ('border-amber-400' if o.severidad == 'media' else 'border-slate-300') }} pl-3">
+            <div class="text-[10px] uppercase tracking-wide text-slate-500 font-semibold">{{ o.tipo }} · {{ o.severidad }}{% if o.ticker %} · {{ o.ticker }}{% else %} · cartera{% endif %}</div>
+            {{ o.detalle }}
+          </div>
+        {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+    {% endfor %}
+  </div>
+</div>
+{% endif %}

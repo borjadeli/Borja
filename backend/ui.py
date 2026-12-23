@@ -16,9 +16,7 @@ from backend.database import session_scope
 from backend.models import (
     DispatchLog,
     EstadoAprobacion,
-    EstadoEvento,
     EstadoFicha,
-    Evento,
     Ficha,
     Macro,
     PortfolioSnapshot,
@@ -40,12 +38,27 @@ VERSION = "0.5.0"
 def _common_context(request: Request, active: str = "") -> dict:
     """Contexto compartido por todas las páginas (sidebar info, macro, etc)."""
     from backend import panic
-    with session_scope() as s:
-        macro = s.query(Macro).filter_by(activa=True).first()
-        macro_version = macro.version if macro else None
-        macro_fase = macro.fase_actual if macro else None
-        macro_postura = macro.postura_capital if macro else None
-        eventos_pend = s.query(Evento).filter_by(estado=EstadoEvento.PENDIENTE.value).count()
+    # v2 (revisión de pantallas 2026-12-22): la barra lateral mostraba la Macro v1 (tabla congelada, que v2 no usa)
+    # y el contador de eventos contaba la tabla `Evento` v1 (siempre 0). Ahora: estado del pipeline (el
+    # dead-man's-switch que gobierna el candado) + eventos del ledger v2 pendientes de evaluar.
+    eventos_pend = 0
+    try:
+        from backend.agentes.evento_ledger import EventoLedger
+        eventos_pend = len(EventoLedger().pendientes())
+    except Exception:  # noqa: BLE001 — la barra lateral nunca tumba una página
+        pass
+    pipeline = []
+    try:
+        from backend.agentes.pipeline_estado import DEAD_MAN_HORAS, PipelineEstado
+        pe = PipelineEstado()
+        ahora = utcnow().replace(tzinfo=None)
+        for etapa, label in (("poller", "Poller"), ("ciclo_diario", "Ciclo diario")):
+            u = pe.ultimo(etapa)
+            horas = ((ahora - u.replace(tzinfo=None)).total_seconds() / 3600) if u else None
+            pipeline.append({"label": label, "cuando": u.strftime("%d-%m %H:%M") if u else "nunca",
+                             "horas": horas, "fresco": horas is not None and horas <= DEAD_MAN_HORAS})
+    except Exception:  # noqa: BLE001
+        pass
 
     panic_estado = panic.estado()
 
@@ -53,9 +66,7 @@ def _common_context(request: Request, active: str = "") -> dict:
         "request": request,
         "version": VERSION,
         "active": active,
-        "macro_version": macro_version,
-        "macro_fase": macro_fase,
-        "macro_postura": macro_postura,
+        "pipeline": pipeline,
         "eventos_pendientes": eventos_pend,
         "estado_sistema": "pausado" if panic_estado["sistema_pausado"] else "ok",
         "panic": panic_estado,
@@ -66,54 +77,57 @@ def _common_context(request: Request, active: str = "") -> dict:
 
 @router.get("/", response_class=HTMLResponse)
 def home_nucleo(request: Request):
-    """Inicio — overview del sistema ACTUAL (comité PM-IA v2): cartera + discovery + presupuesto + universo,
-    en una pantalla, con enlaces a cada sección. Cada bloque es best-effort (nunca tumba el home)."""
+    """Inicio — overview del sistema ACTUAL: cartera (en USD) + último ciclo del PM + fichas/candado + cola de deeps +
+    presupuesto. Cada bloque es best-effort (nunca tumba el home). Revisión 2026-12-22: el bloque Discovery leía la
+    cola del agente del 4-nov (congelada) → ahora la Research Queue; la cartera valúa en USD (antes CSU.TO en CAD)."""
+    from backend import ui_v2
     ctx = _common_context(request, active="home")
-    equity = caja = 0.0
-    n_pos = 0
+    equity = caja = realized = 0.0
+    n_pos, n_fills = 0, 0
     pos_top: list[dict] = []
     try:
         from backend.agentes.datos_reales import abrir_paper
-        from backend.ledger import core
-        from backend.services.market_data import get_price_snapshot
+        from backend.ledger.models import NxFill
         s = abrir_paper()
         try:
-            base = core.proyectar(s)
-            precios: dict[str, float] = {}
-            for tk in base["posiciones"]:
-                try:
-                    snap = get_price_snapshot(tk)
-                    if snap and snap.precio_actual:
-                        precios[tk] = snap.precio_actual
-                except Exception:  # noqa: BLE001
-                    pass
-            est = core.proyectar(s, precios)
-            equity, caja = est["equity"], est["caja"]
-            pos = [{"ticker": tk, "mv": p.shares * precios.get(tk, 0.0)}
-                   for tk, p in est["posiciones"].items() if p.shares > 0]
-            pos.sort(key=lambda r: -r["mv"])
-            n_pos, pos_top = len(pos), pos[:5]
+            v = ui_v2.valuar_paper(s)
+            equity, caja, realized = v["equity"], v["caja"], v["realized_pnl"]
+            n_pos, pos_top = len(v["posiciones"]), v["posiciones"][:5]
+            n_fills = s.query(NxFill).count()
         finally:
             s.close()
     except Exception:  # noqa: BLE001
         pass
 
-    disc = {"propuestas": 0, "al_universo": 0, "analizadas": 0, "conviccion_alta": 0}
+    ciclo = None
     try:
-        from backend.agentes.descubrimiento import ColaPropuestas
-        from backend.agentes.discovery_hitrate import embudo_discovery
-        from backend.agentes.orquestador import CacheDossiers, _CACHE_PATH
-        from backend.ledger.models import NxEmpresa
-        with session_scope() as s2:
-            uni = {e.ticker.upper(): e.estado
-                   for e in s2.query(NxEmpresa).filter(NxEmpresa.fuente_ingreso == "discovery").all()}
-        cache = CacheDossiers(path=_CACHE_PATH)
-        disc = embudo_discovery(propuestas=ColaPropuestas()._estado_actual(), universo_estado=uni,
-                                dossier_fn=lambda tk: (cache.ultimo(tk).dossier if cache.ultimo(tk) else None))["funnel"]
+        from backend.agentes.ledger_decisiones import LedgerDecisiones
+        ciclo = ui_v2.ultimo_ciclo(LedgerDecisiones())
     except Exception:  # noqa: BLE001
         pass
 
-    mes_actual, tope, n_universo = 0.0, 40.0, 0
+    fichas = {"n": 0, "vigentes": 0, "en_revision": [], "comprables": []}
+    try:
+        from backend.agentes.ficha_store import StoreFichas
+        fs = StoreFichas().todos()
+        fichas = {
+            "n": len(fs), "vigentes": sum(1 for f in fs.values() if f.estado == "VIGENTE"),
+            "en_revision": sorted(tk for tk, f in fs.items() if f.estado == "EN_REVISION"),
+            "comprables": sorted(tk for tk, f in fs.items()
+                                 if f.estado == "VIGENTE" and getattr(getattr(f, "latido", None), "zona", None) == "COMPRA"
+                                 and not getattr(f, "datos_conflicted", False)),
+        }
+    except Exception:  # noqa: BLE001
+        pass
+
+    cola = {"n_pendientes": 0, "n_hechos_7d": 0, "por_prioridad": {}}
+    try:
+        from backend.agentes.research_queue import ResearchQueue
+        cola = ui_v2.cola_deeps(ResearchQueue()._reqs)
+    except Exception:  # noqa: BLE001
+        pass
+
+    mes_actual, tope, n_universo, deeps_via = 0.0, 0.0, 0, None
     try:
         from sqlalchemy import func
         from backend.agentes.ips import IPS
@@ -125,63 +139,49 @@ def home_nucleo(request: Request):
             mes_actual = s3.query(func.coalesce(func.sum(LLMCall.cost_usd), 0.0)).filter(
                 LLMCall.timestamp >= inicio_mes).scalar() or 0.0
             n_universo = len(tickers_universo(s3))
-        tope = float(IPS.cargar().cfg.get("presupuesto_usd_mes", 40.0))
+        cfg = IPS.cargar().cfg
+        tope = float(cfg.get("presupuesto_usd_mes", 0.0))
+        deeps_via = cfg.get("deeps_via")
     except Exception:  # noqa: BLE001
         pass
 
     ctx.update({
-        "equity": equity, "caja": caja, "n_pos": n_pos, "pos_top": pos_top,
-        "disc": disc, "mes_actual": round(mes_actual, 2), "tope": tope,
+        "equity": equity, "caja": caja, "realized": realized, "n_pos": n_pos, "n_fills": n_fills, "pos_top": pos_top,
+        "ciclo": ciclo, "fichas": fichas, "cola": cola, "deeps_via": deeps_via,
+        "mes_actual": round(mes_actual, 2), "tope": tope,
         "pct_presupuesto": round(100 * mes_actual / tope, 0) if tope else 0, "n_universo": n_universo,
     })
-    return templates.TemplateResponse("home.html", ctx)
+    return templates.TemplateResponse("inicio.html", ctx)
 
 
 @router.get("/cartera", response_class=HTMLResponse)
 def cartera_view(request: Request):
-    """Cartera del paper v2 — el ledger FIEL (SQLite nx_*), valuado a mercado. Es la cartera REAL del comité
-    PM-IA (donde el PM abre/cierra posiciones), NO el libro.json viejo que muestra el home."""
+    """Cartera del paper v2 — el ledger FIEL (SQLite nx_*), valuado a mercado EN USD (mismo borde FX que paper_pm).
+    Muestra además la decisión de cartera del último ciclo: la caja se justifica igual que una compra (B5)."""
+    from backend import ui_v2
     from backend.agentes.datos_reales import abrir_paper
-    from backend.ledger import core
     from backend.ledger.models import NxFill
-    from backend.services.market_data import get_price_snapshot
     ctx = _common_context(request, active="cartera")
     s = abrir_paper()                                             # el ledger fiel del paper v2 (data/paper_v2.db)
     try:
-        base = core.proyectar(s)                                  # shares (sin valuar) para saber qué pedir
-        precios: dict[str, float] = {}
-        for tk in base["posiciones"]:
-            try:
-                snap = get_price_snapshot(tk)
-                if snap and snap.precio_actual:
-                    precios[tk] = snap.precio_actual
-            except Exception:  # noqa: BLE001 — un ticker sin precio no debe tumbar la vista
-                pass
-        est = core.proyectar(s, precios)
-        equity = est["equity"]
-        posiciones = []
-        for tk, p in est["posiciones"].items():
-            if p.shares <= 0:
-                continue
-            precio = precios.get(tk)
-            avg = p.costo_promedio
-            mv = p.shares * precio if precio else 0.0
-            posiciones.append({
-                "ticker": tk, "shares": p.shares, "avg": avg, "precio": precio, "mv": mv,
-                "peso": (mv / equity) if equity else 0.0,
-                "upnl": (precio - avg) * p.shares if precio else None,
-                "upnl_pct": (precio / avg - 1) if (precio and avg) else None,
-            })
-        posiciones.sort(key=lambda r: -r["mv"])
+        v = ui_v2.valuar_paper(s)
+        n_fills = s.query(NxFill).count()
         fills = [{"fecha": f.fecha_fill, "ticker": f.ticker, "lado": f.lado, "shares": f.shares,
-                  "precio": f.precio, "nota": f.nota}
+                  "precio": f.precio, "nota": f.nota, "moneda": getattr(f, "moneda", None),
+                  "precio_nativo": getattr(f, "precio_nativo", None)}
                  for f in s.query(NxFill).order_by(NxFill.id.desc()).limit(15).all()]
     finally:
         s.close()
+    ciclo = None
+    try:
+        from backend.agentes.ledger_decisiones import LedgerDecisiones
+        ciclo = ui_v2.ultimo_ciclo(LedgerDecisiones())
+    except Exception:  # noqa: BLE001
+        pass
     ctx.update({
-        "equity": equity, "caja": est["caja"], "valor_pos": est["valor_posiciones"],
-        "realized": est["realized_pnl"], "posiciones": posiciones, "fills": fills,
-        "n_pos": len(posiciones), "sin_precio": [r["ticker"] for r in posiciones if r["precio"] is None],
+        "equity": v["equity"], "caja": v["caja"], "valor_pos": v["valor_posiciones"],
+        "realized": v["realized_pnl"], "posiciones": v["posiciones"], "fills": fills, "n_fills": n_fills,
+        "n_pos": len(v["posiciones"]), "sin_precio": v["sin_precio"], "ciclo": ciclo,
     })
     return templates.TemplateResponse("cartera.html", ctx)
 
@@ -208,9 +208,54 @@ def descubrimiento_view(request: Request):
 
     emp = embudo_discovery(propuestas=ColaPropuestas()._estado_actual(), universo_estado=uni, dossier_fn=_dossier)
     nod = embudo_nodos(ColaNodos()._estado_actual())
-    ctx.update({"funnel": emp["funnel"], "filas": emp["filas"], "nodos": nod,
-                "n_cuellos": len(list(territorios_activos())) + len(BRUJULA_WATCHLIST)})
-    return templates.TemplateResponse("descubrimiento.html", ctx)
+    # Fecha de la última corrida del agente de propuestas (hoy congelado: la vista lo presenta como histórico).
+    agente_fecha = None
+    try:
+        from datetime import datetime as _dt
+        pp = Path(ColaPropuestas().path)
+        agente_fecha = _dt.utcfromtimestamp(pp.stat().st_mtime).strftime("%Y-%m-%d") if pp.exists() else None
+    except Exception:  # noqa: BLE001
+        pass
+
+    # Revisión 2026-12-22: las fuentes VIVAS del discovery (antes la vista solo mostraba el agente del 4-nov).
+    from backend import ui_v2
+    from backend.agentes.ficha_store import StoreFichas
+    from backend.agentes.research_queue import ResearchQueue
+    cola = ui_v2.cola_deeps(ResearchQueue()._reqs)
+    pend = {r["ticker"].upper() for r in cola["pendientes"]} | {r["ticker"].upper() for r in cola["corriendo"]}
+    radar, radar_asof, radar_n = [], None, 0
+    try:
+        from backend.agentes.radar_store import cargar_radar
+        filas_radar, radar_asof = cargar_radar()
+        radar_n = len(filas_radar)
+        _mn = _mx = None
+        try:
+            from backend.agentes.ips import IPS
+            _c = IPS.cargar().cfg
+            _mn, _mx = _c.get("market_cap_min_usd"), _c.get("market_cap_max_usd")
+        except Exception:  # noqa: BLE001
+            pass
+        radar = ui_v2.radar_top(filas_radar, fichas=StoreFichas().todos(), pendientes=pend,
+                                mcap_min=_mn, mcap_max=_mx)
+    except Exception:  # noqa: BLE001
+        pass
+    inbox = None
+    try:
+        from backend.agentes.inbox_discovery import leads_pendientes, leer_menciones
+        inbox = ui_v2.inbox_resumen(leer_menciones(), leads_pendientes())
+    except Exception:  # noqa: BLE001
+        pass
+    deeps_via = None
+    try:
+        from backend.agentes.ips import IPS
+        deeps_via = IPS.cargar().cfg.get("deeps_via")
+    except Exception:  # noqa: BLE001
+        pass
+    ctx.update({"funnel": emp["funnel"], "filas": emp["filas"], "nodos": nod, "agente_fecha": agente_fecha,
+                "n_cuellos": len(list(territorios_activos())) + len(BRUJULA_WATCHLIST),
+                "cola": cola, "radar": radar, "radar_asof": radar_asof, "radar_n": radar_n, "inbox": inbox,
+                "deeps_via": deeps_via})
+    return templates.TemplateResponse("descubrimiento_v2.html", ctx)
 
 
 @router.get("/hoja", response_class=HTMLResponse)
@@ -278,7 +323,10 @@ def pm_view(request: Request):
             "pm_accion": getattr(dec, "accion", None),
             "pm_peso": getattr(dec, "peso_resultante", None),
             "pm_ciclo": (dec.ciclo if dec else None),
+            "pm_ts": (dec.ts.strftime("%H:%M UTC") if dec else None),
             "pm_tesis": getattr(dec, "tesis", None),
+            # revisión 2026-12-22: una intención bloqueada/demorada NO es una operación (antes se veía igual)
+            "pm_ejecutada": (bool(getattr(dec, "ejecutada", True)) if dec else None),
         })
     decisiones.sort(key=lambda r: (r["conviccion"] is None, -(r["conviccion"] or 0.0)))
     # Digest semanal advisory (el resumen que se mailea los lunes): el más reciente de data/digests/.
@@ -292,8 +340,20 @@ def pm_view(request: Request):
             digest_fecha = ultimo.stem.replace("digest_", "")
     except Exception:  # noqa: BLE001 — el digest es informativo, no debe tumbar la vista
         digest_texto = None
-    ctx.update({"decisiones": decisiones, "n": len(decisiones),
-                "digest_texto": digest_texto, "digest_fecha": digest_fecha})
+    ciclo = None
+    try:
+        from backend import ui_v2
+        ciclo = ui_v2.ultimo_ciclo(LedgerDecisiones())
+    except Exception:  # noqa: BLE001
+        pass
+    # el digest es una FOTO del ciclo semanal (se escribe los lunes): se muestra plegado y con su ciclo a la vista
+    digest_ciclo = None
+    if digest_texto:
+        import re as _re
+        m = _re.search(r"ciclo (\d{4}-\d{2}-\d{2})", digest_texto)
+        digest_ciclo = m.group(1) if m else None
+    ctx.update({"decisiones": decisiones, "n": len(decisiones), "ciclo": ciclo,
+                "digest_texto": digest_texto, "digest_fecha": digest_fecha, "digest_ciclo": digest_ciclo})
     return templates.TemplateResponse("pm.html", ctx)
 
 
@@ -520,43 +580,31 @@ def sectores_view(request: Request):
 
 
 @router.get("/eventos", response_class=HTMLResponse)
-def eventos_view(request: Request, estado: str = "pendiente", tipo: str = "", ticker: str = ""):
-    # v2: los eventos vienen del log del poller (data/eventos_v2.jsonl), no de la tabla `Evento` v1 (congelada).
+def eventos_view(request: Request, evaluacion: str = "", tipo: str = "", ticker: str = "", estado: str = ""):
+    """Eventos v2: el log del poller (EDGAR + prensa, `data/eventos_v2.jsonl`) cruzado con la evaluación del ledger de
+    eventos (`data/eventos_universo.jsonl`) y con el estado HOY de la ficha. Revisión 2026-12-22: la fuente decía
+    siempre EDGAR, el estado siempre 'pendiente' (los filtros no filtraban) y los botones apuntaban a rutas v1 que ya
+    no existen (o a la tabla `Evento` v1 por número de fila). `estado` queda como alias viejo de `evaluacion`."""
+    from backend import ui_v2
+    from backend.agentes.evento_ledger import EventoLedger
     from backend.agentes.eventos_log import leer as leer_eventos
+    from backend.agentes.ficha_store import StoreFichas
 
-    _TIER_N = {"DURO": 1, "REVISION": 2, "DILUCION": 2, "TRIAGE": 3}  # el template colorea por entero
-    regs = leer_eventos(limit=200)
-    if tipo:
-        regs = [r for r in regs if r.get("tipo") == tipo]
-    if ticker:
-        regs = [r for r in regs if (r.get("ticker") or "").upper() == ticker.upper()]
-    regs = regs[:100]
-
-    def _desc(r: dict) -> str:
-        items = ", ".join(r.get("items") or [])
-        partes = [p for p in (r.get("nota") or "", f"items {items}" if items else "") if p]
-        return " · ".join(partes) or r.get("tipo", "")
-
-    eventos_data = [
-        {
-            "id": i, "ticker": r.get("ticker"), "tipo": r.get("tipo"),
-            "descripcion": _desc(r), "fuente": "EDGAR",
-            "tier": _TIER_N.get(r.get("tier"), 3), "estado": "pendiente",
-            "timestamp": (r.get("ts") or "")[:16].replace("T", " "),
-            "cooldown_hasta": None, "metadata": {"es_salida": r.get("es_salida", False), "fecha_filing": r.get("fecha")},
-        }
-        for i, r in enumerate(regs)
-    ]
-    tipos_evento = sorted({r.get("tipo") for r in leer_eventos(limit=500) if r.get("tipo")})
-
+    evaluacion = evaluacion or ("" if estado in ("", "pendiente") else estado)
+    regs = leer_eventos(limit=None)
+    led = EventoLedger()
+    from backend.agentes.noticias_monitor import cargar_revisadas
+    filas = ui_v2.filas_eventos(regs, list(led._por_clave.values()), StoreFichas().todos(),
+                                tipo=tipo, ticker=ticker, evaluacion=evaluacion, revisadas=cargar_revisadas())
+    tipos_evento = sorted({r.get("tipo") for r in regs if r.get("tipo")})
     ctx = _common_context(request, active="eventos")
     ctx.update({
-        "eventos": eventos_data,
-        "dispatch_log": [],
-        "filtros": {"estado": estado, "tipo": tipo, "ticker": ticker},
+        "eventos": filas, "n_total": len(regs),
+        "filtros": {"evaluacion": evaluacion, "tipo": tipo, "ticker": ticker},
         "tipos_evento": tipos_evento,
+        "n_pendientes_eval": len(led.pendientes()),
     })
-    return templates.TemplateResponse("eventos.html", ctx)
+    return templates.TemplateResponse("eventos_v2.html", ctx)
 
 
 # ---------- Discovery ----------
@@ -612,11 +660,33 @@ def costos_view(request: Request):
             for l in recientes
         ]
 
+    deeps_via = None
     try:
         from backend.agentes.ips import IPS
-        presupuesto_mes = float(IPS.cargar().cfg.get("presupuesto_usd_mes", 40.0))
+        _cfg = IPS.cargar().cfg
+        presupuesto_mes = float(_cfg.get("presupuesto_usd_mes", 40.0))
+        deeps_via = _cfg.get("deeps_via")
     except Exception:  # noqa: BLE001
         presupuesto_mes = 40.0
+
+    # Revisión 2026-12-22: desde el 21-12 los deeps van por GOTEO (plan flat, $0 medido) → no aparecen en llm_calls.
+    # Sin esto la vista sugería que el Analista dejó de trabajar. Se cuentan desde la Research Queue.
+    goteo = {"mes": 0, "d30": 0, "api_mes": 0, "api_mes_usd": 0.0}
+    try:
+        from backend.agentes.research_queue import ResearchQueue
+        _ini_mes, _c30 = inicio_mes.isoformat(), cutoff_30.isoformat()
+        for r in ResearchQueue()._reqs:
+            if r.estado != "HECHO" or not r.terminado:
+                continue
+            es_goteo = (r.resultado or {}).get("modo") == "goteo" or (r.costo_usd or 0) == 0
+            if es_goteo:
+                goteo["mes"] += r.terminado >= _ini_mes
+                goteo["d30"] += r.terminado >= _c30
+            elif r.terminado >= _ini_mes:
+                goteo["api_mes"] += 1
+                goteo["api_mes_usd"] += r.costo_usd or 0.0
+    except Exception:  # noqa: BLE001
+        pass
 
     ctx = _common_context(request, active="costos")
     ctx.update({
@@ -632,8 +702,9 @@ def costos_view(request: Request):
             for r in por_agente
         ],
         "recientes": recientes_data,
+        "goteo": goteo, "deeps_via": deeps_via,
     })
-    return templates.TemplateResponse("costos.html", ctx)
+    return templates.TemplateResponse("costos_v2.html", ctx)
 
 
 @router.get("/rediseno", response_class=HTMLResponse)

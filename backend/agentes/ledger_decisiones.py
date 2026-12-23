@@ -259,6 +259,10 @@ class LedgerDecisiones:
         cs = [e for e in self._eventos() if e.get("tipo") == "cartera"]
         return RegistroCartera.model_validate(cs[-1]) if cs else None
 
+    def carteras(self) -> list[RegistroCartera]:
+        """Todas las decisiones de cartera, en orden de append (viejo→nuevo). Lectura para el dashboard."""
+        return [RegistroCartera.model_validate(e) for e in self._eventos() if e.get("tipo") == "cartera"]
+
     def resolver_falsador(self, decision_id: str, estado: EstadoFalsador, *, nota: str | None = None) -> None:
         self._append(ResolucionFalsador(decision_id=decision_id, estado=estado, nota=nota))
 

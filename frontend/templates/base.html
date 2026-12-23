@@ -93,9 +93,17 @@
       <div id="restart-state" class="text-[10px] text-slate-400 mt-2 text-center"></div>
     </div>
 
-    <div class="px-5 py-4 border-t border-navy-700 text-[11px] text-slate-400">
-      <div class="mb-1">{{ macro_version or 'sin macro' }}</div>
-      <div class="text-slate-500">{{ macro_fase or '-' }} · {{ macro_postura or '-' }}</div>
+    <div class="px-5 py-4 border-t border-navy-700 text-[11px] text-slate-400"
+         title="Dead-man's-switch: si el poller no corre en 26h, el candado no confía en ninguna vigencia y no se compra.">
+      <div class="mb-1 uppercase tracking-widest text-[10px] text-slate-500">Pipeline</div>
+      {% for e in pipeline or [] %}
+        <div class="flex items-center gap-2">
+          <span class="w-1.5 h-1.5 rounded-full {{ 'bg-emerald-400' if e.fresco else 'bg-rose-500' }}"></span>
+          <span class="flex-1">{{ e.label }}</span><span class="font-mono text-slate-500">{{ e.cuando }}</span>
+        </div>
+      {% else %}
+        <div class="text-slate-500">sin estado</div>
+      {% endfor %}
     </div>
   </aside>
 
@@ -114,20 +122,10 @@
     </div>
     {% endif %}
     {% if panic and panic.modo_paper_trading %}
-    <div class="{% if panic.auto_aprobar_paper %}bg-indigo-600{% else %}bg-amber-500{% endif %} text-white px-8 py-2 flex items-center gap-3 text-sm">
+    <div class="bg-indigo-600 text-white px-8 py-2 flex items-center gap-3 text-sm">
       <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
       <span class="font-semibold">PAPER TRADING</span>
-      <span class="opacity-90">Capital virtual ${{ '{:,.0f}'.format(panic.capital_total_usd or 0) }}</span>
-      {% if panic.auto_aprobar_paper %}
-        <span class="px-2 py-0.5 bg-white text-indigo-700 rounded text-xs font-bold">AUTO-APROBACIÓN ACTIVA</span>
-        <form hx-post="/api/config/auto-aprobar?activo=false" hx-swap="none" hx-on::after-request="location.reload()" class="ml-auto">
-          <button class="text-xs bg-white/20 hover:bg-white/30 px-3 py-0.5 rounded">Desactivar auto</button>
-        </form>
-      {% else %}
-        <form hx-post="/api/config/auto-aprobar?activo=true" hx-swap="none" hx-on::after-request="location.reload()" class="ml-auto">
-          <button class="text-xs bg-white/20 hover:bg-white/30 px-3 py-0.5 rounded">Activar auto-aprobación</button>
-        </form>
-      {% endif %}
+      <span class="opacity-90">el PM opera solo el paper (capital simulado) · en real es advisory: ejecutás vos</span>
     </div>
     {% endif %}
     <header class="bg-white border-b border-slate-200 px-8 py-3 flex items-center gap-4">

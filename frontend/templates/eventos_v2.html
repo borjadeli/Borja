@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+
+{% block heading %}Eventos · monitoreo{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+
+  <div class="bb-card px-5 py-3 text-xs text-slate-600 leading-relaxed">
+    El <b>poller</b> corre cada hora: filings de EDGAR (8-K, 10-Q, 424B5…) y prensa por RSS de las fichas vigiladas.
+    Solo el <b>tier A</b> catastrófico (quiebra, restatement) ejecuta una salida. Todo lo demás <b>abre una revisión</b>:
+    la ficha pasa a EN_REVISION o el evento entra a la cola de deeps, y decide el PM.
+    La columna <b>Evaluación</b> muestra si el evaluador de eventos ya leyó el filing y qué concluyó.
+    {% if n_pendientes_eval %}<span class="text-amber-700 font-semibold">· {{ n_pendientes_eval }} sin evaluar.</span>{% endif %}
+  </div>
+
+  <div class="bb-card">
+    <form method="get" class="px-5 py-3 border-b border-slate-200 flex gap-3 items-center flex-wrap">
+      <select name="evaluacion" class="bb-input">
+        <option value="">Toda evaluación</option>
+        <option value="pendiente" {% if filtros.evaluacion == 'pendiente' %}selected{% endif %}>Pendientes de evaluar</option>
+        <option value="evaluado" {% if filtros.evaluacion == 'evaluado' %}selected{% endif %}>Evaluados</option>
+        <option value="sin_ledger" {% if filtros.evaluacion == 'sin_ledger' %}selected{% endif %}>Sin evaluación (prensa / otros)</option>
+      </select>
+      <select name="tipo" class="bb-input">
+        <option value="">Todos los tipos</option>
+        {% for t in tipos_evento %}
+          <option value="{{ t }}" {% if filtros.tipo == t %}selected{% endif %}>{{ t }}</option>
+        {% endfor %}
+      </select>
+      <input name="ticker" value="{{ filtros.ticker }}" placeholder="Ticker…" class="bb-input font-mono uppercase">
+      <button class="bb-btn bb-btn-primary">Filtrar</button>
+      <div class="flex-1"></div>
+      <span class="text-[11px] text-slate-500">{{ eventos | length }} mostrados · {{ n_total }} en el log</span>
+    </form>
+
+    {% if eventos %}
+    <table class="bb-table">
+      <thead><tr>
+        <th>Detectado</th><th>Ticker</th><th>Tipo</th><th>Efecto</th><th>Evaluación</th>
+        <th>Ficha hoy</th><th>Descripción</th><th>Fuente</th>
+      </tr></thead>
+      <tbody>
+      {% for e in eventos %}
+        <tr>
+          <td class="font-mono-tight text-[11px] text-slate-500 whitespace-nowrap">{{ e.timestamp }}
+            {% if e.fecha %}<div class="text-[10px] text-slate-400">fecha {{ e.fecha }}</div>{% endif %}</td>
+          <td><a href="/universo?q={{ e.ticker }}" class="font-mono-tight font-bold">{{ e.ticker }}</a></td>
+          <td><span class="badge bg-slate-100 text-slate-700 border-slate-300">{{ e.tipo }}</span></td>
+          <td><span class="badge {% if e.tier == 1 %}bg-rose-50 text-rose-700 border-rose-400{% elif e.tier == 2 %}bg-amber-50 text-amber-700 border-amber-400{% else %}bg-slate-100 text-slate-600 border-slate-300{% endif %}">{{ e.efecto }}</span></td>
+          <td class="text-xs" {% if e.que_cambio %}title="{{ e.que_cambio }}"{% endif %}>
+            {% if e.evaluacion == 'evaluado' %}
+              <span class="badge bg-emerald-50 text-emerald-700 border-emerald-400">evaluado</span>
+              {% if e.consecuencia %}<div class="text-[10px] text-slate-500 mt-0.5">→ {{ e.consecuencia }}</div>{% endif %}
+            {% elif e.evaluacion == 'pendiente' %}
+              <span class="badge bg-amber-50 text-amber-700 border-amber-400">pendiente</span>
+            {% elif e.evaluacion == 'descartado' %}
+              <span class="badge bg-slate-100 text-slate-600 border-slate-300">descartado</span>
+            {% elif e.revisada %}
+              <span class="badge bg-slate-100 text-slate-600 border-slate-300" title="{{ e.revisada.motivo }}">revisada {{ e.revisada.fecha }}</span>
+              <div class="text-[10px] text-slate-500 mt-0.5">→ descartada, no reabre</div>
+            {% else %}<span class="text-slate-400">—</span>{% endif %}
+          </td>
+          <td class="text-[11px] whitespace-nowrap">
+            {% if e.ficha_hoy %}
+              <span class="{{ 'text-amber-700 font-semibold' if 'EN_REVISION' in e.ficha_hoy else 'text-slate-600' }}">{{ e.ficha_hoy }}</span>
+            {% else %}<span class="text-slate-400">sin ficha</span>{% endif %}
+          </td>
+          <td class="text-xs text-slate-700 max-w-md">
+            {% if e.url %}<a href="{{ e.url }}" target="_blank" rel="noopener" class="hover:underline">{{ e.nota[:140] }}</a>{% else %}{{ e.nota[:140] }}{% endif %}
+            {% if e.items_txt %}<div class="text-[10px] text-slate-400">items {{ e.items_txt }}</div>{% endif %}
+            {% if e.keywords %}<div class="text-[10px] text-slate-400">palabra clave: {{ e.keywords }}</div>{% endif %}
+          </td>
+          <td class="text-[11px] text-slate-500 whitespace-nowrap">{{ e.fuente }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">Sin eventos para este filtro.</div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

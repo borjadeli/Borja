@@ -7,15 +7,19 @@
 
   <div class="bb-card px-5 py-3">
     <div class="text-sm text-slate-600">
-      <b>{{ n }}</b> nombre{{ 's' if n != 1 else '' }} con dossier verificado del comité (Analista · Bear ·
-      Verificador). Ordenados por convicción. El PM sizea bajo el IPS; el Auditor cuestiona.</div>
+      <b>{{ n }}</b> nombre{{ 's' if n != 1 else '' }} con dossier del Analista contrastado por el Verificador
+      (XBRL / fuente primaria). Ordenados por convicción. El PM sizea bajo el IPS; el Auditor cuestiona.
+      La etiqueta de cada nombre es la <b>última</b> decisión del PM sobre él: si dice <i>no ejecutada</i>, fue una
+      intención que el gate bloqueó o el Auditor demoró (o que el PM cambió después: ver el último ciclo).</div>
   </div>
 
+  {% with abierto = true %}{% include "_ciclo_pm.html" %}{% endwith %}
+
   {% if digest_texto %}
-  <details class="bb-card" open>
+  <details class="bb-card">
     <summary class="bb-card-header cursor-pointer flex items-center gap-3">
       <h3 class="flex-1">Digest semanal advisory{% if digest_fecha %} · {{ digest_fecha }}{% endif %}</h3>
-      <span class="text-[10px] uppercase tracking-wide text-slate-400">resumen del ciclo</span>
+      <span class="text-[10px] uppercase tracking-wide text-amber-700">foto del ciclo {{ digest_ciclo or '?' }} — puede no reflejar la cartera actual</span>
     </summary>
     <div class="px-5 py-4">
       <pre class="font-mono text-[11px] leading-relaxed text-slate-700 whitespace-pre-wrap">{{ digest_texto }}</pre>
@@ -34,6 +38,7 @@
         <span class="text-[11px] uppercase tracking-wide font-bold rounded px-2 py-0.5
           {{ 'bg-emerald-600 text-white' if ac in ('comprar','aumentar') else ('bg-navy-100 text-navy-800' if ac == 'mantener' else 'bg-slate-200 text-slate-700') }}">
           {{ d.pm_accion }}{% if d.pm_peso %} · {{ '%.1f%%' % (d.pm_peso * 100) }}{% endif %}</span>
+        {% if d.pm_ejecutada == false %}<span class="text-[10px] uppercase tracking-wide font-semibold rounded px-2 py-0.5 bg-amber-100 text-amber-800" title="intención del PM que no movió el libro (gate / Auditor / cambio posterior)">no ejecutada</span>{% endif %}
       {% endif %}
       {% if d.clasificacion %}<span class="text-[10px] uppercase tracking-wide font-semibold bg-slate-100 text-navy-800 rounded px-2 py-0.5">{{ d.clasificacion }}</span>{% endif %}
       {% if d.veredicto %}
@@ -47,7 +52,7 @@
     </div>
     <div class="px-5 py-4 space-y-3 text-sm">
       {% if d.pm_tesis %}<div class="bg-slate-50 border-l-2 border-navy-300 px-3 py-2 rounded-r">
-        <div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold mb-1">Decisión del PM{% if d.pm_ciclo %} · ciclo {{ d.pm_ciclo }}{% endif %}</div>
+        <div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold mb-1">Decisión del PM{% if d.pm_ciclo %} · ciclo {{ d.pm_ciclo }}{% endif %}{% if d.pm_ts %} · {{ d.pm_ts }}{% endif %}{% if d.pm_ejecutada == false %} · no ejecutada{% endif %}</div>
         <p class="text-slate-700 text-xs leading-relaxed">{{ d.pm_tesis }}</p></div>{% endif %}
       {% if d.negocio %}<p class="text-slate-700">{{ d.negocio }}</p>{% endif %}
       <div class="grid grid-cols-2 gap-4">

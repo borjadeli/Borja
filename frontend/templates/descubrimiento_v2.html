@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+
+{% block heading %}Discovery · motor de alpha{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+
+  <div class="grid grid-cols-4 gap-4">
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Cola de deeps</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ cola.n_pendientes }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">pendientes · P0 {{ cola.por_prioridad.P0 }} · P1 {{ cola.por_prioridad.P1 }} · P2 {{ cola.por_prioridad.P2 }}
+        {% if cola.n_corriendo %} · {{ cola.n_corriendo }} corriendo{% endif %}</div>
+    </div>
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Deeps hechos · 7 días</div>
+      <div class="font-serif text-4xl font-bold text-emerald-700 mt-2">{{ cola.n_hechos_7d }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">{{ cola.n_hechos }} en total{% if deeps_via %} · modo {{ deeps_via }}{% endif %}</div>
+    </div>
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Radar del universo</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ radar_n }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">nombres puntuados · al {{ radar_asof or '—' }}</div>
+    </div>
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Inbox X / Substack</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ inbox.n_leads if inbox else 0 }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">leads fuera del universo · {{ inbox.n_menciones if inbox else 0 }} menciones de nombres conocidos · último post {{ (inbox.ultima if inbox else None) or '—' }}</div>
+    </div>
+  </div>
+
+  <div class="bb-card">
+    <div class="bb-card-header"><h3>Cola de deeps (Research Queue)</h3>
+      <span class="text-[11px] text-slate-500">entrada única de deeps · la drena el {{ 'goteo (Claude Code, plan flat)' if deeps_via == 'goteo' else 'pipeline por API' }}</span></div>
+    {% if cola.corriendo or cola.pendientes %}
+    <div class="max-h-[28rem] overflow-auto">
+    <table class="bb-table">
+      <thead><tr><th>Ticker</th><th>Prioridad</th><th>Origen</th><th>Pedido</th><th>Motivo</th></tr></thead>
+      <tbody>
+      {% for r in cola.corriendo %}
+        <tr class="bg-indigo-50/40">
+          <td class="font-semibold text-navy-900">{{ r.ticker }}</td>
+          <td><span class="text-xs font-semibold text-indigo-700">corriendo</span></td>
+          <td class="text-xs text-slate-600">{{ r.origen }}</td>
+          <td class="font-mono text-[11px] text-slate-500">{{ r.pedido }}</td>
+          <td class="text-xs text-slate-600 max-w-xl truncate" title="{{ r.motivo }}">{{ r.motivo[:140] }}</td>
+        </tr>
+      {% endfor %}
+      {% for r in cola.pendientes %}
+        <tr>
+          <td class="font-semibold text-navy-900">{{ r.ticker }}</td>
+          <td><span class="text-xs font-semibold {{ 'text-rose-700' if r.prioridad == 'P0' else ('text-amber-700' if r.prioridad == 'P1' else 'text-slate-600') }}">{{ r.prioridad }}</span></td>
+          <td class="text-xs text-slate-600">{{ r.origen }}</td>
+          <td class="font-mono text-[11px] text-slate-500">{{ r.pedido }}</td>
+          <td class="text-xs text-slate-600 max-w-xl truncate" title="{{ r.motivo }}">{{ r.motivo[:140] }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">La cola está vacía.</div>
+    {% endif %}
+  </div>
+
+  <div class="bb-card">
+    <div class="bb-card-header"><h3>Últimos deeps terminados</h3></div>
+    {% if cola.hechos %}
+    <table class="bb-table">
+      <thead><tr><th>Ticker</th><th>Terminado (UTC)</th><th>Modo</th><th>Verificador</th><th>Ficha resultante</th><th class="text-right">Costo API</th></tr></thead>
+      <tbody>
+      {% for r in cola.hechos %}
+        <tr>
+          <td class="font-semibold text-navy-900"><a href="/universo?q={{ r.ticker }}" class="hover:underline">{{ r.ticker }}</a></td>
+          <td class="font-mono text-[11px] text-slate-500">{{ r.terminado }}</td>
+          <td class="text-xs text-slate-600">{{ r.modo or '—' }}</td>
+          <td class="text-xs">{% if r.veredicto %}<span class="font-semibold {{ 'text-emerald-700' if r.veredicto == 'pass' else ('text-amber-700' if r.veredicto == 'review' else 'text-rose-700') }}">{{ r.veredicto | upper }}</span>{% else %}—{% endif %}</td>
+          <td class="text-xs text-slate-700">{{ r.estado_ficha or '—' }}{% if r.zona %} · <b>{{ r.zona }}</b>{% endif %}</td>
+          <td class="text-right font-mono text-xs">{{ ('$%.2f' % r.costo) if r.costo else '$0' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">Todavía no terminó ningún deep.</div>
+    {% endif %}
+  </div>
+
+  <div class="bb-card">
+    <div class="bb-card-header"><h3>Radar del universo · top {{ radar | length }}</h3>
+      <span class="text-[11px] text-slate-500">barrido semanal sin LLM (brecha + momentum + calidad); es un dato para el PM, no una orden · al {{ radar_asof or '—' }}</span></div>
+    {% if radar %}
+    <table class="bb-table">
+      <thead><tr><th>Ticker</th><th class="text-right">Score</th><th class="text-right">V</th><th class="text-right">M</th>
+        <th class="text-right">Brecha g</th><th class="text-right">Crec. a/a</th><th class="text-right">EV/ventas</th>
+        <th class="text-right">Mkt cap</th><th>Ficha / cola</th></tr></thead>
+      <tbody>
+      {% for r in radar %}
+        <tr>
+          <td class="font-semibold text-navy-900">{{ r.ticker }}</td>
+          <td class="text-right font-mono">{{ '%.2f' % r.score }}</td>
+          <td class="text-right font-mono text-xs text-slate-500">{{ ('%.2f' % r.v) if r.v is not none else '—' }}</td>
+          <td class="text-right font-mono text-xs text-slate-500">{{ ('%.2f' % r.m) if r.m is not none else '—' }}</td>
+          <td class="text-right font-mono text-xs">{{ ('%+.0f%%' % (100 * r.brecha)) if r.brecha is not none else '—' }}</td>
+          <td class="text-right font-mono text-xs">{{ ('%+.0f%%' % (100 * r.crec)) if r.crec is not none else '—' }}</td>
+          <td class="text-right font-mono text-xs">{{ ('%.1fx' % r.ev_ventas) if r.ev_ventas is not none else '—' }}</td>
+          <td class="text-right font-mono text-xs {{ 'text-slate-400' if r.fuera_rango else '' }}" {% if r.fuera_rango %}title="fuera del rango de market cap del IPS"{% endif %}>{% if r.mcap %}{{ ('$%.1fB' % (r.mcap / 1e9)) if r.mcap >= 1e9 else ('$%.0fM' % (r.mcap / 1e6)) }}{% if r.fuera_rango %} ⨯{% endif %}{% else %}—{% endif %}</td>
+          <td class="text-xs">{% if r.ficha %}<span class="text-slate-700">{{ r.ficha }}</span>{% elif r.en_cola %}<span class="text-amber-700 font-semibold">en cola</span>{% else %}<span class="text-slate-400">sin ficha</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">Sin radar persistido (lo escribe la corrida semanal).</div>
+    {% endif %}
+  </div>
+
+  {% if inbox %}
+  <div class="grid grid-cols-2 gap-5">
+    <div class="bb-card">
+      <div class="bb-card-header"><h3>Leads del inbox</h3><span class="text-[11px] text-slate-500">nombres fuera del universo que soplaron las cuentas seguidas</span></div>
+      {% if inbox.leads %}
+      <table class="bb-table">
+        <thead><tr><th>Ticker</th><th class="text-right">Cuentas</th><th>Fuentes</th><th>Última</th></tr></thead>
+        <tbody>
+        {% for l in inbox.leads %}
+          <tr>
+            <td class="font-semibold text-navy-900">{{ l.ticker }}</td>
+            <td class="text-right font-mono">{{ l.n_fuentes }}</td>
+            <td class="text-xs text-slate-600">{{ l.fuentes | join(', ') }}</td>
+            <td class="font-mono text-[11px] text-slate-500">{{ l.ultima }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% else %}
+      <div class="px-5 py-8 text-center text-slate-400 text-sm">Sin leads nuevos.</div>
+      {% endif %}
+    </div>
+    <div class="bb-card">
+      <div class="bb-card-header"><h3>Posts recientes</h3><span class="text-[11px] text-slate-500">{{ inbox.n_posts }} leídos · {{ inbox.n_menciones }} menciones</span></div>
+      {% if inbox.posts %}
+      <div class="divide-y divide-slate-100">
+        {% for m in inbox.posts %}
+        <div class="px-5 py-2 text-xs">
+          <span class="font-mono text-slate-400">{{ m.fecha }}</span> · <b class="text-slate-600">{{ m.fuente }}</b> ·
+          {% if m.url %}<a href="{{ m.url }}" target="_blank" rel="noopener" class="text-navy-700 hover:underline">{{ m.titulo }}</a>{% else %}{{ m.titulo }}{% endif %}
+          {% if m.n_tickers %}<span class="text-slate-400"> · {{ m.n_tickers }} ticker(s)</span>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="px-5 py-8 text-center text-slate-400 text-sm">Sin posts.</div>
+      {% endif %}
+    </div>
+  </div>
+  {% endif %}
+
+  <details class="bb-card">
+    <summary class="bb-card-header cursor-pointer flex items-center gap-3">
+      <h3 class="flex-1">Agente de propuestas por cuellos · histórico</h3>
+      <span class="text-[10px] uppercase tracking-wide text-amber-700">sin corridas nuevas desde {{ agente_fecha or '—' }}</span>
+    </summary>
+    <div class="p-5 space-y-5">
+  <div class="grid grid-cols-5 gap-4">
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Propuestas</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ funnel.propuestas }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">empresas surgidas del agente</div>
+    </div>
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Al universo</div>
+      <div class="font-serif text-4xl font-bold text-emerald-700 mt-2">{{ funnel.al_universo }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">entraron por encaje en el mapa</div>
+    </div>
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Analizadas</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ funnel.analizadas }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">con dossier del comité</div>
+    </div>
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Convicción ≥0.6</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ funnel.conviccion_alta }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">candidatas fuertes</div>
+    </div>
+    <div class="bb-card px-5 py-4">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Mapa</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ n_cuellos }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">cuellos ({{ nodos.al_mapa }} descubiertos)</div>
+    </div>
+  </div>
+
+  <div class="bb-card">
+    <div class="bb-card-header"><h3>Empresas que propuso discovery</h3></div>
+    {% if filas %}
+    <div class="divide-y divide-slate-100">
+      {% for f in filas %}
+      <div class="px-5 py-4 space-y-2">
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="font-semibold text-navy-900">{{ f.ticker }}</span>
+          {% if f.market_cap %}<span class="font-mono text-[11px] text-slate-500">${{ '%.0f'|format(f.market_cap/1e6) }}M</span>
+          {% else %}<span class="text-[11px] text-amber-600">cap sin resolver</span>{% endif %}
+          {% if f.estado_cola == 'aprobada' %}<span class="text-xs font-semibold text-emerald-700">aprobada</span>
+          {% elif f.estado_cola == 'rechazada' %}<span class="text-xs text-rose-700">rechazada</span>
+          {% else %}<span class="text-xs text-slate-500">{{ f.estado_cola }}</span>{% endif %}
+          {% if f.en_universo %}<span class="text-xs font-semibold text-emerald-700">· universo: {{ f.estado_universo }}</span>{% endif %}
+          <span class="flex-1"></span>
+          {% if f.conviccion is not none %}<span class="font-mono text-sm text-navy-900">conv {{ '%.2f' % f.conviccion }}</span>{% endif %}
+          {% if f.clasificacion %}<span class="text-[10px] uppercase tracking-wide font-semibold bg-slate-100 text-navy-800 rounded px-2 py-0.5">{{ f.clasificacion }}</span>{% endif %}
+        </div>
+        <div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">{{ f.cuello }}</div>
+        {% if f.tesis_corta %}<p class="text-slate-700 text-sm leading-relaxed">{{ f.tesis_corta }}</p>{% endif %}
+        {% if f.por_que_ahora %}<p class="text-slate-600 text-xs leading-relaxed"><b class="text-slate-500">Por qué ahora:</b> {{ f.por_que_ahora }}</p>{% endif %}
+        {% if f.fuentes %}
+        <div class="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
+          {% for u in f.fuentes %}<a href="{{ u }}" target="_blank" rel="noopener" class="hover:text-navy-700 underline truncate max-w-xs">{{ u }}</a>{% endfor %}
+        </div>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-5 py-8 text-center text-slate-400 text-sm">
+      Todavía no hay propuestas. Corré <code class="font-mono text-xs">ops.cola_propuestas --barrer N</code>.</div>
+    {% endif %}
+  </div>
+
+  <div class="bb-card">
+    <div class="bb-card-header"><h3>Cuellos nuevos (write-back al mapa)</h3></div>
+    {% if nodos.detalle %}
+    <table class="bb-table">
+      <thead><tr><th>Cuello propuesto</th><th>Veredicto del curador</th></tr></thead>
+      <tbody>
+      {% for d in nodos.detalle %}
+        <tr>
+          <td class="text-navy-900">{{ d.nombre }}</td>
+          <td>{% if d.estado == 'aprobada' %}<span class="text-xs font-semibold text-emerald-700">al mapa</span>
+              {% elif d.estado == 'rechazada' %}<span class="text-xs text-rose-700">rechazado</span>
+              {% else %}<span class="text-xs text-slate-500">{{ d.estado }}</span>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <div class="px-5 py-6 text-center text-slate-400 text-sm">Sin cuellos nuevos propuestos todavía.</div>
+    {% endif %}
+  </div>
+
+    </div>
+  </details>
+
+  <p class="text-[11px] text-slate-400 px-1">
+    Por dónde entran nombres hoy: el <b>radar</b> semanal del universo, el <b>inbox</b> de cuentas seguidas, los pedidos
+    del <b>PM</b> (SOLICITAR_DEEP), los del <b>operador</b> (<code class="font-mono">ops.solicitar</code>) y las
+    <b>revalidaciones</b> por evento. Todo termina en la cola de deeps; el deep arma la ficha y el PM decide aguas abajo.</p>
+
+</div>
+{% endblock %}

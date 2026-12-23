@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+
+{% block heading %}BORJA · comité PM-IA{% endblock %}
+
+{% block content %}
+<div class="space-y-5">
+
+  <div class="grid grid-cols-4 gap-4">
+    <a href="/cartera" class="bb-card px-5 py-4 hover:shadow-md transition-shadow">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Equity · paper v2</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">${{ '{:,.0f}'.format(equity) }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">{{ n_pos }} posicion{{ 'es' if n_pos != 1 else '' }} · caja ${{ '{:,.0f}'.format(caja) }}
+        ({{ '%.0f' % (100 * caja / equity if equity else 0) }}%)</div>
+    </a>
+    <a href="/universo" class="bb-card px-5 py-4 hover:shadow-md transition-shadow">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Fichas vivas</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ fichas.vigentes }}<span class="text-lg text-slate-400 font-normal"> / {{ fichas.n }}</span></div>
+      <div class="text-[11px] text-slate-500 mt-1">vigentes / con ficha · universo {{ n_universo }}
+        {% if fichas.comprables %}<br><span class="text-emerald-700 font-semibold">zona COMPRA: {{ fichas.comprables | join(', ') }}</span>{% endif %}
+        {% if fichas.en_revision %}<br><span class="text-amber-700">en revisión: {{ fichas.en_revision | join(', ') }}</span>{% endif %}</div>
+    </a>
+    <a href="/descubrimiento" class="bb-card px-5 py-4 hover:shadow-md transition-shadow">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Cola de deeps</div>
+      <div class="font-serif text-4xl font-bold text-navy-900 mt-2">{{ cola.n_pendientes }}</div>
+      <div class="text-[11px] text-slate-500 mt-1">pendientes
+        {% if cola.por_prioridad %}(P0 {{ cola.por_prioridad.P0 }} · P1 {{ cola.por_prioridad.P1 }} · P2 {{ cola.por_prioridad.P2 }}){% endif %}
+        · {{ cola.n_hechos_7d }} hechos en 7 días{% if deeps_via %} · vía {{ deeps_via }}{% endif %}</div>
+    </a>
+    <a href="/costos" class="bb-card px-5 py-4 hover:shadow-md transition-shadow">
+      <div class="text-xs uppercase tracking-widest text-slate-500 font-semibold">Presupuesto API · mes</div>
+      <div class="font-serif text-4xl font-bold mt-2 {{ 'text-rose-700' if pct_presupuesto >= 90 else ('text-amber-600' if pct_presupuesto >= 75 else 'text-navy-900') }}">
+        ${{ '%.0f' % mes_actual }}<span class="text-lg text-slate-400 font-normal"> / ${{ '%.0f' % tope }}</span></div>
+      <div class="mt-2 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+        <div class="h-full {{ 'bg-rose-600' if pct_presupuesto >= 90 else ('bg-amber-500' if pct_presupuesto >= 75 else 'bg-emerald-600') }}"
+             style="width: {{ [pct_presupuesto, 100] | min }}%"></div>
+      </div>
+      <div class="text-[11px] text-slate-500 mt-1">{{ '%.0f' % pct_presupuesto }}% del tope{% if deeps_via == 'goteo' %} · deeps por goteo no suman{% endif %}</div>
+    </a>
+  </div>
+
+  <div class="grid grid-cols-2 gap-5">
+    <div class="bb-card">
+      <div class="bb-card-header"><h3>Último ciclo del PM</h3>
+        {% if ciclo %}<span class="text-[11px] text-slate-500">{{ ciclo.ts }}</span>{% endif %}</div>
+      {% if ciclo %}
+      <div class="px-5 py-4 text-sm space-y-2">
+        <div class="flex gap-6">
+          <div><div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">Caja</div>
+            <div class="font-mono text-navy-900">{{ '%.0f' % (100 * ciclo.caja_previa) }}% → <b>{{ '%.0f' % (100 * ciclo.caja_final) }}%</b></div></div>
+          <div class="flex-1"><div class="text-[11px] uppercase tracking-widest text-slate-500 font-semibold">Cartera autorizada</div>
+            <div class="font-mono text-navy-900">
+              {% for tk, w in ciclo.cartera_autorizada.items() %}{{ tk }} {{ '%.1f' % (100 * w) }}%{% if not loop.last %} · {% endif %}{% else %}100% caja{% endfor %}</div></div>
+        </div>
+        {% if ciclo.decisiones %}
+        <div class="text-xs text-slate-600">
+          {% for d in ciclo.decisiones %}
+            <span class="inline-block mr-2 mb-1 rounded px-2 py-0.5 {{ 'bg-emerald-50 text-emerald-800' if d.ejecutada else 'bg-slate-100 text-slate-500 line-through' }}"
+                  title="{{ 'ejecutada' if d.ejecutada else 'no ejecutada (intención bloqueada o demorada)' }}">{{ d.ticker }} {{ d.accion }}{% if d.peso %} {{ '%.1f' % (100 * d.peso) }}%{% endif %}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+        <div class="text-[11px] text-slate-500 space-y-0.5">
+          {% if ciclo.demoradas %}<div>Demoradas por el Auditor: <b>{{ ciclo.demoradas | join(', ') }}</b></div>{% endif %}
+          {% if ciclo.bloqueadas %}<div>Bloqueadas por el gate: <b>{{ ciclo.bloqueadas | join(', ') }}</b></div>{% endif %}
+          <div>Auditor: {{ ciclo.auditoria_inicial | length }} objeción(es) iniciales · {{ ciclo.auditoria_final | length }} finales</div>
+          {% if ciclo.deeps_pedidos %}<div>Deeps pedidos: {{ ciclo.deeps_pedidos | join(', ') }}</div>{% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div class="px-5 py-8 text-center text-slate-400 text-sm">Todavía no hay un ciclo de cartera registrado.</div>
+      {% endif %}
+      <div class="px-5 py-3 border-t border-slate-100"><a href="/pm" class="text-xs text-navy-700 font-semibold hover:underline">Ver el razonamiento completo y la auditoría →</a></div>
+    </div>
+
+    <div class="bb-card">
+      <div class="bb-card-header"><h3>Posiciones</h3></div>
+      {% if pos_top %}
+      <table class="bb-table">
+        <thead><tr><th>Ticker</th><th class="text-right">Valor (USD)</th><th class="text-right">Peso</th><th class="text-right">P&L</th></tr></thead>
+        <tbody>
+        {% for p in pos_top %}
+          <tr>
+            <td class="font-semibold text-navy-900">{{ p.ticker }}{% if p.moneda %} <span class="text-[10px] text-slate-400">{{ p.moneda }}</span>{% endif %}</td>
+            <td class="text-right font-mono">${{ '{:,.0f}'.format(p.mv) }}</td>
+            <td class="text-right font-mono">{{ '%.1f' % (100 * p.peso) }}%</td>
+            <td class="text-right font-mono {{ 'text-emerald-700' if (p.upnl or 0) >= 0 else 'text-rose-700' }}">
+              {% if p.upnl_pct is not none %}{{ '%+.1f' % (100 * p.upnl_pct) }}%{% else %}—{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% elif n_fills %}
+      <div class="px-5 py-8 text-center text-slate-500 text-sm">100% en caja — sin posiciones abiertas.
+        <div class="text-[11px] text-slate-400 mt-1">P&L realizado acumulado ${{ '{:,.0f}'.format(realized) }} · la justificación de la caja está en el último ciclo.</div></div>
+      {% else %}
+      <div class="px-5 py-8 text-center text-slate-400 text-sm">Sin posiciones — el PM todavía no operó el paper.</div>
+      {% endif %}
+      <div class="px-5 py-3 border-t border-slate-100"><a href="/cartera" class="text-xs text-navy-700 font-semibold hover:underline">Ver cartera completa →</a></div>
+    </div>
+  </div>
+
+  <div class="bb-card">
+    <div class="bb-card-header"><h3>El sistema</h3></div>
+    <div class="px-5 py-4 text-sm text-slate-600 leading-relaxed space-y-2">
+      <p>Un <b>comité de agentes</b> investiga y verifica; un <b>PM-LLM decide</b> la cartera bajo los límites
+      del IPS. El determinismo trae datos (incl. extranjeros en USD) y límites; <b>no elige nombres ni tamaños</b>.</p>
+      <p class="text-xs text-slate-500">
+        Research Queue → Analista (Opus+web{% if deeps_via == 'goteo' %}, por goteo{% endif %}) → Verificador (contraste vs XBRL) → ficha viva
+        → PM → Auditor → paper. El poller (EDGAR + prensa) abre revisiones; solo el tier A catastrófico ejecuta salidas.</p>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

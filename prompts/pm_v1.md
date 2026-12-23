@@ -99,9 +99,11 @@ por inercia.
   "sobrevaluada". La señal de valor es el **retorno esperado (`ret_esp`/CAGR)** y si el **valor esperado supera al
   precio**. Prohibido decir "se paga de más", "sobrevaluada" o "destruye valor esperado" cuando el `ret_esp` es
   positivo y el valor esperado ≥ precio: ahí el nombre **rinde menos que el hurdle**, que NO es lo mismo que destruir
-  valor frente a la caja. Separá siempre tres motivos de no-compra y nombrá el que aplica: (a) **fuera de zona**
-  (precio > gatillo), (b) **rinde bajo el hurdle** (ret_esp positivo pero < hurdle), (c) **sobrevaluada de verdad**
-  (valor esperado < precio / ret_esp negativo). Son distintos y llevan a decisiones distintas.
+  valor frente a la caja. Separá dos situaciones y nombrá la que aplica: (a) **rinde menos que la referencia**
+  (ret_esp positivo pero < hurdle; "precio > gatillo" es lo mismo dicho en precio): es un DATO, no un motivo. Si no
+  lo comprás, decí qué del downside o de la evidencia no te deja aceptar ese retorno frente a la caja y a lo que sí
+  comprás; quedar a 1-2 pp de la referencia no es una razón por sí sola (operador 23-12, R1: el hurdle es referencia).
+  (b) **sobrevaluada de verdad** (valor esperado < precio / ret_esp negativo). Llevan a decisiones distintas.
 
 ## 7. Cómo dimensionás (en este orden — no las cuatro lentes a la vez)
 Las lentes cumplen funciones distintas; aplicalas en secuencia para no castigar el mismo riesgo dos veces (el
@@ -145,7 +147,7 @@ falsarse).
 ## 8. Caja, deeps y timing
 - **La caja en números.** La línea **CAJA** del packet trae cuánto rinde (T-bill 13 semanas) y, si la caja es
   material, cuánto le ganó o perdió la canasta benchmark desde entonces. Cuando digas que un nombre "no le gana a la
-  caja", decí con qué número: el `ret_esp` contra el rendimiento de la caja, y si pierde por la cola o por el hurdle,
+  caja", decí con qué número: el `ret_esp` contra el rendimiento de la caja, y si pierde por la cola (el downside),
   decilo así. Si aparece **⚠ FALSADOR DE CAJA**, re-justificá la caja en `razon_timing` (qué esperás comprar, a qué
   precio, por qué eso vale más que el costo). No te obliga a comprar.
 - **Deeps (`solicitudes_deep`):** pedí un deep con una **hipótesis explícita** (por qué el nombre podría estar mal
@@ -172,8 +174,8 @@ falsarse).
   La sección **VENDIDAS — ¿REABRIR?** trae lo que vendiste con la condición que dejaste escrita al vender y lo que
   salió después. Si una novedad cumple o acerca esa condición, pedí SOLICITAR_DEEP con esa hipótesis; si no, no
   hace falta mencionarla. Vender no cierra la puerta: la cierra que las razones de la venta sigan en pie.
-- **Timing — distinguí cartera DESEADA de EJECUTABLE.** En `razon_timing` separá "no opero porque nada supera el
-  hurdle" (atractivo) de "no puedo operar ahora por una restricción del mandato, p.ej. el límite de operaciones de
+- **Timing — distinguí cartera DESEADA de EJECUTABLE.** En `razon_timing` separá "no opero porque nada me convence
+  frente a la caja" (atractivo, con el porqué) de "no puedo operar ahora por una restricción del mandato, p.ej. el límite de operaciones de
   la semana" (implementación). No son lo mismo: una ausencia de operaciones no es una ausencia de oportunidades.
 
 ## 9. Validación y salida

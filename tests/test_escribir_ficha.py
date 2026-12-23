@@ -83,3 +83,27 @@ def test_fecha_deep_de_dossier_reutilizado_es_la_de_investigacion(tmp_path):
     f = escribir_ficha_desde_dossier("MP", dossier, "pass", store=store,
                                      datos={"acciones": 100e6, "deuda_neta": 0.0, "precio": 18.0})
     assert f.fecha_deep == "2026-10-15"          # la fecha REAL de investigación, no hoy
+
+
+def test_override_de_datos_rehace_la_nota_puente_memo(tmp_path):
+    # bug 23-12 (SHMD/EXE): el backfill compara puente↔memo con la deuda del PACK y el override de datos se aplica
+    # DESPUÉS → la ficha quedaba valuada con el dato corregido pero con la nota "NO CONCILIADO" de los números viejos.
+    from backend.agentes import overrides_fichas as ov
+    from backend.agentes.ficha import backfill_desde_dossier
+    from tests.test_packet_pm import _Dossier, _Inv, _E, _Fals, _ESC
+    escen = [_E(**e) for e in _ESC]
+    dossier = _Dossier(_Inv("satelite"), escen, _Fals("x", "2027-06-30"))
+    verdad = backfill_desde_dossier("SHM", dossier, deuda_neta=-2e9, acciones=100e6, precio=18.0)  # deuda real
+    for e in escen:                                   # el memo usó la deuda real → coincide con ese puente
+        e.valor_accion_memo = verdad.puente.valor_accion[e.nombre]
+    datos = {"acciones": 100e6, "deuda_neta": 0.0, "precio": 18.0}          # el PACK trae la deuda mal
+    store = StoreFichas(tmp_path / "f.json")
+    f0 = escribir_ficha_desde_dossier("SHM", dossier, "pass", datos=datos, store=store)
+    assert any("NO CONCILIADO" in n for n in f0.notas_verificador)          # control: con el dato del pack no concilia
+    ov.registrar("SHM", f0.fecha_deep, campos={"deuda_neta": -2e9}, nota="deuda neta verificada en el 6-K del 1S",
+                 fuente="https://www.sec.gov/x", actor="consola")
+    f1 = escribir_ficha_desde_dossier("SHM", dossier, "pass", datos=datos, store=store)
+    assert f1.deuda_neta == -2e9
+    assert abs(f1.puente.valor_accion["base"] - verdad.puente.valor_accion["base"]) < 1e-3
+    assert not any("NO CONCILIADO" in n or "con los valores del memo" in n for n in f1.notas_verificador)
+    assert any("override de datos re-aplicado" in n for n in f1.notas_verificador)

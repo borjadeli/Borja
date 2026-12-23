@@ -120,7 +120,10 @@ def escribir_ficha_desde_dossier(ticker: str, dossier, veredicto: str, *, datos:
     # overrides de DATOS verificados para ESTE deep (auditoría tanda 4): sin esto `ops.rehacer_fichas` pisaba los
     # arreglos (INTR clases, TE acciones, EXE deuda y dividendos). Un deep nuevo (otra fecha_deep) no los arrastra.
     from backend.agentes.overrides_fichas import aplicar as _aplicar_overrides
-    _aplicar_overrides(f)
+    if _aplicar_overrides(f):
+        # la nota puente↔memo del backfill usó los datos del PACK: se rehace con los corregidos (bug 23-12, SHMD/EXE)
+        from backend.agentes.ficha import refrescar_reconciliacion
+        refrescar_reconciliacion(f, dossier)
     if central_sin_verificar:
         f.datos_conflicted = True
         if f.estado == "VIGENTE":

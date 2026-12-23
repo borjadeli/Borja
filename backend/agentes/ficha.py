@@ -982,6 +982,23 @@ def _reconciliar_puente_memo(ficha: Ficha, dossier, *, precio: float, **pol) -> 
         f"tercero que el puente no representa): juzgá cuál está bien", zonas]
 
 
+def _es_nota_reconciliacion(n: str) -> bool:
+    return n.startswith("puente↔memo NO CONCILIADO") or (n.startswith("zona ") and "con los valores del memo" in n)
+
+
+def refrescar_reconciliacion(ficha: Ficha, dossier, **pol) -> None:
+    """Rehace la nota puente↔memo con los datos ACTUALES de la ficha (bug 23-12, SHMD/EXE): el backfill la calcula
+    con la deuda/acciones del PACK y el override de datos se aplica después → la nota quedaba con los números viejos
+    ("puente $4,82 vs memo $6,01" cuando el puente ya daba $5,73). Si la ficha está bloqueada por NO comparables se deja
+    como está (conservador: lo libera el mantenimiento con el motivo resuelto)."""
+    if ficha.puente is None or not ficha.puente.precio:
+        return
+    if any(str(m).startswith("puente y memo NO comparables") for m in (ficha.motivos_revision or [])):
+        return
+    ficha.notas_verificador = [n for n in (ficha.notas_verificador or []) if not _es_nota_reconciliacion(str(n))]
+    _reconciliar_puente_memo(ficha, dossier, precio=ficha.puente.precio, **pol)
+
+
 def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, acciones: float | None = None,
                **pol) -> Ficha:
     """Recalcula SOLO el reloj rápido (puente/gatillos/latido) sin tocar la tesis. Es el trabajo diario por nombre

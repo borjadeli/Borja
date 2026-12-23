@@ -114,13 +114,35 @@ techo) no se probó en ningún deep nuevo.
 2. NBIS: el goteo la ingestó EN_REVISION por un conflicto de acciones Clase A/B. La resuelve el Paso 0 del goteo cuando
    se renueve el cupo (22:10 UTC).
 
-**B. Arreglos chicos que cambian lo que ve el PM o el Analista (piden OK del operador)**
-3. Unificar el puente de `pm.py` con el de la ficha: que el PM vea un solo "qué exige el precio", con el hurdle de su
-   clase y la deuda de cada escenario.
-4. Sacar el residuo del 2× (`calibracion_bull` y la nota D3) y el encabezado "ancla de la P(bull); elegí UNA".
-5. Auditor: sacar el párrafo del ~90% invertido y los ETF, que contradice la directiva, y la sección duplicada.
+**B. Arreglos chicos que cambian lo que ve el PM o el Analista — HECHOS 23-12 con el OK del operador ("dale")**
+3. **Un solo puente.** Sale `pm._puente_txt`, el 2º motor que imprimía `futuro.puente_economico` en cada dossier del
+   PM (hurdle 15% fijo y la caja neta del base en los tres escenarios). En su lugar, cada ficha del paquete trae una
+   línea con su propio puente por escenario, el mismo que da la zona. Ejemplo:
+   `por escenario a 5a (puente de la ficha, precio $20.39): bull $49.48 (2.43x, p10) · base $12.12 (0.59x, p50) ·
+   bear $1.63 (0.08x, p40) · E[V] $11.66`. Así el PM ve el upside al lado del downside, que era el hueco de la mesa
+   señalado por IA2, sin agregar ningún motor nuevo. `futuro.puente_economico` queda en la biblioteca, pero ya no lo
+   usa el PM.
+4. **Sale el residuo del 2×.** `tasas_base.calibracion_bull` → `ancla_desconocida`: solo queda la procedencia, porque
+   un ancla que no está en la tabla es una cita inventada y eso es review. Ya no hay tope ni nota de "calibración bull
+   (D3)". La nota desaparece de cada ficha en su próximo rehacer o deep. El encabezado del Analista ahora dice "punto
+   de partida para tus probabilidades, no un techo" (`analista.py`, los 3 lugares).
+5. **Auditor (`prompts/auditor_v1.md`).** La objeción de coherencia queda, pero sin el "~90% invertido" ni el
+   "estacionamiento en ETFs": si no hay dónde poner el capital, la respuesta es la caja justificada. Se borró la sección
+   "Cómo objetás" duplicada.
 
-**C. Lo de fondo (cruzar con IA1 primero y después el OK del operador)**
+Tests: `test_render_pm_no_imprime_un_segundo_puente`, `test_packet_muestra_cada_escenario_con_el_puente_de_la_ficha`,
+`test_verificador_sin_tope_2x_ni_nota_de_calibracion`, `test_verificador_review_con_ancla_inventada` y
+`test_ancla_desconocida_solo_mira_la_procedencia`. Suite: 1848 verdes.
+
+**Qué mirar en la próxima corrida real del PM:**
+- que en DOSSIERS VIGENTES no aparezca ningún "PUENTE ECONÓMICO";
+- que cada ficha del paquete traiga su línea "por escenario";
+- que el PM no cite un "qué exige el precio" del 15% en una especulativa.
+
+El PM corre como subproceso y ve el código nuevo sin reiniciar el host.
+
+**C. Lo de fondo — EN ESPERA de IA1.** Directiva del operador (23-12): "seamos inteligentes, no agreguemos código por
+agregar". Cuando llegue IA1 se elige lo mínimo que cambie decisiones; no se construye la lista entera.
 6. Discovery: que corra por disparador; campos `desajuste`, `que_lo_haria_visible` y `quien_mas_lo_sabe`; precio y
    múltiplo del día, puestos por código; registro con las rechazadas a 6, 12 y 24 meses; nombres sin score visibles
    para el PM.

@@ -242,3 +242,14 @@ def test_radar_ordenado_por_retorno_esperado_y_recorte_rotulado_para_no_tenencia
     assert "ordenadas por retorno esperado" in txt
     if any(r.zona == "RECORTE" for r in pack.radar):
         assert "[bajo 8%]" in txt and "[RECORTE]" not in txt.split("RADAR", 1)[1].split("\n\n", 1)[0]
+
+
+def test_packet_muestra_cada_escenario_con_el_puente_de_la_ficha():
+    # IA2 (consulta forward-looking 23-12): la mesa mostraba retorno y downside sin upside, y el único "por escenario"
+    # que veía el PM venía de un 2º motor. Ahora cada ficha trae su línea con el puente de la ficha (el de la zona).
+    f = _ficha("OKLO", 18.0)
+    pack = construir_packet(fichas={"OKLO": f}, posiciones={}, caja_pct=1.0, equity=100000.0)
+    txt = render_packet(pack)
+    va = f.puente.valor_accion
+    assert "puente de la ficha" in txt
+    assert f"bull ${va['bull']:,.2f} ({va['bull'] / 18.0:.2f}x, p25)" in txt and f"E[V] ${f.puente.e_v:,.2f}" in txt

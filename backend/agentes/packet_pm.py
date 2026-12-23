@@ -87,11 +87,26 @@ def _resumen_de_ficha(f, *, peso: float) -> ResumenPosicion:
         motivos_revision=_motivos_no_comprable(f), lineas_puente=_lineas_puente(f))
 
 
+def _texto_escenarios(f) -> str | None:
+    """Valor por acción de cada escenario según el puente de la FICHA (el único motor de valuación), con su múltiplo
+    sobre el precio de hoy. Reemplaza el 2º puente que se imprimía en los dossiers del PM (IA2, consulta forward-looking
+    23-12): el PM ve el upside al lado del downside con los mismos números que dan la zona."""
+    p = getattr(f, "puente", None)
+    if p is None or not p.precio or not p.valor_accion:
+        return None
+    orden = [n for n in ("bull", "base", "bear") if n in p.valor_accion]
+    probs = {e.nombre: e.prob for e in (getattr(f, "escenarios", None) or [])}
+    partes = [f"{n} ${p.valor_accion[n]:,.2f} ({p.valor_accion[n] / p.precio:.2f}x"
+              + (f", p{probs[n] * 100:.0f}" if probs.get(n) is not None else "") + ")" for n in orden]
+    return (f"por escenario a {p.horizonte}a (puente de la ficha, precio ${p.precio:,.2f}): " + " · ".join(partes)
+            + f" · E[V] ${p.e_v:,.2f}")
+
+
 def _lineas_puente(f) -> list[str]:
     from backend.agentes.ficha import sensibilidad_prob_bear, texto_ajustes_balance
     out = []
     try:
-        for t in (texto_ajustes_balance(f), sensibilidad_prob_bear(f)):
+        for t in (_texto_escenarios(f), texto_ajustes_balance(f), sensibilidad_prob_bear(f)):
             if t:
                 out.append(t)
     except Exception:  # noqa: BLE001 — una línea informativa no tumba el packet

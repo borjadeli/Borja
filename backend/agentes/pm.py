@@ -16,8 +16,6 @@ from datetime import date
 from pathlib import Path
 
 from backend.agentes.base import Agente
-from backend.agentes.futuro import Escenario as EscenarioFut
-from backend.agentes.futuro import puente_economico
 from backend.agentes.ips import IPS, ContextoTicker
 from backend.agentes.schemas import AgentMeta, Dossier, PMDecision, VerificationReport
 
@@ -92,23 +90,15 @@ LEER_MEMO_TOOL = {
 }
 
 
-def _puente_txt(d: Dossier, ctx: ContextoTicker | None) -> str:
-    """Puente económico al precio (doc 74 D1): aritmética determinista del inverso + retorno por escenario,
-    a partir de los escenarios del analista y el market cap del contexto. SOLO display."""
-    if not d.escenarios or ctx is None or ctx.market_cap is None:
-        return ""
-    escs = [EscenarioFut(e.nombre, e.metrica_terminal, e.multiplo_salida, e.anios, e.prob) for e in d.escenarios]
-    bloque = puente_economico(ctx.market_cap, escs, dilucion_pct=(d.dilucion_esperada_pct or 0.0),
-                              caja_neta_terminal=(d.caja_neta_terminal or 0.0))
-    return "\n- " + bloque.replace("\n", "\n  ")
-
-
 def _render_dossiers(dossiers: list[tuple[Dossier, VerificationReport]],
                      contexto: dict[str, ContextoTicker] | None = None) -> str:
     if not dossiers:
         return "(sin dossiers vigentes)"
+    # Sin puente propio (IA2, consulta forward-looking 23-12): acá corría un 2º motor (`futuro.puente_economico`) con
+    # hurdle 15% para todas las clases y la caja neta terminal del base en los tres escenarios (WULF: −$13,3B también
+    # en bull y bear) → el PM veía dos "qué exige el precio" distintos. La valuación por acción es UNA: la de la ficha,
+    # que el paquete muestra por escenario. `contexto` queda en la firma por compatibilidad de los callers.
     from backend.agentes.analista import es_marco_sectorial
-    ctxs = contexto or {}
     out = []
     for d, v in dossiers:
         # marca de migración (doc 99): un dossier anterior al marco sectorial trae su análisis de posición
@@ -168,7 +158,7 @@ def _render_dossiers(dossiers: list[tuple[Dossier, VerificationReport]],
             f"- Bull: {d.bull.tesis}\n- Bear: {d.bear.tesis}\n"
             f"- Falsador del analista: {d.falsador.afirmacion} (límite {d.falsador.fecha_limite})\n"
             f"- Red flags: {', '.join(f'{r.tipo}[{r.severidad}]' for r in d.red_flags) or 'ninguna'}"
-            f"{uw_txt}{fals2_txt}{chk_txt}{inv_txt}{_puente_txt(d, ctxs.get(d.ticker))}{notas_txt}")
+            f"{uw_txt}{fals2_txt}{chk_txt}{inv_txt}{notas_txt}")
     return "\n\n".join(out)
 
 

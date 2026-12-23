@@ -571,17 +571,15 @@ def verificar(dossier: Dossier, fuentes: list[str], *, hechos_store: list[str] |
             motivos.append("falsador marcado DURO sin triple único (métrica+operador+umbral) — condición compuesta/"
                            "cualitativa no reducible a regla de salida por máquina; se degrada a BLANDO (no auto-ejecuta)")
 
-    # D3 (doc 74): calibración del puente. La P(bull) no debería superar 2x la tasa base de su ancla; si no
-    # declara ancla, la calibración no es auditable (NOTA, no REVIEW).
+    # Procedencia de la tasa base del bull: un ancla que no está en la tabla es una cita inventada → REVIEW. El tope
+    # "P(bull) ≤ 2× la tasa base" (D3) se sacó el 23-12 (IA1+IA2): la tasa base informa, no pone techo.
     bull_esc = next((e for e in dossier.escenarios if e.nombre == "bull"), None)
-    if bull_esc is not None and bull_esc.prob is not None:
-        from backend.agentes.tasas_base import calibracion_bull
-        estado_cal, motivo_cal = calibracion_bull(bull_esc.prob, bull_esc.ancla_tasa_base)
-        if estado_cal == "review":
+    if bull_esc is not None:
+        from backend.agentes.tasas_base import ancla_desconocida
+        motivo_ancla = ancla_desconocida(bull_esc.ancla_tasa_base)
+        if motivo_ancla:
             hay_review = True
-            motivos.append(f"calibración bull (D3): {motivo_cal}")
-        elif estado_cal == "nota" and motivo_cal:
-            notas.append(f"calibración bull (D3): {motivo_cal}")
+            motivos.append(f"tasa base: {motivo_ancla}")
 
     # Probabilidades DEFAULT sin tasa base (auditoría IA1+IA2 2026-12-18): 3 de 4 memos usaron 25/50/25 (o 30/45/25)
     # con una frase de "tasa base" que no mueve nada. Si la banda es exactamente un default simétrico Y ningún

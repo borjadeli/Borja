@@ -1,6 +1,7 @@
-"""Tests de D3 — tabla curada de tasas base + calibración del bull (doc 74, endurecido r5 item 1)."""
+"""Tests de D3 — tabla curada de tasas base (doc 74). El tope P(bull) ≤ 2× la tasa base se sacó el 23-12: queda solo
+la procedencia (un ancla inventada es review)."""
 import backend.agentes.tasas_base as tb
-from backend.agentes.tasas_base import SIN_MUESTRA, TasaBase, calibracion_bull, filas, render_tabla, tasa_base
+from backend.agentes.tasas_base import SIN_MUESTRA, TasaBase, ancla_desconocida, filas, render_tabla, tasa_base
 
 
 def test_tabla_curada_con_fuente_sin_filas_a_computar():
@@ -11,9 +12,8 @@ def test_tabla_curada_con_fuente_sin_filas_a_computar():
     assert tasa_base("gr_sales_50_5y").tasa < tasa_base("gr_sales_20_5y").tasa   # decae con el umbral
 
 
-def test_ninguna_fila_verificada_todavia_no_gatea():
-    # r5 item 1: hasta verificar contra la fuente, ninguna fila gatea (solo informa)
-    assert all(not f.verificada and not f.gatea for f in filas())
+def test_ninguna_fila_verificada_todavia():
+    assert all(not f.verificada for f in filas())
 
 
 def test_flyvbjerg_nota_corregida():
@@ -21,29 +21,10 @@ def test_flyvbjerg_nota_corregida():
     assert abs(f.tasa - 0.085) < 1e-9 and "tiempo+presupuesto" in f.nota and "0,5%" in f.nota
 
 
-def test_calibracion_fila_no_verificada_informa_no_gatea():
-    # anclada a una fila real pero NO verificada + prob alta → NOTA, no review
-    estado, motivo = calibracion_bull(0.5, "gr_sales_30_5y")
-    assert estado == "nota" and "no verificada" in motivo
-
-
-def test_calibracion_fila_verificada_si_gatea(monkeypatch):
-    # si la fila estuviera verificada, P(bull) > 2x la tasa base → REVIEW (el gate real cuando se verifique)
-    verif = TasaBase("_v", "fila verificada de prueba", "fuente", 0.05, verificada=True, cita="tabla X")
-    monkeypatch.setitem(tb._TABLA, "_v", verif)
-    assert calibracion_bull(0.25, "_v")[0] == "review"      # 25% > 2x5%
-    assert calibracion_bull(0.08, "_v")[0] == "ok"          # dentro de 2x
-
-
-def test_calibracion_sin_muestra_y_sin_ancla_informan():
-    assert calibracion_bull(0.5, SIN_MUESTRA)[0] == "nota"
-    assert calibracion_bull(0.5, None)[0] == "nota"
-    assert calibracion_bull(None, "gr_sales_30_5y")[0] == "ok"   # sin prob: nada que calibrar
-
-
-def test_calibracion_ancla_inventada_es_review():
-    estado, motivo = calibracion_bull(0.1, "fila_inventada")
-    assert estado == "review" and "inventada" in motivo
+def test_ancla_desconocida_solo_mira_la_procedencia():
+    assert ancla_desconocida("fila_inventada") and "inventada" in ancla_desconocida("fila_inventada")
+    assert ancla_desconocida("gr_sales_30_5y") is None          # fila real: ninguna regla sobre la probabilidad
+    assert ancla_desconocida(SIN_MUESTRA) is None and ancla_desconocida(None) is None
 
 
 def test_render_tabla_incluye_ids_y_sin_muestra():
@@ -71,15 +52,17 @@ def _doss_bull(prob, ancla):
         conviccion_0_1=0.5)
 
 
-def test_verificador_nota_no_review_con_fila_no_verificada():
-    # r5: fila real pero no verificada → NOTA, el dossier NO baja a review por calibración
+def test_verificador_sin_tope_2x_ni_nota_de_calibracion(monkeypatch):
+    # 23-12 (IA1+IA2): sale el tope "P(bull) ≤ 2× la tasa base" — ni review con una fila verificada ni nota con una que no
     from backend.agentes.verificador import verificar
     r = verificar(_doss_bull(0.5, "gr_sales_30_5y"), ["https://sec.gov/a"])
-    assert r.veredicto == "pass" and any("calibración bull" in n for n in r.notas)
-
-
-def test_verificador_review_con_fila_verificada(monkeypatch):
-    from backend.agentes.verificador import verificar
+    assert r.veredicto == "pass" and not any("calibración bull" in n for n in r.notas)
     monkeypatch.setitem(tb._TABLA, "_v", TasaBase("_v", "x", "f", 0.05, verificada=True, cita="t"))
     r = verificar(_doss_bull(0.5, "_v"), ["https://sec.gov/a"])
-    assert r.veredicto == "review" and any("calibración bull" in m for m in r.motivos)
+    assert r.veredicto == "pass" and not any("calibración" in m or "2x" in m for m in r.motivos)
+
+
+def test_verificador_review_con_ancla_inventada():
+    from backend.agentes.verificador import verificar
+    r = verificar(_doss_bull(0.2, "fila_inventada"), ["https://sec.gov/a"])
+    assert r.veredicto == "review" and any("inventada" in m for m in r.motivos)

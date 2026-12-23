@@ -30,14 +30,9 @@ class TasaBase:
     verificada: bool = False   # r5 item 1: True solo cuando se verificó contra la fuente (tabla/página).
     cita: str = ""             # referencia exacta (tabla/página) — se completa al verificar
 
-    @property
-    def gatea(self) -> bool:
-        """Solo una fila VERIFICADA contra la fuente puede bajar un dossier a REVIEW; si no, solo informa."""
-        return self.verificada
 
-
-# NOTA (r5 item 1): ninguna fila está `verificada` todavía → por ahora TODAS son "juicio del operador" e
-# INFORMAN (no gatean). El operador o una IA externa verifica cada una contra la fuente (tabla/página),
+# NOTA (r5 item 1): ninguna fila está `verificada` todavía → por ahora TODAS son "juicio del operador". Desde el 23-12
+# ninguna fila gatea, verificada o no (la tasa base es un punto de partida, no un techo). El operador o una IA externa verifica cada una contra la fuente (tabla/página),
 # completa `cita` y pone `verificada=True`. Las filas "propio universo (a computar)" se sacaron hasta que se
 # computen de verdad desde el universo. Los valores son ORIENTATIVOS (orden de magnitud).
 _FILAS: tuple[TasaBase, ...] = (
@@ -82,23 +77,11 @@ def render_tabla() -> str:
     return "\n".join(lineas) + f"\n- {SIN_MUESTRA}: ninguna fila aplica (juicio del analista, sin cohorte)"
 
 
-def calibracion_bull(prob_bull: float | None, ancla_id: str | None) -> tuple[str, str]:
-    """Control de calibración de D1 (doc 74 D3, r5 item 1): la P(bull) no debería superar 2x la tasa base de su
-    ancla. Devuelve (estado, motivo), estado ∈ {'ok','review','nota'}. REVIEW SOLO si la fila está `verificada`
-    contra la fuente; si no (o `sin_muestra`/sin ancla), INFORMA (nota). Una id inexistente sí es review (ancla
-    inventada). El `sin_muestra` se reporta para que el Auditor vea que el bull no tiene ancla empírica."""
-    if prob_bull is None:
-        return "ok", ""
-    if not ancla_id or ancla_id == SIN_MUESTRA:
-        return "nota", "bull sin ancla empírica (sin_muestra): juicio del analista, no calibrable"
-    fila = _TABLA.get(ancla_id)
-    if fila is None:
-        return "review", f"ancla de tasa base desconocida (inventada): '{ancla_id}'"
-    excede = fila.tasa > 0 and prob_bull > 2.0 * fila.tasa + 1e-9
-    if not fila.gatea:                      # fuente sin verificar → informa, NO gatea (r5 item 1)
-        suf = f"; además P(bull)={prob_bull:.0%} > 2x tasa {fila.tasa:.0%}" if excede else ""
-        return "nota", f"ancla '{ancla_id}' no verificada contra la fuente — informa, no gatea{suf}"
-    if excede:
-        return "review", (f"P(bull)={prob_bull:.0%} > 2x la tasa base {fila.tasa:.0%} "
-                          f"({ancla_id}: {fila.descripcion}) — optimismo sin sustento")
-    return "ok", ""
+def ancla_desconocida(ancla_id: str | None) -> str | None:
+    """PROCEDENCIA de la tasa base (no es una regla sobre la probabilidad): un `ancla_tasa_base` que no existe en la
+    tabla es una cita inventada → motivo de REVIEW. Sin ancla o `sin_muestra` → None (es juicio declarado, válido).
+    El tope "P(bull) ≤ 2× la tasa base" (D3, doc 74 / r5) SE SACÓ el 23-12 (IA1+IA2, tanda 4 + consulta forward-looking):
+    la tasa base es un punto de partida, no un techo; el Analista explica el traslado y el PM juzga."""
+    if not ancla_id or ancla_id == SIN_MUESTRA or ancla_id in _TABLA:
+        return None
+    return f"ancla de tasa base desconocida (inventada): '{ancla_id}'"

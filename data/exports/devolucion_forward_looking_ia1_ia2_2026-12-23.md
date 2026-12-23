@@ -1,7 +1,7 @@
 # BORJA — Devoluciones a la consulta forward-looking (23-12-2026): cruce y verificación
 
 Consulta: `data/exports/consulta_auditores_forward_looking_alpha_2026-12-23.md` (rama `destete-v2-fase3`, d6fd82a).
-Estado: **IA2 completa (§1-§4 de este doc). IA1 pendiente.** No se tocó ningún prompt. Se corrigió un dato (SHMD) y un bug de la nota puente↔memo (§2a).
+Estado: **IA2 (§1-§4) e IA1 (§5) completas; cruce en §6, propuesta mínima en §7.** No se tocó ningún prompt. Se corrigió un dato (SHMD) y un bug de la nota puente↔memo (§2a).
 
 ## 0. Qué dice IA2, en un párrafo
 
@@ -152,6 +152,89 @@ agregar". Cuando llegue IA1 se elige lo mínimo que cambie decisiones; no se con
 9. Auditor: `upside_omitido` y `cola_sin_sustento`.
 10. Medición: congelar bull y hitos, revisión a 6, 12 y 24 meses.
 
-## 5. IA1
+## 5. IA1 (llegó 23-12 noche): verificación
 
-(pendiente)
+**Qué dice, en un párrafo.** "Comparto parcialmente tu percepción, pero estás subestimando cuánto futuro ya incorporan
+algunos análisis." Hay tres problemas distintos: llegar antes; entender cómo una transformación industrial se vuelve
+riqueza **por acción** para el que compra hoy; y que el PM se anime cuando la ventaja es defendible. Sus prioridades:
+(1) una sola cuenta por acción, arreglar los problemas financieros y registrar las alternativas rechazadas;
+(2) mecanismo + historial del management en el turno que investiga; (3) discovery desde fuentes primarias
+adelantadas, que mida también lo perdido. Cierre: *"un sistema para industrias del futuro puede terminar siendo
+excelente explicando por qué todas las empresas innovadoras son riesgosas; eso es útil, pero insuficiente para el
+mandato"*.
+
+| # | Afirmación de IA1 | Resultado |
+|---|---|---|
+| 1 | Cola genérica (5 pp del bull a 10× el precio): OKLO −10,6% → −1,0%; 0 de 10 nombres negativos llegan a su referencia | ✔ recalculado (OKLO −1,01%) |
+| 2 | OKLO: si la emisión del bull se hace a $20,39 y no a $40-50, el bull baja de $49,48 a $42,53 | ✔ exacto (284,49M de acciones) |
+| 3 | LEU: el memo dice 34% de P(bull) implícita; la cuenta impresa da 37,0% | ✔ error de aritmética del memo (prosa, no código) |
+| 4 | El PM leía dos cálculos distintos | ✔ — **ya arreglado** en 17968cb |
+| 5 | Bug en `probabilidad_implicita_bull`: `or 1.0` convierte un peso 0 en 1 | ✔ (`futuro.py:248`). Hoy solo lo usa el snapshot de Brier del runner (contexto, no decide) |
+| 6 | SHMD: XJ se canceló en acciones (€64,3M) y quedó un derivado de €6,8M | ✔ y además: es protección de precio **liquidable en ACCIONES** si XJ vende < $2,15, con tope (activo de €5,5M). A $2,70 está fuera del dinero. Es dilución del bear, no deuda → la corrección de §2a vale |
+| 7 | APLD: el override de MAM no sobrevive a un deep nuevo (`senior_claims` no viaja del dossier) | ✔ **riesgo concreto**: el schema del dossier no tiene el campo y el backfill no lo copia. El 10-Q de enero dispara un deep por cadencia → la ficha nueva pierde el 13,5-15% de MAM y sale sobrevaluada (con nota "no conciliado", pero la zona se calcula con el valor inflado) |
+| 8 | La curva de sombras descarta movimientos > 50% entre cortes | ✔ (`carteras_sombra.py:95`). Era un guard contra prints malos de ETFs (ITA); también borra a los ganadores (y perdedores) extremos, justo lo que se quiere medir |
+| 9 | El Auditor no recibe el memo, ni el motivo del tamaño, ni las alternativas rechazadas; su schema pide el ticker de una orden o null → una omisión queda ambigua | ✔ (`auditor.py:106-129`) |
+| 10 | Discovery descarta las empresas ya conocidas; si a una propuesta le falta la fuente, hereda las 2 primeras globales | ✔ las dos (`descubrimiento.py:425`, `:437`) |
+| 11 | El T1 del Analista todavía dice "rendimiento mínimo exigido… compará contra el hurdle" | ✔ (`analista.py:409`) — contradice R1 (el hurdle es referencia), que solo se aplicó al PM |
+| 12 | 27 de 55 vigentes rendían > 4,33% y el PM dejó 87% en caja | ✔ hoy son **32 de 60** (5 COMPRA, 13 MANTENER, 14 RECORTE). IREN 19,5% (especulativa, ref. 20%), SMCI 19,4% y ICHR 18,4% en COMPRA |
+| 13 | El doc 90 l.84 supone que el cliente ≥10% sale con nombre en el 10-K; ASC 280 no lo exige | correcto como norma (no re-verificado en la fuente) |
+
+No re-hice las sensibilidades de APLD (Serie G a $8) ni de IREN (emisión a $10): son juicio con aritmética simple.
+
+## 6. Cruce IA1 × IA2
+
+**Convergen (las dos, por separado):**
+1. **La cola genérica no rescata a OKLO, LEU, WULF ni WOLF.** Lo que importa es el *mecanismo* que cambia el valor por
+   acción y su fecha. No se suma una cola al E[V].
+2. **Una sola cuenta por acción para el PM.** HECHO.
+3. **SHMD: primero el balance.** HECHO y re-verificado con el derivado de XJ.
+4. **El Analista: mecanismo + historial del management**, en prosa, sin tocar los escenarios. IA1 agrega que no hacen
+   falta campos de salida nuevos (el PM lee el memo).
+5. **Cada escenario como media condicional de su grupo.** IA2 lo propone; IA1: "tres estados bastan si cada importe es
+   una media condicional defendible". Es una definición, no una regla.
+6. **"Bajá la convicción" (método l.79-83) es una penalización a toda expansión** → reemplazarla por una descripción
+   (IA2: "qué parte está probada, contratada o supuesta"; IA1: un solo contraste del valle).
+7. **El Auditor tiene que poder objetar la espera**, sin cuota de tesis alcistas y con el mismo hit-rate.
+8. **Discovery desde el primer documento primario** (contrato, permiso, financiación, calificación), siguiendo el dinero
+   y diciendo por qué todavía no está en el precio. Registrar el precio y lo rechazado.
+9. **Probar barato primero.** IA1: repetir el PM con las fichas congeladas antes de pagar réplicas de deeps.
+10. **Qué no hacer**: cuarto escenario, prima de cola, alargar el horizonte para todos, bajar hurdles, cupos, score de
+    management, medir por cantidad de compras.
+
+**Solo IA1 (y verificado):** APLD pierde a MAM en el próximo deep; sombras que borran los saltos > 50%; el bug del
+peso 0; el T1 con "mínimo exigido"; discovery que hereda fuentes y descarta conocidas ("una oportunidad nueva en una
+empresa vieja"); el Auditor sin contexto para juzgar una omisión; IREN como el caso a mirar.
+
+**Solo IA2:** discovery como prioridad 1 (IA1 la pone 3ª); campos estructurados en discovery; un test de 2 brazos. IA1
+propone 4 brazos (con y sin tabla de tasas × con y sin mecanismo) y avisa que cuestan 20-60 deeps.
+
+## 7. Propuesta mínima (criterio del operador: nada de código por agregar)
+
+**A. Bugs que pueden dar una decisión o una medición equivocadas (chicos, con test):**
+1. APLD: que `senior_claims` por escenario viaje del dossier a la ficha (el motor ya lo soporta; falta el campo en el
+   schema, la copia y una línea en la extracción).
+2. Sombras: el guard del 50% solo para los ETF; una acción que sube 70% es un dato, no un error.
+3. `probabilidad_implicita_bull`: respetar los pesos 0.
+4. Discovery: sin fuentes heredadas. Una empresa conocida con novedad queda visible en los descartes con su
+   `por_que_ahora`, en lugar de desaparecer.
+
+**B. Texto de prompts (las dos IAs convergen, sin campos nuevos):**
+5. Analista T1: el hurdle como referencia (completa R1); cada escenario es la media de su grupo; "bajá la convicción"
+   → "decí qué parte de la expansión está probada, contratada o supuesta"; los dos párrafos de IA1 en prosa: *qué
+   podría cambiar materialmente el valor por acción* y *el historial de quienes asignan el capital*.
+6. Discovery: el texto de IA1 ("partí del primer documento… seguí el dinero… qué parte pudo capturar ya el precio…
+   podés concluir que no hay novedad").
+7. Auditor: puede objetar la espera (`ticker` null y el nombre en el detalle), con la lista corta de las mejores
+   alternativas no compradas que ya tiene el paquete.
+
+**C. Medir antes de construir más:**
+8. Repetir el PM con las fichas de hoy (~$3) o auditar el comité del domingo: ¿IREN, SMCI y APLD cambian con el
+   paquete nuevo (un solo cálculo, el upside a la vista)? Es la prueba barata de IA1.
+9. Una corrida manual de discovery con el texto nuevo (~$1), para ver si trae algo fuera del consenso antes de
+   agendarla.
+10. El efecto del texto del Analista se mira en los próximos deeps naturales de la cola, con VICR como control si
+    entra. El experimento de 4 brazos queda diferido.
+
+**Diferido (no se construye ahora):** el registro estructurado de eventos de discovery, los campos de alternativa
+rechazada en la decisión del PM, la calibración del bull y los hitos, el experimento A-D con réplicas y la interfaz
+del triage.

@@ -342,6 +342,12 @@ def _vtxt(r) -> str:
     return f" · verif {v}" if v else ""
 
 
+def _usd(x) -> str:
+    """IA1 H3 = IA2 4.3 (23-12): los precios de la ficha están en US$ (también los de extranjeras, convertidos). Sin la
+    moneda el PM escribió el gatillo de AG1.DE (US$16,14) como €16,14."""
+    return "—" if x is None else f"US${x:,.2f}"
+
+
 def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
@@ -398,7 +404,7 @@ def render_packet(pack: PaquetePM) -> str:
     if pack.banca_en_zona:
         L.append("\nBANCA EN ZONA DE COMPRA (candidatas a entrada, tesis vigente — con tesis, pérdida bear y falsador):")
         for r in pack.banca_en_zona:
-            L.append(f"- {r.ticker} precio {r.precio} ≤ compra {r.gatillo_compra} · ret_esp "
+            L.append(f"- {r.ticker} precio {_usd(r.precio)} ≤ compra {_usd(r.gatillo_compra)} · ret_esp "
                      f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
@@ -421,7 +427,7 @@ def render_packet(pack: PaquetePM) -> str:
         for r in pack.radar:
             dist = f"+{(r.precio / r.gatillo_compra - 1) * 100:.0f}%" if (r.precio and r.gatillo_compra) else "—"
             _z = "bajo 8%" if r.zona == "RECORTE" else r.zona     # RECORTE es una señal para TENENCIAS (IA2)
-            L.append(f"- {r.ticker} [{_z}] precio {r.precio} vs compra {r.gatillo_compra} ({dist} del gatillo) · "
+            L.append(f"- {r.ticker} [{_z}] precio {_usd(r.precio)} vs compra {_usd(r.gatillo_compra)} ({dist} del gatillo) · "
                      f"ret_esp {r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
@@ -440,8 +446,8 @@ def render_packet(pack: PaquetePM) -> str:
         for r in pack.fichas_no_comprables:
             dist = (f" ({(r.precio / r.gatillo_compra - 1) * 100:+.0f}% del gatillo)"
                     if (r.precio and r.gatillo_compra) else "")
-            L.append(f"- {r.ticker} [{r.estado_tesis}/{r.zona or '—'}] precio {r.precio if r.precio is not None else '—'}"
-                     f" vs compra {r.gatillo_compra if r.gatillo_compra is not None else '—'}{dist} · ret_esp "
+            L.append(f"- {r.ticker} [{r.estado_tesis}/{r.zona or '—'}] precio {_usd(r.precio)}"
+                     f" vs compra {_usd(r.gatillo_compra)}{dist} · ret_esp "
                      f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · bear "
                      f"{r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")

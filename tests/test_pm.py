@@ -93,7 +93,9 @@ def test_pm_usa_dryrun_y_emite():
 def test_pm_clampa_peso_fuera_de_rango():
     resps = [resp_tool("emitir_decision", _decision_payload([_accion_payload(peso=1.5, conv=2.0)]), _U)]
     dec = _pm(resps).decidir(dossiers=[(_dossier(), _verif())], cartera_actual={}, caja_actual=1.0, contexto=_ctx())
-    assert dec.acciones[0].peso_objetivo == 1.0 and dec.acciones[0].conviccion_0_1 == 1.0
+    # IA2 6.2b (23-12): el peso fuera de [0,1] en una compra ya NO se reinterpreta como 1,0 (tope) → no se opera.
+    # La convicción (no mueve capital) se sigue acotando.
+    assert dec.operar_ahora is False and dec.acciones[0].conviccion_0_1 == 1.0
 
 
 def test_pm_no_emite_devuelve_noaction():
@@ -314,3 +316,15 @@ def test_redecision_por_auditor_no_dice_que_el_gate_rechazo_y_trae_la_propuesta_
     pm2.decidir(dossiers=[(_dossier(), _verif())], cartera_actual={}, caja_actual=1.0, contexto=_ctx(),
                 packet_txt="P", feedback="- max_por_sector: energia 40% > 30%")       # el gate SÍ conserva su título
     assert "GATE DEL IPS RECHAZÓ" in _txt(pm2.ag._cliente.llamadas[0]["messages"][0]["content"])
+
+
+def test_peso_invalido_en_una_compra_deja_la_decision_incompleta():
+    # IA2 6.2b: peso 3 (quiso 3%) → antes 1,0 = tope del IPS; peso ausente → 0 = liquidar. Ahora: no se opera.
+    a = _accion_payload("OKLO", peso=3)
+    dec = _pm([resp_tool("emitir_decision", _decision_payload([a]), _U)]).decidir(
+        dossiers=[(_dossier(), _verif())], cartera_actual={}, caja_actual=1.0, contexto=_ctx())
+    assert dec.operar_ahora is False and "peso inválido" in dec.razon_timing
+    sin = _accion_payload("OKLO"); sin.pop("peso_objetivo"); sin["accion"] = "mantener"
+    dec2 = _pm([resp_tool("emitir_decision", _decision_payload([sin]), _U)]).decidir(
+        dossiers=[(_dossier(), _verif())], cartera_actual={"OKLO": 0.05}, caja_actual=0.95, contexto=_ctx())
+    assert dec2.operar_ahora is True       # mantener sin peso no es inválido (el gate conserva la posición)

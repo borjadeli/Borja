@@ -270,9 +270,24 @@ class PM:
         if payload is None:                         # no emitió ni tras el empujón → NO_ACTION explícito
             return PMDecision(meta=meta, acciones=[], respuestas_flags=[], operar_ahora=False,
                               razon_timing="el PM no emitió una decisión (sin acción)")
-        for a in payload.get("acciones", []):       # acotar numéricos (el schema no fija rango)
-            a["peso_objetivo"] = _clamp(a.get("peso_objetivo", 0.0))
+        invalidos = []
+        for a in payload.get("acciones", []):
+            # IA2 6.2b (23-12): un peso ausente o fuera de [0,1] en una orden que MUEVE capital no se reinterpreta (antes
+            # ausente → 0 = liquidar; 3 → 1,0 = tope del IPS). mantener/caja/vender no usan el peso → 0 si falta.
+            w = a.get("peso_objetivo")
+            if a.get("accion") in ("comprar", "aumentar", "recortar"):
+                if not _finito(w) or not (0.0 <= float(w) <= 1.0):
+                    invalidos.append(f"{a.get('ticker')} {a.get('accion')} peso={w!r}")
+                    a["peso_objetivo"] = 0.0
+                else:
+                    a["peso_objetivo"] = float(w)
+            else:
+                a["peso_objetivo"] = _clamp(w if w is not None else 0.0)
             a["conviccion_0_1"] = _clamp(a.get("conviccion_0_1", 0.0))
+        if invalidos:
+            payload["operar_ahora"] = False
+            payload["razon_timing"] = (f"decisión incompleta: peso inválido en {', '.join(invalidos)} (debe ser una "
+                                       f"fracción 0-1) → no se opera esta corrida. " + str(payload.get("razon_timing") or ""))
         # ROBUSTEZ (2026-12-14): `operar_ahora` es el ÚLTIMO campo del schema; si la salida se trunca
         # (p.ej. max_tokens con muchas fichas) la API devuelve el tool_use parcial y este bool se pierde →
         # crasheaba toda la corrida (igual que pasó con razon_timing, ver schemas.py). Sin este campo la

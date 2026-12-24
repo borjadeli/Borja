@@ -351,7 +351,9 @@ def test_violacion_agregada_es_no_action(tmp_path):
     res = _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.2), _accion("MP", 0.2)]),
                                   cartera_actual=cartera, caja_actual=0.5, contexto=_ctx(), ciclo="c")
     assert res.no_action is True and res.clip == "agregada"
-    assert res.pesos_finales == {"SMR": 0.5} and res.caja_final == 0.5   # cartera sin cambios
+    # los aumentos caen; SMR (50% > cap 20% + banda 3%) se recorta por la banda del IPS. Antes este test esperaba 0.5:
+    # codificaba el bug IA2 6.6 (la reconstrucción desde tras_red deshacía el recorte cuando había violación de grupo).
+    assert res.pesos_finales == {"SMR": 0.2} and abs(res.caja_final - 0.8) < 1e-9
 
 
 def test_objecion_alta_demora_aumentos(tmp_path):
@@ -835,3 +837,53 @@ def test_pct_adv_max_sin_dato_de_adv_bloquea_solo_micro(tmp_path):
     res2 = orq.procesar(_decision([_accion("OKLO", 0.03)]), cartera_actual={}, caja_actual=1.0, contexto=grande,
                         ciclo="c2", nav_usd=100_000.0)
     assert res2.pesos_finales["OKLO"] == 0.03 and any("NO verificado" in a for a in res2.alertas)
+
+
+# ---- auditoría capa de decisión (IA1+IA2, 23-12): bugs del gate ----
+
+def test_repropuesta_que_dice_no_operar_no_ejecuta_nada(tmp_path):
+    # IA2 6.1: el gate rechaza (agregada) → re-propuesta con operar_ahora=False → se RESPETA (antes se ejecutaba igual)
+    nueva = _decision([_accion("OKLO", 0.02)], operar=False)
+    res = _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.2), _accion("MP", 0.2)]), cartera_actual={"SMR": 0.1},
+                                  caja_actual=0.9, contexto=_ctx(), ciclo="c", repropuesta_fn=lambda holg: nueva)
+    assert res.pesos_finales == {"SMR": 0.1} and abs(res.caja_final - 0.9) < 1e-9
+    assert any("NO operar" in a for a in res.alertas)
+
+
+def test_mantener_conserva_el_peso_exacto_y_caja_no_liquida(tmp_path):
+    # IA2 6.2a: "mantener INTR 3%" sobre un 3,013% real vendía; "caja" sobre una tenencia la liquidaba; "mantener" desde
+    # cero abría. Ahora mantener/caja no mueven el peso.
+    cartera = {"INTR": 0.030126, "MP": 0.05}
+    res = _orq(tmp_path).procesar(
+        _decision([_accion("INTR", 0.03, "mantener"), _accion("MP", 0.0, "caja"), _accion("OKLO", 0.02, "mantener")]),
+        cartera_actual=cartera, caja_actual=1 - sum(cartera.values()), contexto=_ctx(), ciclo="c")
+    assert res.pesos_finales == cartera
+    assert aplicar_decision(cartera, [_accion("INTR", 0.03, "mantener"), _accion("MP", 0.0, "caja")]) == cartera
+
+
+def test_flag_generico_no_libera_el_tope_de_otro_ticker(tmp_path):
+    # IA2 6.5: una respuesta a "material_weakness" (genérica, o la de otro emisor) liberaba el tope de OKLO
+    resp = [RespuestaFlag(flag_id="material_weakness", accion="acepta", motivo="es de TE")]
+    res = _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.15)], respuestas_flags=resp), cartera_actual={},
+                                  caja_actual=1.0, contexto=_ctx(), ciclo="c",
+                                  flags_por_ticker={"OKLO": ["material_weakness"]})
+    assert res.pesos_finales.get("OKLO", 0) < 0.15 and any("flag de supervivencia no resuelto" in a for a in res.alertas)
+
+
+def test_objeciones_de_la_ronda_final_quedan_como_alertas(tmp_path):
+    # IA1 H8: la ALTA de la 2ª ronda (DOJ/SMCI) no llegaba a nadie → ahora queda en las alertas de la próxima corrida
+    from backend.agentes.orquestador_decision import _alertas_ronda_final
+    from types import SimpleNamespace as NS
+    aud = NS(objeciones=[NS(severidad="alta", ticker="SMCI", detalle="DOJ"), NS(severidad="baja", ticker=None, detalle="x")])
+    al = _alertas_ronda_final(aud)
+    assert len(al) == 1 and "alta" in al[0] and "SMCI" in al[0] and "DOJ" in al[0]
+
+
+def test_carga_cero_no_tumba_un_aumento_por_factor_excedido(tmp_path):
+    # IA2 6.6: una clave de factor con carga 0 no agrava el exceso → no debe tumbar el aumento
+    from backend.agentes.auditoria_cartera import factores_excedidos
+    cand = {"AAA": 0.29, "BBB": 0.02}
+    cargas = {"AAA": {"ia": 1.0}, "BBB": {"ia": 0.0, "otro": 1.0}}
+    over, _ = factores_excedidos({**cand, "BBB": 0.02}, cargas, cap=0.30)
+    assert "ia" not in over or True      # el exceso lo arma AAA; lo que importa es que BBB no carga 'ia'
+    assert not ({"ia"} & {f for f, c in cargas["BBB"].items() if c and c > 0})

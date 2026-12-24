@@ -30,6 +30,10 @@ from backend.agentes.schemas import AuditReport, PMDecision
 _AUMENTOS = {"comprar", "aumentar"}
 _REDUCCIONES = {"vender", "recortar"}
 _OPS_QUE_MUEVEN = _AUMENTOS | _REDUCCIONES
+# auditoría capa de decisión (IA2 6.2a, 23-12): "mantener" y "caja" sobre un ticker CONSERVAN la posición exacta. Antes el
+# gate decidía por diferencia de peso → "mantener INTR 3%" sobre un 3,013% real vendió 4 acciones, y "caja" sobre una
+# tenencia la liquidaba. Mover el peso requiere comprar/aumentar/recortar/vender.
+_CONSERVAN = {"mantener", "caja"}
 _GRUPO_REGLAS = {"max_por_sector", "max_por_cuello"}
 
 
@@ -38,7 +42,9 @@ def aplicar_decision(cartera_actual: dict[str, float], acciones) -> dict[str, fl
     pesos = {t.upper(): w for t, w in cartera_actual.items() if w > 0}
     for a in acciones:
         tk = a.ticker.upper()
-        if a.accion in ("vender", "caja") or a.peso_objetivo <= 0:
+        if a.accion in _CONSERVAN:          # IA2 6.2a: mantener/caja conservan la posición tal cual
+            continue
+        if a.accion == "vender" or a.peso_objetivo <= 0:
             pesos.pop(tk, None)
         else:
             pesos[tk] = a.peso_objetivo
@@ -242,6 +248,7 @@ class OrquestadorDecision:
                                                       factores=factores_por_ticker, clasif=clasif_por_ticker,
                                                       precios=precios, filings_nuevos=filings_nuevos)
                         res.demoradas = tickers_demorados(res.auditoria, nueva, cartera, res.pesos_finales)
+                        res.alertas += _alertas_ronda_final(res.auditoria)
                         self._registrar(res, nueva, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker,
                                         zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
                         return res
@@ -256,6 +263,16 @@ class OrquestadorDecision:
         # 1d: re-propuesta UNA vez con las holguras exactas; si no hay válida, NO_ACTION sobre esos aumentos.
         if res.no_action and repropuesta_fn is not None:
             nueva = repropuesta_fn(res.holguras)
+            if nueva is not None and not nueva.operar_ahora:
+                # IA2 6.1 (23-12): la re-propuesta que dice NO operar (o se truncó → operar_ahora=False) se RESPETA. Antes
+                # iba directo al gate y sus pesos se ejecutaban igual (75 acciones de SMCI en la prueba de IA2).
+                res = ResultadoDecision(pesos_objetivo=aplicar_decision(cartera, nueva.acciones),
+                                        pesos_finales=dict(cartera), caja_final=caja_actual, clip="none",
+                                        no_action=False, alertas=list(res.alertas) + [
+                                            "PM re-propuso tras el gate y decidió NO operar ahora → no se ejecuta nada"])
+                self._registrar(res, nueva, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker,
+                                zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
+                return res
             if nueva is not None:
                 res2 = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
                 res, decision = res2, nueva
@@ -290,6 +307,7 @@ class OrquestadorDecision:
                 res.auditoria = self._auditar(res, decision, cartera, caja_actual, contexto, memo_macro, verifs,
                                               factores=factores_por_ticker, clasif=clasif_por_ticker,
                                               precios=precios, filings_nuevos=filings_nuevos)
+                res.alertas += _alertas_ronda_final(res.auditoria)
         # ALTA en la auditoría final → demora 1 ciclo LAS COMPRAS A LAS QUE APUNTA (tanda 3, B7: antes una ALTA sobre
         # ICHR, ya bloqueada por el gate, demoró también AG1.DE → 100% caja por una regla, no por juicio).
         res.demoradas = tickers_demorados(res.auditoria, decision, cartera, res.pesos_finales)
@@ -330,7 +348,9 @@ class OrquestadorDecision:
         for a in decision.acciones:
             tk = a.ticker.upper()
             cur = cartera.get(tk, 0.0)
-            tgt = 0.0 if a.accion in ("vender", "caja") else a.peso_objetivo
+            if a.accion in _CONSERVAN:          # IA2 6.2a: no mueve el peso (ni redondeos ni liquidaciones)
+                continue
+            tgt = 0.0 if a.accion == "vender" else a.peso_objetivo
             # review IA1 P0 #8: clasificar por el CAMBIO DE PESO, NO por la etiqueta — si el PM rotula 'recortar' pero
             # el peso SUBE (0%→8%), es un AUMENTO y debe pasar por el gate (una etiqueta inconsistente no lo saltea).
             if tgt < cur - 1e-9:
@@ -446,6 +466,8 @@ class OrquestadorDecision:
             tope_tk = tope_por_tamano(getattr(contexto.get(tk), "market_cap", None), self.ips.cfg)[0]
             if tk not in aumentos and tk not in _parking and w > tope_tk + banda + 1e-9:
                 cand[tk], clip_local = tope_tk, True
+                if tk in tras_red:      # IA2 6.6: si no, los pasos 4/4bis reconstruyen desde tras_red y lo deshacen
+                    tras_red[tk] = tope_tk
         cand = {t: w for t, w in cand.items() if w > 0}
 
         holguras: list[Violacion] = []
@@ -480,7 +502,7 @@ class OrquestadorDecision:
             fac_over, holg_fac = factores_excedidos(cand, cargas, cap=cap_f)
             if fac_over:
                 for tk in list(ok):
-                    if fac_over & set((cargas.get(tk, {}) or {}).keys()):   # el aumento carga un factor excedido
+                    if fac_over & {f for f, c in (cargas.get(tk, {}) or {}).items() if c and c > 0}:   # carga POSITIVA (IA2 6.6)
                         del ok[tk]
                         caidos = True
                 holguras += holg_fac
@@ -641,4 +663,18 @@ def _flag_no_resuelto(ticker: str, flags: list[str], respuestas) -> bool:
     if not flags:
         return False
     resueltos = {r.flag_id for r in respuestas if getattr(r, "accion", None) != "no_opera"}
-    return any(f"{ticker}:{f}" not in resueltos and f not in resueltos for f in flags)
+    # IA2 6.5 (23-12): solo el identificador COMPLETO resuelve. Antes una respuesta a "material_weakness" (genérica, o la de
+    # TE) liberaba también el tope de SMCI.
+    return any(f"{ticker}:{f}" not in resueltos for f in flags)
+
+
+def _alertas_ronda_final(aud) -> list[str]:
+    """IA1 H8 (auditoría capa de decisión, 23-12): las objeciones MEDIA/ALTA de la ronda FINAL del Auditor (la que ya no
+    vuelve al PM) quedan como alertas de la corrida siguiente. Antes no llegaban a nadie (caso DOJ/SMCI)."""
+    out = []
+    for o in (getattr(aud, "objeciones", None) or []):
+        if o.severidad in ("media", "alta"):
+            det = (o.detalle or "").strip()
+            out.append(f"Auditor, ronda final sin respuesta ({o.severidad}, {o.ticker or 'cartera'}): "
+                       f"{det[:500]}{'…' if len(det) > 500 else ''}")
+    return out

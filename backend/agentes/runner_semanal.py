@@ -475,6 +475,10 @@ class RunnerSemanal:
 
         # 2bis. PM Decision Packet (r9 P2, doc 80 §G): la memoria viva (fichas/zonas/banca/alertas/decisiones
         # previas) que el PM recibe junto a los dossiers frescos. Best-effort: sin store de fichas, se saltea.
+        # IA1 H4 = IA2 4.1 (23-12): las cargas de factor de las FICHAS (toda la cartera + vigentes) se cargan ANTES de
+        # armar el packet. Antes se completaban después (en el bloque del candado) → en --solo-pm el PM no veía el
+        # RIESGO CONJUNTO que su prompt promete, y el Auditor no recibía factores.
+        _completar_cargas_desde_fichas(cargas_por_ticker)
         packet_txt = self._packet_txt(pesos_actual, caja_pct, _equity, memo_txt, hoy, scores=scores_oportunidad,
                                        session=session, cargas=cargas_por_ticker, precios=precios)
 
@@ -544,10 +548,6 @@ class RunnerSemanal:
                 admis_duro_tk = _admis(_fichas)   # zona COMPRA blanda: el requisito duro es VIGENTE+datos limpios
                 zonas_tk = {tk: f.latido.zona for tk, f in _fichas.items() if getattr(f, "latido", None)}  # P1-4
                 clase_tk_ficha = {tk: f.clase_d4 for tk, f in _fichas.items() if getattr(f, "clase_d4", None)}  # r12 #1
-                for tk, f in _fichas.items():        # r12 #2: cargas de factor de TODA la cartera (no solo lo re-analizado)
-                    fc = getattr(f, "factores_carga", None)
-                    if fc and tk.upper() not in cargas_por_ticker:
-                        cargas_por_ticker[tk.upper()] = dict(fc)
             except Exception as e:  # noqa: BLE001 — si no se puede computar, el gate recibe {} (fail-closed p/ compras)
                 _log.warning("no pude computar comprable (candado fail-closed): %s", e)
                 comprable_tk, admis_duro_tk = {}, {}
@@ -610,6 +610,7 @@ class RunnerSemanal:
             flags_por_ticker=flags, ciego_por_ticker=ciego_vered,
             clasif_por_ticker=clasif_por_ticker, bull_por_ticker=bull_por_ticker,
             cargas_por_ticker=cargas_por_ticker,
+            factores_por_ticker={tk: [f for f, c in cg.items() if c and c > 0] for tk, cg in cargas_por_ticker.items()},
             memo_macro=memo_txt, repropuesta_fn=lambda holg: _pm(feedback=_fmt_holguras(holg)),
             reevaluar_auditor_fn=lambda objs: _pm(feedback=_fmt_objeciones(objs, previa=_ultima.get("d")),
                                                   feedback_titulo=TITULO_AUDITOR),
@@ -630,6 +631,19 @@ class RunnerSemanal:
                                decision_ids=res_dec.decision_id_por_ticker, precios_meta=precios_meta)
         self._guardar_alertas(res_dec.alertas)
 
-        return ResultadoRunner(research=research, decision=decision, resultado_decision=res_dec,
+        # IA2 6.8: la decisión FINAL (tras re-propuesta / re-evaluación por el Auditor), no la primera propuesta.
+        return ResultadoRunner(research=research, decision=_ultima.get("d") or decision, resultado_decision=res_dec,
                                paper=paper, hit_rate_resumen=hr,
                                dossiers_considerados=[d.ticker for d, _ in dossiers])
+
+
+def _completar_cargas_desde_fichas(cargas_por_ticker: dict) -> None:
+    """r12 #2: cargas de factor de TODA la cartera desde las fichas (no solo lo re-analizado). Best-effort."""
+    try:
+        from backend.agentes.ficha_store import StoreFichas
+        for tk, f in StoreFichas().todos().items():
+            fc = getattr(f, "factores_carga", None)
+            if fc and tk.upper() not in cargas_por_ticker:
+                cargas_por_ticker[tk.upper()] = dict(fc)
+    except Exception:  # noqa: BLE001 — si no se puede, el gate igual es fail-closed para aumentos sin cargas
+        _log.warning("no pude completar las cargas de factor desde las fichas", exc_info=True)

@@ -21,8 +21,8 @@ Seguí el dinero desde quien compra hasta quien retiene la renta; buscá al prov
 cuello conocido, incluso si vende en otra industria (el proveedor del proveedor). Registrá qué cambió, cuándo pudo
 saberse, qué evidencia lo contradice, **qué cree hoy el mercado de esa empresa y qué parte del cambio pudo haber
 capturado ya el precio**. Si la empresa ya es el nombre obvio del tema, decilo. Si el emisor ya está en el universo o
-en observación, igual traé el hecho: sale como NOVEDAD aparte (no como alta). Podés concluir que no hay una novedad
-económicamente relevante.
+en observación, NO lo traigas: los hechos nuevos de esas empresas los cubren el monitoreo de eventos y sus deeps. Tu
+trabajo son empresas NUEVAS. Podés concluir que no hay ninguna que valga la pena.
 
 ## Dos salidas distintas — no las mezcles
 - **Empresa para un cuello EXISTENTE**: va en `propuestas`, con `nodo_ref` = el ID (Cxx) del cuello del mapa
@@ -48,8 +48,8 @@ fuente primaria + encajar en un cuello real. El chatter social te dice dónde mi
   con al menos **una fuente primaria** (filing SEC, comunicado oficial, contrato, regulador), que diga además **por
   qué ese hecho todavía no estaría en el precio**. Sin fuente primaria, no la propongas.
 - Decí el **`cuello`** del mapa donde participa (la tesis estructural), no el sector bursátil.
-- Las que ya están en el universo o en observación (te paso ambas listas) NO son altas nuevas: traelas solo si hay
-  un hecho primario nuevo que cambia su economía (sale como novedad aparte).
+- Las que ya están en el universo o en observación (te paso ambas listas) NO las propongas ni gastes búsquedas en
+  ellas.
 - La web de small caps está llena de research pago y campañas promocionales: **desconfiá de la narrativa**;
   andá al hecho primario. Una propuesta mal fundada le hace perder tiempo y plata al fondo.
 - **Buscá también en japonés / coreano / chino / alemán**, no solo en inglés. Muchos cuellos upstream (insumos

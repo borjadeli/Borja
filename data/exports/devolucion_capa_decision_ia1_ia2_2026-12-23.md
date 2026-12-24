@@ -106,3 +106,31 @@ AG1.DE) y los tamaños. No se ejecuta la cartera de ninguna IA: decide el PM.
 **Diferido:** el tope por clase que usa la etiqueta del Analista (decisión del operador), la caja del paper al 0%,
 la exención residual de ETF (hoy la bloquea el candado), los controles de verificación por verbo (6.4), los datos
 ausentes (6.7), las sesiones y la rotación (6.8) y los rótulos de "sin acción" (6.9).
+
+## 5. Aplicado y medido (24-12)
+
+- **A = a268564** (8 bugs, con test) y **B = 56a00e4** (zona = dato, sin guías de tamaño ni piso, una sola mesa, caja
+  hacia adelante, esperas como acción con falsador, Auditor con contexto y en las dos direcciones, catalizadores en el
+  dossier, validar_ips = gate real). El piso de 5% (`peso_min_nombre`) salió del IPS. Suite 1863 verde.
+- El despertar automático del 23-12 21:58 UTC ya corrió con A en disco (sin el US$): CSU 7,5→10%, IREN 1,5%, "mantener"
+  de INTR sin vender; las objeciones de la ronda final quedaron en alertas.
+- **C (24-12 20:12 UTC, --solo-pm real, $3,2):**
+
+  | | 23-12 21:58 (A) | 24-12 20:12 (A+B) |
+  |---|---|---|
+  | Caja autorizada | 81,5% | 71,4% (72,9% ejecutada, ver CSU) |
+  | Compras / aumentos | CSU 10%, IREN 1,5% | INTR 3→4,5%, AG1.DE 3%, GNRC 2,5%, 0522.HK 2%, CSU 11% (sin ejecutar) |
+  | Esperas declaradas como acción | 1 (AG1.DE) | 4 (EXE, TMDX, APLD, MKSI) |
+  | Auditor | 3 objeciones contra lo comprado | 1ª ronda: 1 contra una ESPERA (0522.HK, el PM la aceptó) + 2 contra compras; final: 3 media (AG1/GNRC/CSU: esperar el dato de ene-mar) → alertas |
+
+  Lo que funcionó: el PM usó la línea de caja hacia adelante (~7,4% vs 6,5%), validar_ips coincidió con el gate
+  (deseada = autorizada), ninguna alerta de piso, el Auditor objetó en las dos direcciones.
+  A vigilar: el PM se armó su propia vara ("prima ≥5 pp con bear ≤−40%, ≥9 pp con bear ~−60%"). Es juicio del PM, no
+  código, pero puede volverse una tabla si se repite en su memoria; GNRC entró en 4,97 pp, en el borde de su propia vara.
+- **Hallazgos nuevos de C (sin aplicar, esperan OK):**
+  1. **CSU no se ejecutó:** una acción de CSU.TO = ~1,9% del NAV y el paper redondea para abajo (acciones enteras) →
+     autorizado 11%, queda 9,5% (lo mismo anoche con el 10%). Nadie le avisa al PM, que escribió "ejecuto CSU a 11%".
+  2. **MKSI bloqueada por un falso positivo de la verificación ciega:** `adquisicion_posterior` es FAIL (material)
+     salvo que la referencia traiga `adquisicion_conocida`, y ese campo **nunca se completa** (`referencia_de_ficha`).
+     El dossier de MKSI ya modela la venta de Ophir ($650M) en su tesis. Era el nombre que el PM eligió primero (y el
+     que IA1 e IA2 compraban).

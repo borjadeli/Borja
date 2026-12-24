@@ -68,7 +68,9 @@ EMITIR_DECISION_TOOL = {
 VALIDAR_IPS_TOOL = {
     "name": "validar_ips",
     "description": ("Validá una cartera-objetivo contra el IPS ANTES de emitir. Pasá `pesos` (ticker→fracción "
-                    "0-1) y `ops_semana`. Devuelve caja resultante + violaciones con holgura exacta."),
+                    "0-1) y `ops_semana`. Devuelve caja resultante + violaciones con holgura exacta + `gate`: los pesos "
+                    "que el gate autorizaría y qué recorta o bloquea (los flags sin responder cuentan como no resueltos: "
+                    "si los respondés en emitir_decision, ese tope no aplica)."),
     "input_schema": {
         "type": "object",
         "properties": {
@@ -148,8 +150,11 @@ def _render_dossiers(dossiers: list[tuple[Dossier, VerificationReport]],
                    f"al {chk.period_end or '~12m'}") if (chk is not None and chk.valor is not None) else ""
         # observaciones del Verificador que NO gatean (procedencia no ideal, etc.) → CONTEXTO para el PM: una cifra
         # citada de press release/IR en vez del cuerpo del filing llega igual, marcada, y el PM decide (operador 2026-12-17).
-        notas_txt = ("\n- ⓘ Observaciones del Verificador (no bloquean — contexto): "
-                     + "; ".join(v.notas) if getattr(v, "notas", None) else "")
+        # IA1 H10 (23-12): las observaciones del Verificador ya salen en el packet (salían dos veces); acá van los
+        # CATALIZADORES con fecha, que el PM no veía (GPU 2.0 de IREN al 31-dic, voto de SMCI del 4-feb).
+        cats = getattr(d, "catalizadores", None) or []
+        notas_txt = ("\n- Catalizadores: " + "; ".join(f"{c.fecha_esperada or 's/f'} {c.descripcion}" for c in cats)
+                     if cats else "")
         out.append(
             f"### {d.ticker}  [{v.veredicto.upper()}]  (convicción analista {d.conviccion_0_1:.2f})"
             f"{marca_legacy}\n"
@@ -185,7 +190,7 @@ class PM:
         return _leer
 
     def _handler_validar(self, contexto: dict[str, ContextoTicker], ops_previas: int,
-                         cartera_actual: dict[str, float] | None = None):
+                         cartera_actual: dict[str, float] | None = None, gate_fn=None):
         actual = {t.upper(): float(w) for t, w in (cartera_actual or {}).items() if w and w > 0}
 
         def _validar(entrada: dict) -> str:
@@ -202,6 +207,14 @@ class PM:
             # en el gate (directiva 2026-12-09: el ETF es una decisión del PM, no relleno automático).
             caja = round(1.0 - sum(pesos.values()), 6)
             viol = self.ips.validar(pesos, contexto, caja=caja, ops_semana=ops)
+            gate = None
+            if gate_fn is not None:
+                # IA1 H11 = IA2 (23-12): el chequeo del IPS solo no ve clase, liquidez, factor, flags ni el candado (IREN
+                # al 15%: "admisible", y el gate la recortaba a 10%). Con el gate real el PM ve lo que se autorizaría.
+                try:
+                    gate = gate_fn(pesos)
+                except Exception as e:  # noqa: BLE001 — el dry-run no debe tumbar la decisión
+                    gate = {"error": f"no pude correr el gate en seco: {e}"}
             return json.dumps({
                 "caja_resultante": caja,
                 "cartera_cambia": cambia,
@@ -211,6 +224,7 @@ class PM:
                 # igual que el gate: max_ops_semana solo bloquea aumentos/compras; las REDUCCIONES se ejecutan siempre.
                 "nota": "Las reducciones (ventas/recortes) se ejecutan SIEMPRE aunque max_ops_semana esté consumido; "
                         "el tope solo bloquea compras nuevas y aumentos.",
+                **({"gate": gate} if gate is not None else {}),
             }, ensure_ascii=False)
         return _validar
 
@@ -219,7 +233,7 @@ class PM:
                 contexto: dict[str, ContextoTicker], memo_macro: str = "",
                 hit_rate_resumen: str = "", ops_semana_previas: int = 0,
                 alertas_previas: list[str] | None = None, feedback: str = "",
-                packet_txt: str = "", max_tokens: int = 16384,
+                packet_txt: str = "", max_tokens: int = 16384, validar_gate_fn=None,
                 feedback_titulo: str = "EL GATE DEL IPS RECHAZÓ TU PROPUESTA ANTERIOR (re-proponé UNA vez)"
                 ) -> PMDecision:
         flags_txt, _flags = _render_flags(dossiers)
@@ -259,7 +273,8 @@ class PM:
         # leer_memo: disponible si algún dossier trae memo (doc 101). El dossier es índice; el memo, la profundidad.
         memos = {d.ticker.upper(): d.memo for d, _ in dossiers if getattr(d, "memo", None)}
         tools = [VALIDAR_IPS_TOOL, EMITIR_DECISION_TOOL]
-        manejadores = {"validar_ips": self._handler_validar(contexto, ops_semana_previas, cartera_actual)}
+        manejadores = {"validar_ips": self._handler_validar(contexto, ops_semana_previas, cartera_actual,
+                                                            gate_fn=validar_gate_fn)}
         if memos:
             tools.insert(1, LEER_MEMO_TOOL)
             manejadores["leer_memo"] = self._handler_leer_memo(memos)

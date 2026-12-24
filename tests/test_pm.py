@@ -231,7 +231,8 @@ def test_render_pm_surfacea_underwriting_falsadores2_checkpoint_y_notas():
     assert "Underwriting" in txt and "mid-cycle" in txt and "INCOMPLETE" in txt
     assert "Falsadores secundarios" in txt and "margen bruto < 13%" in txt
     assert "Checkpoint 12m" in txt
-    assert "Observaciones del Verificador" in txt and "no primaria" in txt.lower()
+    # IA1 H10 (24-12): las observaciones ya van en el packet; el dossier trae los catalizadores con fecha
+    assert "Observaciones del Verificador" not in txt
 
 
 def test_prompt_version_se_deriva_del_prompt():
@@ -328,3 +329,24 @@ def test_peso_invalido_en_una_compra_deja_la_decision_incompleta():
     dec2 = _pm([resp_tool("emitir_decision", _decision_payload([sin]), _U)]).decidir(
         dossiers=[(_dossier(), _verif())], cartera_actual={"OKLO": 0.05}, caja_actual=0.95, contexto=_ctx())
     assert dec2.operar_ahora is True       # mantener sin peso no es inválido (el gate conserva la posición)
+
+
+def test_render_dossier_trae_catalizadores_con_fecha():
+    from backend.agentes.pm import _render_dossiers
+    from backend.agentes.schemas import Catalizador
+    d = _dossier("IREN")
+    d.catalizadores = [Catalizador(descripcion="vence el cupo GPU Financing 2.0", fecha_esperada="2026-12-31",
+                                   tipo="financiamiento")]
+    txt = _render_dossiers([(d, _verif("IREN"))])
+    assert "Catalizadores: 2026-12-31 vence el cupo GPU Financing 2.0" in txt
+
+
+def test_validar_ips_devuelve_lo_que_autorizaria_el_gate():
+    # IA1 H11 (24-12): validar_ips corre el gate real en seco → el PM ve recortes que el IPS solo no ve
+    pm = _pm([])
+    h = pm._handler_validar(_ctx(), 0, {}, gate_fn=lambda pesos: {"pesos_autorizados": {"OKLO": 0.10},
+                                                                    "recortes_y_bloqueos": ["OKLO: cap DURO por clase"]})
+    out = json.loads(h({"pesos": {"OKLO": 0.15}}))
+    assert out["gate"]["pesos_autorizados"] == {"OKLO": 0.10} and "clase" in out["gate"]["recortes_y_bloqueos"][0]
+    sin = json.loads(pm._handler_validar(_ctx(), 0, {})({"pesos": {"OKLO": 0.15}}))
+    assert "gate" not in sin

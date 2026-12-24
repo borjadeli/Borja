@@ -117,7 +117,7 @@ def test_f1_zona_compra_blanda_entra_libre_pero_marcada(tmp_path):
                                   comprable_por_ticker={"OKLO": False},      # no en COMPRA
                                   admisible_duro_por_ticker={"OKLO": True})  # pero vigente + datos limpios
     assert res.pesos_finales.get("OKLO") == 0.1                             # el PM sizea libre (no capeado)
-    assert any("FUERA de zona COMPRA" in a and "MARCADA" in a for a in res.alertas)   # pero MARCADA para el Auditor
+    assert any("fuera de zona COMPRA" in a and "se mide aparte" in a for a in res.alertas)   # dato, se mide (24-12)
 
 
 def test_p0_1_autoridad_verificacion_fail_bloquea(tmp_path):
@@ -148,7 +148,8 @@ def test_p0_1_review_entra_pero_marcado(tmp_path):
     res = _orq(tmp_path).procesar(_decision([_accion("OKLO", 0.1, "comprar")]), cartera_actual={}, caja_actual=1.0,
                                   contexto=_ctx(), ciclo="c", verif_por_ticker={"OKLO": "review"})
     assert res.pesos_finales.get("OKLO") == 0.1
-    assert any("Verificador REVIEW" in a and "MARCADO" in a for a in res.alertas)
+    assert any("Verificador REVIEW" in a and "verificación parcial" in a for a in res.alertas)
+    assert not any("posición grande" in a for a in res.alertas)     # IA1 H5: el REVIEW no fija tamaño
 
 
 def test_p0_1_sin_verif_backward_compat(tmp_path):
@@ -172,14 +173,14 @@ def test_p0_2_falsador_estructurado_del_dossier_se_guarda(tmp_path):
     assert regs[-1].falsador_afirmacion == "a"                       # el texto del PM queda como nota (diff visible)
 
 
-def test_p0_4_invariante_post_trade_caza_stub_sub_piso(tmp_path):
-    # P0.4 (doc 91): una REDUCCIÓN parcial que deja la posición bajo el piso (0<w<piso) — que antes nadie
-    # chequeaba — ahora la caza el invariante post-trade (la señala para el PM/Auditor; no la auto-corrige).
+def test_reduccion_a_posicion_chica_sin_alerta_de_piso(tmp_path):
+    # auditoría capa de decisión (IA1 H5 = IA2 2.1, 24-12): salió el piso (y su invariante post-trade). Una reducción a
+    # 2% se aplica y no vuelve como alerta de "stub" al PM/Auditor.
     orq = OrquestadorDecision(_ips(peso_min_nombre=0.05), LedgerDecisiones(path=tmp_path / "ld.jsonl"))
-    res = orq.procesar(_decision([_accion("OKLO", 0.02, "aumentar")]),   # 0.10 → 0.02 = reducción a stub
+    res = orq.procesar(_decision([_accion("OKLO", 0.02, "recortar")]),
                        cartera_actual={"OKLO": 0.10}, caja_actual=0.90, contexto=_ctx(), ciclo="c")
-    assert res.pesos_finales.get("OKLO") == 0.02                       # la reducción se aplica
-    assert any("INVARIANTE POST-TRADE" in a and "OKLO" in a for a in res.alertas)   # pero queda SEÑALADO
+    assert res.pesos_finales.get("OKLO") == 0.02
+    assert not any("INVARIANTE POST-TRADE" in a or "piso" in a for a in res.alertas)
 
 
 def test_objecion_media_vuelve_al_pm_y_reevalua(tmp_path):
@@ -647,7 +648,7 @@ def test_piso_es_guia_no_gate_entra_con_alerta(tmp_path):
     res = orq.procesar(_decision([_accion("OKLO", 0.03, "comprar")]), cartera_actual={}, caja_actual=1.0,
                        contexto=_ctx(), ciclo="c")
     assert res.pesos_finales.get("OKLO") == 0.03                     # ENTRA (el PM eligió el tamaño)
-    assert any("por debajo del piso guía" in a for a in res.alertas)  # marcada para el Auditor
+    assert not any("piso" in a for a in res.alertas)                 # 24-12: sin alertas de piso (IA1 H5)
 
 
 def test_etf_heredado_cuenta_como_posicion_y_no_se_recorta(tmp_path):
@@ -887,3 +888,15 @@ def test_carga_cero_no_tumba_un_aumento_por_factor_excedido(tmp_path):
     over, _ = factores_excedidos({**cand, "BBB": 0.02}, cargas, cap=0.30)
     assert "ia" not in over or True      # el exceso lo arma AAA; lo que importa es que BBB no carga 'ia'
     assert not ({"ia"} & {f for f, c in cargas["BBB"].items() if c and c > 0})
+
+
+def test_gate_en_seco_es_el_mismo_gate_y_no_registra(tmp_path):
+    # IA1 H11 (24-12): validar_ips = el gate real (clase, flags, candado), sin escribir el ledger
+    from backend.agentes.runner_semanal import _gate_en_seco
+    orq = _orq(tmp_path)
+    out = _gate_en_seco(orq, {"OKLO": 0.15}, {}, contexto=_ctx(), flags={"OKLO": ["material_weakness"]},
+                        hoy=date(2026, 12, 24), cargas=None, comprable=None, pipeline_fresco=True, admis=None,
+                        clase={}, verifs={}, nav=None)
+    assert out["pesos_autorizados"].get("OKLO", 0) < 0.15
+    assert any("flag de supervivencia no resuelto" in a for a in out["recortes_y_bloqueos"])
+    assert not (tmp_path / "ld.jsonl").exists() or (tmp_path / "ld.jsonl").read_text() == ""

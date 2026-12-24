@@ -154,6 +154,20 @@ class RunnerSemanal:
             except Exception as e:  # noqa: BLE001 — encolar no debe tumbar el ciclo
                 _log.warning("no pude encolar SOLICITAR_DEEP %s: %s", tk or "?", e)
 
+    def _candado_inputs(self):
+        """CANDADO (F1, doc 85): (comprable, admisible_duro, zonas, clase) desde el store de fichas. Lo usan el gate real
+        (al momento del gate) y el gate en seco de validar_ips. Si no se puede computar: {} → fail-closed para compras."""
+        try:
+            from backend.agentes.ficha_store import (StoreFichas, admisible_duro_por_ticker as _admis,
+                                                     comprable_por_ticker as _comprable)
+            _fichas = StoreFichas().todos()
+            return (_comprable(_fichas), _admis(_fichas),   # zona COMPRA blanda: el duro es VIGENTE+datos limpios
+                    {tk: f.latido.zona for tk, f in _fichas.items() if getattr(f, "latido", None)},     # P1-4
+                    {tk: f.clase_d4 for tk, f in _fichas.items() if getattr(f, "clase_d4", None)})     # r12 #1
+        except Exception as e:  # noqa: BLE001
+            _log.warning("no pude computar comprable (candado fail-closed): %s", e)
+            return {}, {}, {}, {}
+
     def _guardar_alertas(self, alertas: list[str]) -> None:
         if not self.alertas_path:
             return
@@ -485,11 +499,19 @@ class RunnerSemanal:
         # 3. PM decide (con las ops ya usadas en la semana para su dry-run y las alertas previas).
         _ultima = {}                       # la última propuesta del PM = la que el gate/Auditor acaba de revisar
 
+        def _validar_gate(pesos: dict[str, float]) -> dict:
+            # IA1 H11 (23-12): validar_ips corre el MISMO gate que la orden real, en seco (no registra nada). Sin la
+            # verificación ciega (corre después, solo sobre lo que el PM compra).
+            c = self._candado_inputs() if self.candado_on else (None, None, {}, {})
+            return _gate_en_seco(self.decision, pesos, pesos_actual, contexto=contexto, flags=flags, hoy=hoy,
+                                 cargas=cargas_por_ticker, comprable=c[0], pipeline_fresco=self.pipeline_fresco,
+                                 admis=c[1], clase=c[3], verifs=verifs, nav=_equity)
+
         def _pm(feedback: str = "", **kw):
             d = self.pm.decidir(dossiers=dossiers, cartera_actual=pesos_actual, caja_actual=caja_pct,
                                 contexto=contexto, memo_macro=memo_txt, hit_rate_resumen=hr,
                                 ops_semana_previas=ops_previas, alertas_previas=alertas_previas,
-                                packet_txt=packet_txt, feedback=feedback, **kw)
+                                packet_txt=packet_txt, feedback=feedback, validar_gate_fn=_validar_gate, **kw)
             if d is not None:
                 _ultima["d"] = d
             return d
@@ -540,17 +562,7 @@ class RunnerSemanal:
         clase_tk_ficha: dict[str, str] = {}
         filings_nuevos: dict[str, bool] = {}   # IA1: filing posterior a la última decisión → etiqueta cambios_opinion
         if self.candado_on:
-            try:
-                from backend.agentes.ficha_store import (StoreFichas, admisible_duro_por_ticker as _admis,
-                                                         comprable_por_ticker as _comprable)
-                _fichas = StoreFichas().todos()
-                comprable_tk = _comprable(_fichas)
-                admis_duro_tk = _admis(_fichas)   # zona COMPRA blanda: el requisito duro es VIGENTE+datos limpios
-                zonas_tk = {tk: f.latido.zona for tk, f in _fichas.items() if getattr(f, "latido", None)}  # P1-4
-                clase_tk_ficha = {tk: f.clase_d4 for tk, f in _fichas.items() if getattr(f, "clase_d4", None)}  # r12 #1
-            except Exception as e:  # noqa: BLE001 — si no se puede computar, el gate recibe {} (fail-closed p/ compras)
-                _log.warning("no pude computar comprable (candado fail-closed): %s", e)
-                comprable_tk, admis_duro_tk = {}, {}
+            comprable_tk, admis_duro_tk, zonas_tk, clase_tk_ficha = self._candado_inputs()
 
         # D.1 (re-audit IA1): el contexto AUXILIAR de cambios_opinion (filings_nuevos) va en SU PROPIO try — un
         # fallo acá NO debe vaciar comprable_tk/admis_duro_tk ni bloquear las compras (no es admisibilidad). Mide
@@ -575,10 +587,15 @@ class RunnerSemanal:
             _cache = getattr(self.research, "cache", None)
             for tk, e in ((_cache.todos() if _cache is not None else {}) or {}).items():
                 tku = tk.upper()
+                _dz = getattr(e, "dossier", None)
                 traza[tku] = {"hash": getattr(e, "hash", None),
                               "verif": getattr(getattr(e, "verif", None), "veredicto", None),
-                              "conviccion_analista": getattr(getattr(e, "dossier", None), "conviccion_0_1", None),
-                              "estado_ficha": _estados.get(tku)}
+                              "conviccion_analista": getattr(_dz, "conviccion_0_1", None),
+                              "estado_ficha": _estados.get(tku),
+                              # IA1 H7 (23-12): el Auditor ve lo que el dossier ya trae (red flags + catalizadores)
+                              "red_flags": [f"{r.tipo}[{r.severidad}]" for r in (getattr(_dz, "red_flags", None) or [])][:6],
+                              "catalizadores": [f"{c.fecha_esperada or 's/f'} {c.descripcion[:100]}"
+                                                for c in (getattr(_dz, "catalizadores", None) or [])][:4]}
             for tku, est in _estados.items():
                 traza.setdefault(tku, {"estado_ficha": est})
             # IA1+IA2 (consulta forward-looking 23-12): el Auditor puede objetar la ESPERA → necesita ver qué rinde cada
@@ -586,8 +603,8 @@ class RunnerSemanal:
             for tku, f in _SFt().todos().items():
                 if getattr(f, "estado", None) == "VIGENTE" and getattr(f, "puente", None) is not None:
                     traza.setdefault(tku.upper(), {}).update(
-                        ret_esp=f.puente.retorno_esperado, zona=getattr(getattr(f, "latido", None), "zona", None),
-                        clase=getattr(f, "clase_d4", None))
+                        ret_esp=f.puente.retorno_esperado, bear=f.puente.perdida_bear,
+                        zona=getattr(getattr(f, "latido", None), "zona", None), clase=getattr(f, "clase_d4", None))
             for tku in hashes:                                  # lo de ESTE ciclo manda sobre el cache
                 traza.setdefault(tku, {})["hash"] = hashes[tku]
             for tku in verifs:
@@ -647,3 +664,29 @@ def _completar_cargas_desde_fichas(cargas_por_ticker: dict) -> None:
                 cargas_por_ticker[tk.upper()] = dict(fc)
     except Exception:  # noqa: BLE001 — si no se puede, el gate igual es fail-closed para aumentos sin cargas
         _log.warning("no pude completar las cargas de factor desde las fichas", exc_info=True)
+
+
+def _gate_en_seco(orq, pesos: dict[str, float], cartera: dict[str, float], *, contexto, flags, hoy, cargas, comprable,
+                  pipeline_fresco, admis, clase, verifs, nav) -> dict:
+    """validar_ips = el gate real (IA1 H11, 23-12). Arma las órdenes que llevan de `cartera` a `pesos` y corre
+    `OrquestadorDecision._gate` (lectura pura: no registra ni ejecuta). Devuelve lo que se autorizaría."""
+    from backend.agentes.schemas import AgentMeta, Falsador, PMAccion, PMDecision
+    acciones = []
+    for tk in sorted(set(pesos) | set(cartera)):
+        w, cur = float(pesos.get(tk, 0.0)), float(cartera.get(tk, 0.0))
+        if abs(w - cur) <= 0.001:      # una diferencia de redondeo (0,1% del NAV) no es una orden
+            continue
+        acc = ("comprar" if cur <= 0 else "aumentar") if w > cur else ("vender" if w <= 0 else "recortar")
+        acciones.append(PMAccion(ticker=tk, accion=acc, peso_objetivo=min(max(w, 0.0), 1.0), conviccion_0_1=0.5,
+                                 por_que_ese_tamano="(validar_ips)", tesis="(validar_ips)",
+                                 falsador=Falsador(afirmacion="(validar_ips)", fecha_limite="2099-12-31",
+                                                   que_lo_mataria="(validar_ips)"),
+                                 que_me_haria_vender="(validar_ips en seco)"))
+    dec = PMDecision(meta=AgentMeta(agent="pm", prompt_version="validar_ips", model="-"), acciones=acciones,
+                     respuestas_flags=[], operar_ahora=True, razon_timing="validar_ips")
+    orq._nav_usd = nav
+    r = orq._gate(dec, dict(cartera), contexto, flags or {}, hoy, None, cargas, comprable, pipeline_fresco, admis,
+                  clase or {}, verifs)
+    return {"pesos_autorizados": {t: round(w, 4) for t, w in sorted(r.pesos_finales.items())},
+            "caja_autorizada": round(r.caja_final, 4), "clip": r.clip, "rechazo_agregado": r.no_action,
+            "recortes_y_bloqueos": list(r.alertas)}

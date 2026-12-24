@@ -26,7 +26,7 @@ _RUIDO = re.compile(
     r"|stock price forecast|should you buy|top .{0,40}competitors|stockinvest|stock trades (flat|higher|lower))",
     re.I)
 _FORMS = ("8-K", "6-K", "10-Q", "10-K", "20-F", "40-F", "S-3", "424B5", "SC 13D", "SC 13D/A")
-MAX_TITULARES = 5
+MAX_TITULARES = 2                # IA1 H10 (23-12): de 196 novedades, 8 eran filings — filings primero, 2 titulares
 MAX_FILINGS = 6                  # revisión 2026-12-21: una ficha con deep viejo no debe llenar el packet de 8-K/424B5
 
 

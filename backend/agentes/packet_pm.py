@@ -103,10 +103,10 @@ def _texto_escenarios(f) -> str | None:
 
 
 def _lineas_puente(f) -> list[str]:
-    from backend.agentes.ficha import sensibilidad_prob_bear, texto_ajustes_balance
+    from backend.agentes.ficha import texto_ajustes_balance
     out = []
     try:
-        for t in (_texto_escenarios(f), texto_ajustes_balance(f), sensibilidad_prob_bear(f)):
+        for t in (_texto_escenarios(f), texto_ajustes_balance(f)):
             if t:
                 out.append(t)
     except Exception:  # noqa: BLE001 — una línea informativa no tumba el packet
@@ -212,7 +212,6 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                                                 f"abrir (fail-closed); hace falta un deep con la plantilla nueva"})
             else:
                 pack.banca_en_zona.append(_resumen_de_ficha(f, peso=0.0))
-                pack.alertas.append({"ticker": tku, "tipo": "entrada", "detalle": f"{tku} ficha en zona COMPRA"})
         elif zona in ("MANTENER", "RECORTE"):
             pack.radar.append(_resumen_de_ficha(f, peso=0.0))
     # RADAR ordenado por RETORNO ESPERADO (auditoría tanda 4, IA1: ordenar por cercanía al gatillo anclaba la atención
@@ -302,8 +301,8 @@ def mesa_asignacion(pack: PaquetePM) -> list[dict]:
                 "estado": r.estado_tesis, "zona": r.zona, "vigente": (r.estado_tesis == "VIGENTE")}
 
     filas = [_fila(r, "TENENCIA (mantener/aumentar/recortar)") for r in pack.posiciones]
-    filas += [_fila(r, "ENTRAR (en zona)") for r in pack.banca_en_zona]
-    filas += [_fila(r, "ENTRAR (fuera de zona)") for r in pack.radar]
+    # auditoría capa de decisión (IA1 H2 = IA2 1.2, 23-12): una sola categoría para lo que no tenés — la zona es un dato
+    filas += [_fila(r, "CANDIDATA (no la tenés)") for r in pack.banca_en_zona + pack.radar]
     # VIGENTE primero; dentro, por retorno esperado desc (unidad limpia); sin ret y no-vigente al fondo (B6/B7).
     filas.sort(key=lambda f: (not f["vigente"], f["ret_esp"] is None, -(f["ret_esp"] or 0.0)))
     # baseline: dónde queda el capital si NINGÚN nombre gana (la alternativa a cada entrada)
@@ -348,6 +347,21 @@ def _usd(x) -> str:
     return "—" if x is None else f"US${x:,.2f}"
 
 
+def _linea_cartera_adelante(pack: PaquetePM) -> list[str]:
+    """IA1 H6 (23-12): el costo de la caja hacia ADELANTE, con los números de las fichas (antes solo se veía el pasado:
+    canasta vs caja en N días). Σ peso·ret_esp de las tenencias + caja·tasa, y Σ peso·pérdida_bear si todo va al bear.
+    Es un dato, no una meta de inversión."""
+    tasa = (pack.caja_info or {}).get("tasa")
+    pos = [r for r in pack.posiciones if r.retorno_esperado is not None]
+    if tasa is None or not pos:
+        return []
+    nombres = sum(r.peso * r.retorno_esperado for r in pos)
+    caja = pack.caja_pct * tasa
+    bear = sum(r.peso * min(0.0, r.perdida_bear) for r in pack.posiciones if r.perdida_bear is not None)
+    return [f"  Cartera actual según las fichas: rinde ~{nombres + caja:.1%} anual ({nombres * 100:.1f} pp de los nombres "
+            f"+ {caja * 100:.1f} pp de la caja); si todas las tenencias fueran al bear: {bear:.1%} del NAV."]
+
+
 def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
@@ -371,7 +385,7 @@ def render_packet(pack: PaquetePM) -> str:
                  "(SOLICITAR_DEEP) si ese contexto es decisivo para sizar. NO es lo mismo que las fichas nuevas.")
     if pack.caja_info:
         from backend.agentes.costo_caja import render_caja
-        L += render_caja(pack.caja_info) + [""]
+        L += render_caja(pack.caja_info) + _linea_cartera_adelante(pack) + [""]
     if pack.novedades:
         # Auditoría tanda 2 (IA1 P1.1, caso ERO/Tucumã): lo publicado DESPUÉS del corte del deep. INFORMACIÓN, no
         # candado: el ruido de agregadores ya se filtró; vos juzgás si mueve un supuesto central (→ SOLICITAR_DEEP o
@@ -401,11 +415,17 @@ def render_packet(pack: PaquetePM) -> str:
             L.append(f"    ⓘ obs. Verificador: {nota}")
         for lp in (getattr(r, "lineas_puente", None) or []):
             L.append(f"    ⚖ {lp}")
-    if pack.banca_en_zona:
-        L.append("\nBANCA EN ZONA DE COMPRA (candidatas a entrada, tesis vigente — con tesis, pérdida bear y falsador):")
-        for r in pack.banca_en_zona:
-            L.append(f"- {r.ticker} precio {_usd(r.precio)} ≤ compra {_usd(r.gatillo_compra)} · ret_esp "
-                     f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
+    candidatas = sorted(pack.banca_en_zona + pack.radar,
+                        key=lambda r: -(r.retorno_esperado if r.retorno_esperado is not None else -9e9))
+    if candidatas:
+        # auditoría capa de decisión (IA1 H2 = IA2 1.2/1.3, 23-12): UNA sola sección con el mismo formato para todas.
+        # Antes las de zona COMPRA iban a BANCA (con tesis/variant/falsador) y el resto a RADAR (sin eso, "[bajo 8%]",
+        # sensibilidad solo si cruzaba la zona) → el armado decidía qué se miraba primero.
+        L.append("\nFICHAS VIGENTES QUE NO TENÉS (ordenadas por retorno esperado; la zona y el gatillo son datos de la "
+                 "ficha, no una orden):")
+        for r in candidatas:
+            L.append(f"- {r.ticker} [zona {r.zona or '—'}] precio {_usd(r.precio)} · gatillo {_usd(r.gatillo_compra)} · "
+                     f"ret_esp {r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
                      + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else "") + _vtxt(r))
@@ -416,22 +436,6 @@ def render_packet(pack: PaquetePM) -> str:
                 L.append(lv)
             if r.falsador:
                 L.append(f"    falsador: {r.falsador}")
-            for nota in (r.notas_verificador or []):
-                L.append(f"    ⓘ obs. Verificador: {nota}")
-            for lp in (getattr(r, "lineas_puente", None) or []):
-                L.append(f"    ⚖ {lp}")
-    if pack.radar:
-        L.append("\nRADAR (fichas VIGENTE fuera de zona de compra, ordenadas por retorno esperado — el gatillo es la "
-                 "referencia de la ficha, no un precio obligatorio; [bajo 8%] = rinde menos que el mínimo, en un nombre "
-                 "que no tenés):")
-        for r in pack.radar:
-            dist = f"+{(r.precio / r.gatillo_compra - 1) * 100:.0f}%" if (r.precio and r.gatillo_compra) else "—"
-            _z = "bajo 8%" if r.zona == "RECORTE" else r.zona     # RECORTE es una señal para TENENCIAS (IA2)
-            L.append(f"- {r.ticker} [{_z}] precio {_usd(r.precio)} vs compra {_usd(r.gatillo_compra)} ({dist} del gatillo) · "
-                     f"ret_esp {r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
-                     f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
-                     + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
-                     + (" · ⚠sector-LEGACY" if getattr(r, "contexto_sectorial_legacy", False) else "") + _vtxt(r))
             for nota in (r.notas_verificador or []):
                 L.append(f"    ⓘ obs. Verificador: {nota}")
             for lp in (getattr(r, "lineas_puente", None) or []):

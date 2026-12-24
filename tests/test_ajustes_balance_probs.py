@@ -5,7 +5,7 @@
 from dataclasses import dataclass, field
 
 from backend.agentes import schemas as sc
-from backend.agentes.ficha import (aplicar_ajustes_balance, backfill_desde_dossier, sensibilidad_prob_bear,
+from backend.agentes.ficha import (aplicar_ajustes_balance, backfill_desde_dossier,
                                    texto_ajustes_balance)
 from backend.agentes.verificador import notas_probabilidades, revisar_ajustes_balance, verificar
 
@@ -184,20 +184,8 @@ def test_verificar_devuelve_ajustes_rechazados_y_notas():
     assert any(n.startswith("P(bear) SIN fundamento") for n in r.notas)
 
 
-# ---- punto 4: ¿la zona depende de pocos puntos de P(bear)? ----
-
-def test_sensibilidad_marca_solo_cuando_cambia_la_zona():
-    base = _D(_esc())
-    kw = dict(deuda_neta=0.0, acciones=100e6, caja=None)
-    f = backfill_desde_dossier("X", base, precio=40.0, **kw)
-    # buscar un precio en la frontera: el gatillo de compra de hoy; un poco abajo es COMPRA y +10pp de bear lo saca
-    p = f.gatillos.compra * 0.98
-    g = backfill_desde_dossier("X", base, precio=p, **kw)
-    assert g.latido.zona == "COMPRA"
-    txt = sensibilidad_prob_bear(g)
-    assert txt and "con P(bear) 35% sería MANTENER" in txt
-    # lejos de la frontera (muy barata) → robusta → None
-    assert sensibilidad_prob_bear(backfill_desde_dossier("X", base, precio=p * 0.3, **kw)) is None
+# (punto 4, sensibilidad a P(bear) solo si cruza la zona: SALIÓ el 24-12 — IA2 1.3, invitaba a mover la P(bear)
+# para cruzar el corte)
 
 
 def test_packet_muestra_ajustes_y_sensibilidad():

@@ -78,7 +78,7 @@ def test_packet_arma_posiciones_banca_y_alertas():
     assert [r.ticker for r in pack.posiciones] == ["MP"] and pack.posiciones[0].zona == "RECORTE"
     assert [r.ticker for r in pack.banca_en_zona] == ["OKLO"]  # ficha en COMPRA, no tenencia
     assert any(a["tipo"] == "recorte" and a["ticker"] == "MP" for a in pack.alertas)
-    assert any(a["tipo"] == "entrada" and a["ticker"] == "OKLO" for a in pack.alertas)
+    assert not any(a["tipo"] == "entrada" for a in pack.alertas)   # 24-12: la zona es un dato, no una alerta (IA1 H2)
     assert [o["ticker"] for o in pack.oportunidades_top] == ["NUEVA"]   # ficha-less top score
 
 
@@ -161,7 +161,7 @@ def test_radar_muestra_vigentes_fuera_de_zona_compra():
     pack = construir_packet(fichas={"CRDO": radar_f}, posiciones={}, caja_pct=0.9, equity=100000.0)
     assert [r.ticker for r in pack.radar] == ["CRDO"]
     assert [r.ticker for r in pack.banca_en_zona] == []        # no está en COMPRA → no es banca
-    assert "RADAR" in render_packet(pack)
+    assert "FICHAS VIGENTES QUE NO TENÉS" in render_packet(pack)
 
 
 def test_packet_marca_tesis_no_vigente():
@@ -240,8 +240,7 @@ def test_radar_ordenado_por_retorno_esperado_y_recorte_rotulado_para_no_tenencia
     assert rets == sorted(rets, reverse=True)
     txt = render_packet(pack)
     assert "ordenadas por retorno esperado" in txt
-    if any(r.zona == "RECORTE" for r in pack.radar):
-        assert "[bajo 8%]" in txt and "[RECORTE]" not in txt.split("RADAR", 1)[1].split("\n\n", 1)[0]
+    assert "[bajo 8%]" not in txt and "RADAR" not in txt and "BANCA" not in txt   # una sola mesa (IA1 H2, 24-12)
 
 
 def test_packet_muestra_cada_escenario_con_el_puente_de_la_ficha():
@@ -253,3 +252,14 @@ def test_packet_muestra_cada_escenario_con_el_puente_de_la_ficha():
     va = f.puente.valor_accion
     assert "puente de la ficha" in txt
     assert f"bull ${va['bull']:,.2f} ({va['bull'] / 18.0:.2f}x, p25)" in txt and f"E[V] ${f.puente.e_v:,.2f}" in txt
+
+
+def test_una_sola_mesa_con_el_mismo_formato_para_compra_y_fuera_de_zona():
+    # auditoría capa de decisión (IA1 H2 = IA2 1.2, 24-12): la de zona COMPRA y la de fuera de zona salen en la MISMA
+    # sección, con el mismo formato (tesis/falsador), ordenadas por retorno; precios en US$.
+    pack = construir_packet(fichas={"OKLO": _ficha("OKLO", 18.0), "CRDO": _ficha("CRDO", 50.0)}, posiciones={},
+                            caja_pct=0.9, equity=100000.0)
+    txt = render_packet(pack)
+    sec = txt.split("FICHAS VIGENTES QUE NO TENÉS", 1)[1].split("\n\n", 1)[0]
+    assert "OKLO" in sec and "CRDO" in sec and "US$" in sec
+    assert "ENTRAR (en zona)" not in txt and "CANDIDATA (no la tenés)" in txt

@@ -1035,41 +1035,6 @@ def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, 
     return ficha
 
 
-def sensibilidad_prob_bear(ficha: Ficha, *, delta: float = 0.10) -> str | None:
-    """¿La conclusión depende de unos pocos puntos de P(bear)? (auditoría tanda 2: IA1 §5 "pedir revisión cuando la
-    conclusión dependa de unos pocos puntos de probabilidad", IA2 #3 "diez puntos de P(bear) mueven el retorno 2-4
-    puntos por año"). Mueve `delta` de probabilidad entre base y bear (o bull si no hay base) y recalcula la zona con
-    el precio de la ficha. 10pp = la incertidumbre honesta de una P(bear) que es juicio (medido 2026-12-21 sobre las 13
-    fichas: ±5pp no movía ninguna; ±10pp marca HIMS RECORTE↔MANTENER e ICHR COMPRA→MANTENER). Devuelve un texto
-    SOLO si la zona cambia; None si es robusta o faltan insumos. Es INFORMACIÓN para el PM (que juzga si la P(bear)
-    está bien fundada), no un gate."""
-    p, lat = ficha.puente, ficha.latido
-    if p is None or lat is None or not p.precio:
-        return None
-    esc = {e.nombre: e for e in ficha.escenarios}
-    bear = esc.get("bear")
-    contra = esc.get("base") or esc.get("bull")
-    if bear is None or contra is None or bear.prob is None or contra.prob is None:
-        return None
-    from dataclasses import replace
-    out = []
-    for signo in (+1, -1):
-        d = signo * delta
-        if bear.prob + d < 0 or contra.prob - d < 0:
-            continue
-        movidos = [replace(e, prob=(e.prob + d if e is bear else e.prob - d if e is contra else e.prob))
-                   for e in ficha.escenarios]
-        res = calcular_puente(movidos, precio=p.precio, deuda_neta=ficha.deuda_neta, acciones=ficha.acciones,
-                              dilucion_total=ficha.dilucion_total, clase=ficha.clase_d4,
-                              instrumentos=ficha.instrumentos)
-        if res is not None and res[2].zona != lat.zona:
-            out.append(f"con P(bear) {bear.prob + d:.0%} sería {res[2].zona} (ret_esp {res[0].retorno_esperado:.1%})")
-    if not out:
-        return None
-    return (f"la zona depende de ±{delta * 100:.0f}pp de P(bear) (hoy {bear.prob:.0%} → {lat.zona}, ret_esp "
-            f"{p.retorno_esperado:.1%}): " + "; ".join(out) + " — juzgá si la P(bear) está fundamentada")
-
-
 def texto_ajustes_balance(ficha: Ficha) -> str | None:
     """Línea para el PM con los ajustes del balance inicial que declaró el Analista (auditoría tanda 2, punto 1)."""
     aj = list(getattr(ficha, "ajustes_balance", None) or [])

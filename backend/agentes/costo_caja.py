@@ -129,11 +129,13 @@ def render_caja(info: dict | None) -> list[str]:
         L.append(f"  caja material (≥{info['umbral_material']:.0%}) desde {info['desde']}; sin curva del benchmark "
                  "para medir el costo de oportunidad.")
         return L
-    falt = f" (sin {', '.join(info['faltan'])}; renormalizado)" if info.get("faltan") else ""
-    L.append(f"  Costo de oportunidad desde que la caja es material (≥{info['umbral_material']:.0%}, desde "
-             f"{info['desde']}, {info['dias']} días): canasta benchmark {info['ret_canasta']:+.2%}{falt} vs caja "
-             f"{info['ret_caja']:+.2%} → {info['diferencia'] * 100:+.1f} pp.")
+    # IA1 H6 (auditoría capa de decisión, 23-12): el costo PASADO (canasta vs caja en N días) solo se muestra cuando
+    # dispara el falsador de caja; el dato de todos los días es el de ADELANTE (packet_pm._linea_cartera_adelante).
     if info.get("dispara"):
+        falt = f" (sin {', '.join(info['faltan'])}; renormalizado)" if info.get("faltan") else ""
+        L.append(f"  Costo de oportunidad desde que la caja es material (≥{info['umbral_material']:.0%}, desde "
+                 f"{info['desde']}, {info['dias']} días): canasta benchmark {info['ret_canasta']:+.2%}{falt} vs caja "
+                 f"{info['ret_caja']:+.2%} → {info['diferencia'] * 100:+.1f} pp.")
         L.append(f"  ⚠ FALSADOR DE CAJA (código, una sola condición): la canasta le ganó a la caja por más de "
                  f"{info['falsador_pp'] * 100:.0f} pp desde que la caja es material. Re-justificá la caja: qué "
                  "esperás comprar, a qué precio, y por qué eso vale más que este costo. No te obliga a comprar: un "

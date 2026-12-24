@@ -8,7 +8,8 @@ fecha: "2026-10-26"
 # --- Límites de cartera (decisiones del operador 2026-10-26; max_posiciones 12→20 en r7a #1) ---
 max_posiciones: 20             # r7a #1: 12→20. NO cuenta los ETFs de estacionamiento (ver abajo)
 peso_max_nombre: 0.20          # 20% por nombre
-peso_min_nombre: 0.05          # PISO 5% por posición (decisión operador 2026-11-24): nada de stubs 1-2% — si la abrís, que pese
+# peso_min_nombre (piso 5%) SALIÓ el 24-12 (auditoría capa de decisión, IA1 H5 = IA2 2.1): solo generaba alertas que
+# funcionaban como tabla de tamaños. El PM pone el tamaño; si es tan chico que no mueve la cartera, dice para qué.
 
 # --- IPS por TIERS (P1.3, doc 91 §7 — reemplaza al piso rígido con 4 categorías ECONÓMICAS) ---
 # IA1 it.2: la opcionalidad es una categoría distinta, NO un CORE chico → NO hay tier 3-5% (evita que toda posición
@@ -24,7 +25,7 @@ tiers:
 # harness vía `evaluar_sombra.py`), pero el gate duro NO los aplica. Los ÚNICOS caps que gatean son los límites
 # estructurales del operador: peso_max_nombre (20%), sector/cuello, max_por_factor, liquidez, caja, ops. La
 # protección por arquetipo (cíclica/infra/pre_revenue) hoy vive como JUICIO en el prompt del PM (presupuesto de
-# pérdida ~2% NAV + valuación según arquetipo), no como cap duro. Para hacerlos duros haría falta una decisión
+# costo del bear declarado por el PM + valuación según arquetipo), no como cap duro. Para hacerlos duros haría falta una decisión
 # explícita del operador (revertiría el norte). Tiers/arquetipo/banda/evidencia = instrumentos de MEDICIÓN.
 cap_por_arquetipo: {compounder: 0.15, ciclica: 0.10, infra: 0.10, pre_revenue: 0.0}
 cap_por_banda: {COMPRA_FUERTE: 0.15, COMPRA: 0.10, MANTENER: 0.0, RECORTE: 0.0}

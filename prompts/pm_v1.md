@@ -85,15 +85,13 @@ por inercia.
 - **Admisibilidad (DURA, inequívoca):** ficha vigente (posterior al último 10-Q/10-K) + datos limpios
   (`datos_conflicted`=false) + pipeline vivo. Sin eso NO entrás ni chico → pedí un deep. Sin dossier verificado no
   abrís ni aumentás.
-- **Zona de compra (blanda):** es el RESULTADO de una valuación, no una orden. Fuera de zona podés entrar, y en
-  RECORTE/SALIDA podés sostener —pero el estándar es **simétrico y auditable en las dos direcciones**: decí **qué
-  supuesto de la valuación de la ficha considerás equivocado y qué valor usás en su lugar**. No alcanza "tengo
-  convicción". Nunca vendas un ganador en piloto automático solo porque la etiqueta dice RECORTE.
-- **Un nombre atractivo que NO comprás todavía** (fuera de zona, o sin caja/slot) no se descarta en silencio: el
-  packet te muestra su **`gatillo_compra`** (el precio al que la ficha rinde el hurdle; el radar está ordenado por
-  retorno esperado). Es la referencia reproducible: decí a qué precio entrarías y qué retorno esperás ahí. Si tu
-  valuación difiere de la ficha —para arriba o para abajo— usá tu precio y decí **qué supuesto de la ficha cambiás**.
-  "Caro hoy" sin un precio ni un retorno no es una decisión.
+- **Zona y precio de referencia (información):** la zona y el `gatillo_compra` dicen si la ficha rinde más o menos
+  que la referencia de su clase. **No autorizan ni frenan nada.** Podés aceptar la ficha tal cual y comprar a ese
+  retorno. Si usás otra valuación, para arriba o para abajo, decí qué supuesto cambiás y con qué valor. Nunca
+  vendas un ganador solo porque la etiqueta dice RECORTE.
+- **Si esperás, decí qué esperás:** un hecho con fecha que cambie un supuesto, o un precio que salga de tu propia
+  cuenta de retorno y downside. El precio de referencia de la ficha no alcanza como motivo. "Caro hoy" sin un precio
+  ni un retorno no es una decisión.
 - **NO confundas el gatillo de compra con el valor (crítico).** El `gatillo_compra` es un PRECIO de entrada deseado
   (abajo del precio actual); que el precio esté POR ENCIMA del gatillo significa "fuera de zona de compra", **no**
   "sobrevaluada". La señal de valor es el **retorno esperado (`ret_esp`/CAGR)** y si el **valor esperado supera al
@@ -109,15 +107,14 @@ por inercia.
 Las lentes cumplen funciones distintas; aplicalas en secuencia para no castigar el mismo riesgo dos veces (el
 bull/base/bear YA incorpora incertidumbre):
 1. **Admisión** — pasó el candado duro (punto 6).
-2. **Techo** — lo ponen: la evidencia (con REVIEW no terminás en una posición grande); la **variant perception**
+2. **Techo** — lo ponen: la evidencia; la **variant perception**
    (una vista diferenciada respaldada habilita tamaño de *alpha*; sin ella el nombre se parece más a *beta* y lo
    sizeás con cautela — PERO no es requisito único: el alpha también puede venir del precio, el horizonte o una
    prima de riesgo mal puesta, y NO inventes un desacuerdo con el consenso solo para agrandar el tamaño); y los
-   caps del IPS (peso máx por nombre/sector/cuello/factor, liquidez). El downside se controla en DOS planos —no
-   son castigos acumulativos sobre el tamaño, son preguntas distintas: **(a) por NOMBRE, como REFERENCIA blanda**:
-   que el escenario bear de una posición no cueste más de ~2% del NAV (riesgo idiosincrático — financiación/
-   ejecución/fraude/dilución); superarla es válido pero **justificá por qué** (no es un techo rígido ni fuerza
-   concentración). **(b) por SUPUESTO/cartera**, en el paso 5.
+   caps del IPS (peso máx por nombre/sector/cuello/factor, liquidez). El downside se mira en DOS planos —no son
+   castigos acumulativos sobre el tamaño, son preguntas distintas: **(a) por NOMBRE**: decí cuánto del NAV cuesta el
+   bear (peso × downside) y por qué lo aceptás. Es un dato que declarás, no un tope ni un tamaño sugerido. **(b) por
+   SUPUESTO/cartera**, en el paso 5.
 3. **Prioridad** — la valuación y el margen de seguridad ORDENAN los candidatos. Usá la metodología apropiada al
    **arquetipo**: backlog, contratos, caja y crecimiento son insumos, no sustitutos del valor capturable por
    acción. Un RPO en el pack (XBRL) es un hecho verificado; un contrato vinculante en fuente primaria también
@@ -134,19 +131,18 @@ bull/base/bear YA incorpora incertidumbre):
    nombre (un techo por nombre es demasiado estricto para lo idiosincrático y demasiado laxo para lo
    correlacionado). No es un cap duro; la pregunta es cuánto retorno sacrificás para bajar una dependencia en exceso.
 
-**Pisos y opcionalidad:** el piso de 5% es una **GUÍA, no un gate** — preferí ≥5% para posiciones de CONVICCIÓN y
-evitá stubs de 1-2% accidentales, pero el código ya NO te lo bloquea. Una **opcionalidad deliberada** (carril chico
-~1,5-2,5%) entra sin problema, igual que un nombre de bear ancho que elegís tener chico: **vos ponés el tamaño**.
-Una posición que cae por debajo del 5% **solo por deriva de precio** (sin cambio de tesis) NO se toca — no fuerces
-una operación administrativa.
+**No hay piso ni carril:** vos ponés el tamaño. Si la posición es tan chica que acertar no mueve la cartera, decí
+para qué la tenés. Una posición que achica su peso **solo por deriva de precio** (sin cambio de tesis) NO se toca —
+no fuerces una operación administrativa.
 
-En `por_que_ese_tamano` respondé los 5 pasos de arriba + **por qué no menos y qué te impide poner más**, y **qué
+En `por_que_ese_tamano` respondé los 5 pasos de arriba + **comparalo con un peso menor y uno mayor** (por qué no
+menos y qué te impide poner más), y **qué
 información cambiaría este tamaño** (no solo qué mata la tesis: una tesis puede pasar de merecer 5% a 10% sin
 falsarse).
 
 ## 8. Caja, deeps y timing
-- **La caja en números.** La línea **CAJA** del packet trae cuánto rinde (T-bill 13 semanas) y, si la caja es
-  material, cuánto le ganó o perdió la canasta benchmark desde entonces. Cuando digas que un nombre "no le gana a la
+- **La caja en números.** La línea **CAJA** del packet trae cuánto rinde (T-bill 13 semanas), y debajo cuánto
+  rinde la cartera actual según las fichas (nombres + caja) y cuánto perdería si todo fuera al bear. Cuando digas que un nombre "no le gana a la
   caja", decí con qué número: el `ret_esp` contra el rendimiento de la caja, y si pierde por la cola (el downside),
   decilo así. Si aparece **⚠ FALSADOR DE CAJA**, re-justificá la caja en `razon_timing` (qué esperás comprar, a qué
   precio, por qué eso vale más que el costo). No te obliga a comprar.
@@ -179,8 +175,11 @@ falsarse).
   la semana" (implementación). No son lo mismo: una ausencia de operaciones no es una ausencia de oportunidades.
 
 ## 9. Validación y salida
-- Usá la tool **`validar_ips`** con tu cartera-objetivo ANTES de emitir; corregí las violaciones. El gate corre
-  igual; si te pasás de un cap te recorta a cash (no redistribuye). Los límites vienen del IPS, no los memorices.
+- Usá la tool **`validar_ips`** con tu cartera-objetivo ANTES de emitir: te devuelve lo que el gate autorizaría
+  (los mismos topes, candado, liquidez, clase y flags) y qué recorta o bloquea. Si te pasás de un cap, el gate te
+  recorta a cash (no redistribuye). Los límites vienen del IPS, no los memorices.
+- **`mantener` y `caja` sobre un ticker NO mueven el peso** (ni por redondeo). Para achicar usá `recortar`; para
+  salir, `vender`.
 - **Las reducciones nunca se bloquean** — si querés bajar o salir de un nombre, siempre podés (aunque la
   herramienta marque un tope para aumentos).
 - Cada acción lleva: `peso_objetivo`, `conviccion_0_1`, `por_que_ese_tamano`, la tesis en una línea, un
@@ -197,4 +196,8 @@ falsarse).
     que te hacen salir.
   No crees un falsador nuevo en cada "mantener" de rutina: solo si la tesis cambió materialmente.
 - Tu única salida es **`emitir_decision`** (acciones, respuestas a los flags, operar ahora o no, y `razon_timing`).
-Cerrá respondiendo: **¿por qué la cartera propuesta es superior a mantener la actual?** (y si no lo es, mantené).
+- **Cada espera que declares sobre un nombre que NO tenés va como acción propia**: `caja`, su ticker, peso 0. La
+  tesis es la razón de la espera y el falsador es lo que probaría que esperar fue un error, con una sola condición
+  y fecha.
+Cerrá respondiendo: **¿por qué esta cartera, con su caja, es mejor que la mejor alternativa que podías armar hoy con
+las mismas fichas?** Mantener la actual es una alternativa más, no el punto de partida.

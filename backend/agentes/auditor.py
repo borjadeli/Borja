@@ -55,6 +55,10 @@ EMITIR_AUDITORIA_TOOL = {
 }
 
 
+def _pct(x) -> str:
+    return f"{x:.1%}" if isinstance(x, (int, float)) else "—"
+
+
 def _render_alternativas(decision: PMDecision, cartera: dict[str, float], traza: dict[str, dict] | None,
                          n: int = 5) -> str:
     """IA1+IA2 (consulta forward-looking 23-12): el Auditor no veía qué quedó AFUERA → no podía auditar la espera.
@@ -66,7 +70,9 @@ def _render_alternativas(decision: PMDecision, cartera: dict[str, float], traza:
              if t != "CAJA" and t not in dentro and v.get("estado_ficha") == "VIGENTE" and v.get("ret_esp") is not None]
     filas.sort(key=lambda x: -x[1]["ret_esp"])
     caja = (traza or {}).get("CAJA", {}).get("caja")
-    out = [f"- {t}: retorno esperado {v['ret_esp']:.1%}/a · zona {v.get('zona') or '—'} · clase {v.get('clase') or '—'}"
+    out = [f"- {t}: retorno esperado {v['ret_esp']:.1%}/a · bear {_pct(v.get('bear'))} · zona {v.get('zona') or '—'} · "
+           f"clase {v.get('clase') or '—'}"
+           + (f" · catalizadores: {'; '.join(v['catalizadores'])}" if v.get("catalizadores") else "")
            for t, v in filas[:n]]
     if caja:
         out.append(f"- (caja: {caja})")
@@ -88,14 +94,31 @@ def _render_decision(decision: PMDecision, traza: dict[str, dict] | None = None)
             out.append(f"Analista {float(tz['conviccion_analista']):.2f}")
         if tz.get("estado_ficha") and tz["estado_ficha"] != "VIGENTE":
             out.append(f"ficha {tz['estado_ficha']}")
+        if (tz.get("verif") or "").lower() in ("review", "fail"):
+            out.append(f"verif {str(tz['verif']).upper()}")
         if tz.get("caja"):        # IA2 #8: rendimiento de la caja + costo de oportunidad vs el benchmark
             out.append(str(tz["caja"]))
         if tz.get("novedades"):   # IA1 P1.1: qué salió DESPUÉS del deep (¿lo consideró el PM?)
             out.append("NOVEDADES post-deep: " + " | ".join(str(x)[:110] for x in tz["novedades"]))
         return (" · " + " · ".join(out)) if out else ""
+    def _detalle(a) -> str:
+        # IA1 H7 = IA2 5.1 (23-12): el Auditor objetaba como "omitido" lo que el falsador ya decía (DOJ/SMCI) porque no
+        # lo veía. Ahora recibe, de cada orden, el porqué del tamaño, el falsador, la salida y lo que trae el dossier.
+        tz = traza.get(a.ticker.upper(), {})
+        L = [f"    por qué ese tamaño: {a.por_que_ese_tamano}",
+             f"    falsador: {a.falsador.afirmacion} (límite {a.falsador.fecha_limite}) · qué me haría vender: "
+             f"{a.que_me_haria_vender}"]
+        if tz.get("ret_esp") is not None or tz.get("bear") is not None:
+            L.append(f"    ficha: retorno esperado {_pct(tz.get('ret_esp'))}/a · bear {_pct(tz.get('bear'))}")
+        if tz.get("red_flags"):
+            L.append(f"    red flags del dossier: {', '.join(tz['red_flags'])}")
+        if tz.get("catalizadores"):
+            L.append(f"    catalizadores del dossier: {'; '.join(tz['catalizadores'])}")
+        return "\n" + "\n".join(L)
     return "\n".join(
         f"- {a.ticker}: {a.accion} → peso_objetivo {a.peso_objetivo:.1%} (convicción PM {a.conviccion_0_1:.2f}"
-        f"{_extra(a.ticker)}); tesis: {a.tesis}" for a in decision.acciones)
+        f"{_extra(a.ticker)}); tesis: {a.tesis}" + (_detalle(a) if a.accion != "caja" or a.ticker != "CAJA" else "")
+        for a in decision.acciones)
 
 
 class Auditor:
@@ -112,9 +135,6 @@ class Auditor:
         _v = {t: (v or "").lower() for t, v in (verif_por_ticker or {}).items()}
         fails = [t for t, v in _v.items() if v == "fail"]
         fails_txt = ", ".join(fails) if fails else "(ninguno con FAIL)"
-        # P1.4 (doc 91): surface los REVIEW (parcial) — el PM NO debe tratarlos como PASS (caso EXE/VST/EME).
-        reviews = [t for t, v in _v.items() if v == "review"]
-        reviews_txt = ", ".join(reviews) if reviews else "(ninguno en REVIEW)"
         # P1.4 — CONTROLES DETERMINISTAS (capa 1): lo que el código YA detectó en el gate (bloqueos por verificación,
         # stubs sub-piso, datos no reconciliados, entradas fuera de zona). El auditor NO debe ignorarlos.
         ctrl_txt = ("\n".join(f"- {c}" for c in controles_deterministas)
@@ -129,19 +149,16 @@ class Auditor:
             f"=== DECISIÓN DEL PM (operar_ahora={decision.operar_ahora}) ===\n{_render_decision(decision, traza_por_ticker)}\n"
             f"Timing: {decision.razon_timing}\n\n"
             f"=== NOMBRES CON VERIFICACIÓN FALLIDA (FAIL) ===\n{fails_txt}\n\n"
-            f"=== NOMBRES EN REVIEW (verificación PARCIAL — el PM NO debe tratarlos como PASS) ===\n{reviews_txt}\n\n"
             f"=== CONTROLES DETERMINISTAS (capa 1 — el código YA los detectó; NO los ignores) ===\n{ctrl_txt}\n\n"
             f"=== VIOLACIONES DEL IPS DETECTADAS POR EL CÓDIGO ===\n{viol_txt}\n\n"
             f"=== ANÁLISIS DE CARTERA (concentración por factor de tesis · tesis cambiadas) ===\n"
             f"{cartera_analisis or '(sin señales de cartera)'}\n\n"
             f"=== FICHAS VIGENTES QUE EL PM NO COMPRÓ (las de mayor retorno esperado; contexto, no una lista de compra) "
             f"===\n{alt_txt}\n\n"
-            f"ANTES de concluir 'sin objeciones', confirmá que revisaste los CONTROLES DETERMINISTAS y los REVIEW: "
-            f"si el PM actuó (abrió/aumentó) sobre un nombre en FAIL/REVIEW, o lo llamó PASS, o dejó un control "
-            f"disparado sin justificar, ESO es una objeción material. Aplicá la MISMA vara económica a todos los "
-            f"nombres (no normalices agresivo a uno y no a otro).\n"
-            f"Buscá en la web PARA REFUTAR (checklist: eventos vinculantes ≤90d, cláusulas de filings, cambios "
-            f"de guidance/capex, acuerdos/competidor). Después llamá a emitir_auditoria. No vetás: objetás con "
+            f"Aplicá la MISMA vara económica a todos los nombres, comprados y esperados. Mirá primero si el dossier ya "
+            f"trae el riesgo (falsador, red flags, catalizadores de cada orden). Buscá en la web en las dos direcciones "
+            f"(checklist: eventos vinculantes ≤90d, cláusulas de filings, cambios de guidance/capex, competidor o "
+            f"acuerdo nuevo, y el nombre no comprado de mayor retorno). Después llamá a emitir_auditoria. No vetás: objetás con "
             f"predicciones falsables; máx {_MAX_OBJECIONES}, cada una material (cambia un número de D1, un "
             f"falsador o una clasificación), con evidencia (url) y consecuencia. En cada objeción poné `ticker`: el "
             f"ticker EXACTO de la orden a la que apunta (como figura en la decisión), o null si es sobre la cartera o "

@@ -102,7 +102,8 @@ def test_auditor_user_trae_el_checklist_web():
     aud = _auditor({"objeciones": [], "devuelve_al_pm": False})
     aud.auditar(_decision([_accion()]), cartera_actual={}, caja_actual=1.0)
     user_msg = aud.ag._cliente.llamadas[0]["messages"][0]["content"]
-    assert "REFUTAR" in user_msg and "checklist" in user_msg.lower()
+    # auditoría capa de decisión (IA1 H9, 23-12): la búsqueda va en las dos direcciones (también lo que encarece esperar)
+    assert "dos direcciones" in user_msg and "checklist" in user_msg.lower() and "no comprado" in user_msg
 
 
 def test_auditor_truncado_no_aprueba_en_silencio():
@@ -155,3 +156,17 @@ def test_auditor_ve_las_vigentes_no_compradas_y_puede_objetar_la_espera():
         _decision([_accion("OKLO", 0.03)]), cartera_actual={}, caja_actual=0.97, traza_por_ticker=traza)
     user = llm.llamadas[0]["messages"][0]["content"]
     assert "QUE EL PM NO COMPRÓ" in user and "IREN" in user and "ESPERA" in user
+
+
+def test_auditor_ve_falsador_tamano_red_flags_y_catalizadores_de_cada_orden():
+    # IA1 H7 = IA2 5.1 (24-12): objetaba como "omitido" lo que el falsador ya decía (DOJ/SMCI) porque no lo veía.
+    traza = {"OKLO": {"estado_ficha": "VIGENTE", "ret_esp": 0.18, "bear": -0.55, "verif": "review",
+                      "red_flags": ["dilucion[alta]"], "catalizadores": ["2027-02-04 voto de accionistas"]}}
+    llm = ScriptedLLM([resp_tool("emitir_auditoria", {"objeciones": [], "devuelve_al_pm": False}, _U)])
+    Auditor(Agente("auditor", "auditor_v1", "claude-sonnet-5-5", cliente=llm)).auditar(
+        _decision([_accion("OKLO", 0.03)]), cartera_actual={}, caja_actual=0.97, traza_por_ticker=traza)
+    user = llm.llamadas[0]["messages"][0]["content"]
+    for frag in ("por qué ese tamaño:", "falsador:", "qué me haría vender:", "bear -55.0%", "dilucion[alta]",
+                 "2027-02-04 voto de accionistas", "verif REVIEW"):
+        assert frag in user, frag
+    assert "NOMBRES EN REVIEW" not in user and "ANTES de concluir" not in user

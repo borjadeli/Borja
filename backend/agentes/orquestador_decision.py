@@ -323,7 +323,6 @@ class OrquestadorDecision:
               clase_tk: dict[str, str] | None = None,
               verifs: dict[str, str] | None = None) -> ResultadoDecision:
         peso_max = float(self.ips.cfg.get("peso_max_nombre", 1.0))
-        piso = float(self.ips.cfg.get("peso_min_nombre", 0.0))   # piso por posición (no stubs) — operador 2026-11-24
         cap_flag = float(self.ips.cfg.get("cap_flag_supervivencia", peso_max))
         banda = float(self.ips.cfg.get("banda_peso_existente", 0.03))
         clase_tk = clase_tk or {}      # r12 #1: clase efectiva por ticker (cap duro)
@@ -389,8 +388,8 @@ class OrquestadorDecision:
             if v == "fail":
                 alertas.append(f"{tk}: Verificador FAIL — autoridad de verificación: NO se abre/aumenta (el PM no lo anula)")
                 continue
-            if v == "review":
-                alertas.append(f"{tk}: Verificador REVIEW — entrada/aumento MARCADO (no termina en posición grande)")
+            if v == "review":        # dato para el Auditor; no fija tamaño (IA1 H5, 23-12)
+                alertas.append(f"{tk}: Verificador REVIEW — verificación parcial (entrada/aumento marcado)")
             if _inadmisible(contexto.get(tk), self.ips):
                 alertas.append(f"{tk}: inadmisible (market cap/ADV) — no se abre/aumenta")
                 continue
@@ -435,7 +434,8 @@ class OrquestadorDecision:
             # IPS; la entrada queda MARCADA y la revisa el Auditor + se mide aparte. SIN cap especial de zona (el cap
             # de 3% se sacó: contradecía §H y forzaba recortes que el PM no quería — era determinismo de más).
             if candado_on and not comprable.get(tk, False):
-                alertas.append(f"{tk}: entrada FUERA de zona COMPRA — MARCADA (el PM justifica, el Auditor la revisa)")
+                # 24-12 (IA1 H1): la zona es un dato; la entrada fuera de zona se MIDE aparte, no pide una justificación extra
+                alertas.append(f"{tk}: entrada fuera de zona COMPRA (dato; se mide aparte)")
             if _flag_no_resuelto(tk, flags.get(tk, []), decision.respuestas_flags):
                 tope = min(tope, cap_flag)
                 alertas.append(f"{tk}: flag de supervivencia no resuelto → tope {tope:.0%}")
@@ -454,9 +454,6 @@ class OrquestadorDecision:
                 alertas.append(f"{tk}: aumento recortado por cap a {tgt:.1%} ≤ peso actual "
                                f"{cartera.get(tk, 0.0):.1%} — NO se abre como venta (reducir es decisión explícita)")
                 continue
-            if piso > 0 and 1e-9 < tgt < piso:
-                alertas.append(f"{tk}: entrada {tgt:.1%} por debajo del piso guía {piso:.0%} — opcionalidad/chica, "
-                               f"el PM la justifica (el Auditor la revisa)")
             ok[tk] = tgt
 
         # 3. Drift trim de existentes (banda). Los ETFs de la canasta están EXENTOS del peso_max (son beta
@@ -527,17 +524,8 @@ class OrquestadorDecision:
             cand = {t: w for t, w in tras_red.items() if w > 0}
             caja_cand = round(1.0 - sum(cand.values()), 6)
 
-        # P0.4 (doc 91) — INVARIANTE POST-TRADE: la cartera FINAL no debe quedar con stubs sub-piso (0<w<piso).
-        # Nadie chequeaba el estado final (IA1+IA2): una REDUCCIÓN parcial podía dejar un stub (el piso solo se
-        # aplicaba a aumentos). Se SEÑALA; NO se auto-corrige (reducir-a-stub → salida total es política de
-        # atomicidad, diferida a P1). El Auditor recibe esta alerta.
-        if piso > 0:
-            _parking = tickers_parking(self.ips.cfg)
-            _stubs = sorted(tk for tk, w in cand.items() if 1e-9 < w < piso - 1e-9 and tk not in _parking)
-            if _stubs:
-                alertas.append("INVARIANTE POST-TRADE: stubs sub-piso en el estado final — "
-                               + ", ".join(f"{tk} {cand[tk]:.1%}" for tk in _stubs)
-                               + f" (piso {piso:.0%}; no se auto-corrige, lo revisa el PM/Auditor)")
+        # Sin piso por posición ni invariante de stubs (auditoría capa de decisión IA1 H5 = IA2 2.1, 23-12): las alertas
+        # de "debajo del piso" volvían en cada corrida al PM y al Auditor y funcionaban como una tabla de tamaños.
 
         clip = "agregada" if caidos else ("local_simple" if clip_local else "none")
         # r11 P1-4: aumentos admitidos que NO estaban en zona COMPRA (entrada fuera de zona, doc 80 §H).
@@ -578,7 +566,8 @@ class OrquestadorDecision:
         return self.auditor.auditar(
             decision, cartera_actual=cartera, caja_actual=caja_actual,
             memo_macro=memo_macro, verif_por_ticker=verifs, ips_violaciones=viol,
-            cartera_analisis=cartera_analisis, traza_por_ticker=getattr(self, "_traza", {}),
+            cartera_analisis=(_render_autorizada(res, decision) + cartera_analisis),
+            traza_por_ticker=getattr(self, "_traza", {}),
             controles_deterministas=list(getattr(res, "alertas", []) or []))   # P1.4: capa 1 → el auditor
 
     def _sizing_shadow(self, pesos: dict, clasif: dict | None, factores: dict | None) -> str:
@@ -678,3 +667,18 @@ def _alertas_ronda_final(aud) -> list[str]:
             out.append(f"Auditor, ronda final sin respuesta ({o.severidad}, {o.ticker or 'cartera'}): "
                        f"{det[:500]}{'…' if len(det) > 500 else ''}")
     return out
+
+
+def _render_autorizada(res, decision) -> str:
+    """IA2 5.1 (23-12): el Auditor ve la cartera que el gate AUTORIZÓ y dónde difiere de lo que propuso el PM."""
+    fin = res.pesos_finales or {}
+    dif = []
+    for a in decision.acciones:
+        tk = a.ticker.upper()
+        if a.accion in ("comprar", "aumentar", "recortar") and abs(fin.get(tk, 0.0) - a.peso_objetivo) > 1e-4:
+            dif.append(f"{tk} propuesto {a.peso_objetivo:.1%} → autorizado {fin.get(tk, 0.0):.1%}")
+    txt = "CARTERA AUTORIZADA POR EL GATE: " + (", ".join(f"{t} {w:.1%}" for t, w in sorted(fin.items())) or "(vacía)")
+    txt += f" · caja {res.caja_final:.1%}"
+    if dif:
+        txt += "\nDiferencias con la propuesta: " + "; ".join(dif)
+    return txt + "\n\n"

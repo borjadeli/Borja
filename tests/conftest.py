@@ -33,3 +33,25 @@ def _aislar_overrides(monkeypatch, tmp_path):
     """Overrides de datos (tanda 4): ningún test lee ni escribe `data/overrides_fichas.json` de PROD."""
     import backend.agentes.overrides_fichas as ov
     monkeypatch.setattr(ov, "PATH", tmp_path / "overrides_fichas.json")
+
+
+@pytest.fixture(autouse=True)
+def _aislar_universo_ingesta(monkeypatch):
+    """La ingesta asegura el ticker en el universo (24-12, caso SHMD): en tests, contra un ledger en memoria."""
+    from contextlib import contextmanager
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    import ops.ingestar_dossier as ing
+    from backend.ledger.models import crear_tablas
+    engine = create_engine("sqlite:///:memory:", future=True)
+    crear_tablas(engine)
+
+    @contextmanager
+    def _scope():
+        with Session(engine, future=True) as s:
+            yield s
+            s.commit()
+    monkeypatch.setattr(ing, "_SCOPE_UNIVERSO", _scope)
+    return _scope

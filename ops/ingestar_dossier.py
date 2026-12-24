@@ -122,7 +122,27 @@ def ingestar(ticker: str, dossier: Dossier, fuentes: list[str], *, citas: list[d
            "zona": (f.latido.zona if (f and f.latido) else None),
            "datos_conflicted": (f.datos_conflicted if f else None)}
     res["pedidos_cerrados"] = _cerrar_en_cola(ticker, res)
+    _asegurar_universo(ticker)
     return res
+
+
+_SCOPE_UNIVERSO = None      # inyectable (tests): context manager de sesión; None = backend.database.session_scope
+
+
+def _asegurar_universo(ticker: str) -> None:
+    """24-12 (caso SHMD): un deep metido a mano en una tanda del goteo (sin pasar por ops.solicitar) dejaba la ficha
+    VIGENTE fuera del roster `nx_empresa` → no aparecía en /universo. Toda ficha ingerida queda en el universo."""
+    try:
+        from backend.agentes.universo import asegurar_candidata
+        if _SCOPE_UNIVERSO is None:
+            from backend.database import session_scope
+        else:
+            session_scope = _SCOPE_UNIVERSO
+        with session_scope() as s:
+            if asegurar_candidata(s, ticker, fuente="goteo"):
+                print(f"  {ticker.upper()}: no estaba en el universo → alta como Candidata")
+    except Exception as e:  # noqa: BLE001 — la ficha ya quedó escrita; el roster es contabilidad
+        print(f"⚠️  no pude asegurar {ticker} en el universo: {e}")
 
 
 def _comparar(ticker: str, mio: dict) -> None:

@@ -301,3 +301,36 @@ def test_validador_suprime_por_lapida():
     # una que SÍ puede volver (se abarató) → pasa
     ok2, _ = validar_propuesta(_p("OTRA"), ips_cfg=_IPS, universo_actual=set(), reingreso_fn=reingreso_fn)
     assert ok2
+
+
+def test_rechaza_ticker_de_otra_empresa():
+    # 24-12 (caso NUCL): la propuesta describe a Standard Nuclear con el ticker de Eagle Nuclear → rechazada
+    p = PropuestaEmpresa(ticker="NUCL", cuello="qc", tesis_corta="Standard Nuclear fabrica combustible TRISO",
+                         por_que_ahora="10-Q: backlog $577M", fuentes=["https://sec.gov/x"], market_cap=1.2e9,
+                         nombre_oficial="Eagle Nuclear Energy Corp.")
+    ok, motivos = validar_propuesta(p, ips_cfg=_IPS, universo_actual=set())
+    assert not ok and any("Eagle Nuclear" in m and "ticker equivocado" in m for m in motivos)
+    p2 = p.model_copy(update={"ticker": "STDN", "nombre_oficial": "Standard Nuclear, Inc."})
+    assert validar_propuesta(p2, ips_cfg=_IPS, universo_actual=set())[0]
+    p3 = p.model_copy(update={"nombre_oficial": None})          # sin razón social → no se juzga
+    assert validar_propuesta(p3, ips_cfg=_IPS, universo_actual=set())[0]
+
+
+def test_alta_del_discovery_encola_el_deep(monkeypatch):
+    # 24-12: lo que entra al universo por el discovery va a la cola de deeps (antes quedaba sin analizar)
+    from contextlib import contextmanager
+
+    import backend.database as db
+    import backend.ledger.entidades as ent
+    import ops.cola_propuestas as op
+    from backend.agentes.research_queue import ResearchQueue
+
+    @contextmanager
+    def _scope():
+        yield object()
+    monkeypatch.setattr(db, "session_scope", _scope)
+    monkeypatch.setattr(ent, "crear_candidata", lambda *a, **k: None)
+    monkeypatch.setattr(op, "_reemplazo_directo_si_lleno", lambda s, tk: None)
+    op._alta_empresa("KRMN", _p(ticker="KRMN", cuello="Solid rocket motors"))
+    pend = [r for r in ResearchQueue().pendientes() if r.ticker == "KRMN"]
+    assert pend and "OPORTUNIDAD" in pend[0].origen and "Solid rocket" in pend[0].motivo

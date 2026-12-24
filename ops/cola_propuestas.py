@@ -144,6 +144,9 @@ def _alta_empresa(ticker: str, propuesta) -> None:
             print(f"  (universo en tope → archivada {archivado} para dar lugar a {ticker.upper()})")
         crear_candidata(s, ticker=ticker, fecha=date.today(), fuente_ingreso="discovery",
                         motivo=f"discovery: {cuello}".strip())
+    # 24-12: lo que entra al universo por el discovery va a la cola de deeps (antes quedaba sin analizar)
+    from backend.agentes.research_queue import ResearchQueue
+    ResearchQueue().encolar(ticker, origen="OPORTUNIDAD", prioridad="P2", motivo=f"discovery: {cuello}"[:160])
 
 
 def _alta_nodo(prop: dict) -> None:
@@ -178,6 +181,17 @@ def _verificar_caps(props) -> None:
             p.market_cap = mc
 
 
+def _verificar_emisores(props) -> None:
+    """Razón social del ticker (SEC; si no, Yahoo) → el validador chequea que la propuesta hable de esa empresa."""
+    from backend.services.edgar import get_company_title
+    from backend.services.market_data import nombre_yahoo
+    for p in props:
+        try:
+            p.nombre_oficial = get_company_title(p.ticker) or nombre_yahoo(p.ticker)
+        except Exception:  # noqa: BLE001 — sin razón social no se juzga
+            p.nombre_oficial = None
+
+
 def _una_corrida(ctx: dict, foco: str, max_prop: int) -> dict:
     """Una exploración (empresas→universo por encaje, cuellos→mapa por curador). NO imprime; devuelve el resumen.
     El filtro es el mapa + validadores + curador — el humano no decide."""
@@ -189,6 +203,7 @@ def _una_corrida(ctx: dict, foco: str, max_prop: int) -> dict:
     r = ctx["discovery"].explorar(universo_actual=ctx["universo"], en_observacion=obs,
                                   nodos_mapa=ctx["nodos_mapa"], foco=foco, max_propuestas=max_prop)
     _verificar_caps(r.empresas)         # market cap determinista en USD antes del gate de banda
+    _verificar_emisores(r.empresas)     # el ticker corresponde a la empresa descripta (caso NUCL, 24-12)
     costo_cur, res_n = 0.0, []
     if r.cuellos_nuevos:   # cuellos nuevos → curador → overlay (el mapa crece antes de buscarle jugadores)
         res_n, costo_cur = encolar_nodos(ctx["cola_nodos"], r.cuellos_nuevos, ctx["curador"],

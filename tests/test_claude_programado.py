@@ -209,3 +209,14 @@ def test_otra_corrida_muerta_no_agenda_goteo(agenda_tmp, monkeypatch):
     cp.revisar_agenda(T0 + timedelta(minutes=1), lambda e: 999)
     r = cp.revisar_agenda(T0 + timedelta(minutes=20), lambda e: pytest.fail("no relanza"))
     assert r["interrumpidos"] == ["tarea"] and "goteo_reagendado" not in r and len(cp.cargar_agenda()) == 1
+
+
+def test_scheduler_registra_el_discovery_semanal(monkeypatch):
+    # operador 24-12: el discovery corre solo, una vez por semana (sábado 9:00 ET)
+    from apscheduler.schedulers.background import BackgroundScheduler
+    from backend import scheduler
+    monkeypatch.setattr(scheduler, "_jobs_registered", False)
+    s = BackgroundScheduler()
+    scheduler.register_jobs(s)
+    job = s.get_job("discovery_semanal")
+    assert job is not None and "sat" in str(job.trigger) and "hour='9'" in str(job.trigger)

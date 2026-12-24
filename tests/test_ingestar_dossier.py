@@ -138,3 +138,13 @@ def test_goteo_estampa_la_version_del_marco_sectorial():
     pago.meta = sc.AgentMeta(agent="analista", prompt_version="analista_v1", model="claude-opus-5-5")
     ing._normalizar_version_goteo(pago)                     # un deep pago NO se toca (su versión es la que es)
     assert pago.meta.prompt_version == "analista_v1"
+
+
+def test_ingesta_asegura_el_ticker_en_el_universo(_aislar_universo_ingesta):
+    # 24-12 (caso SHMD): una ficha ingerida por el goteo sin pasar por ops.solicitar quedaba fuera de nx_empresa
+    from backend.ledger.models import NxEmpresa
+    ing._asegurar_universo("ACME")
+    ing._asegurar_universo("ACME")                       # idempotente
+    with _aislar_universo_ingesta() as s:
+        e = s.get(NxEmpresa, "ACME")
+        assert e is not None and e.fuente_ingreso == "goteo"

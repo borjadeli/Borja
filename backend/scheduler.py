@@ -145,8 +145,32 @@ def register_jobs(scheduler: BackgroundScheduler) -> None:
         id="claude_agenda", replace_existing=True,
     )
 
+    # DISCOVERY SEMANAL (operador 24-12: "que corra solo, 1 vez por semana"). Sábado 9:00 ET: busca empresas nuevas
+    # en los cuellos del mapa; las que entran al universo van a la cola de deeps (el goteo las analiza en la semana).
+    # Subproceso (código fresco, log propio). ~$0,3 por corrida, dentro del presupuesto mensual (fail-closed).
+    scheduler.add_job(
+        func=_safe_run(_discovery_semanal, "discovery_semanal"),
+        trigger=CronTrigger(day_of_week="sat", hour=9, minute=0, timezone="America/New_York"),
+        id="discovery_semanal", replace_existing=True,
+    )
+
     _jobs_registered = True
     log.info("scheduler — %d jobs registrados", len(scheduler.get_jobs()))
+
+
+def _discovery_semanal() -> int:
+    import subprocess
+    import sys
+    from datetime import datetime, timezone
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parent.parent
+    log_path = raiz / "data" / "logs" / f"discovery_{datetime.now(timezone.utc):%Y-%m-%dT%H%MZ}.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(log_path, "w") as f:
+        r = subprocess.run([sys.executable, "-m", "ops.cola_propuestas", "--explorar"], cwd=raiz,
+                           stdout=f, stderr=subprocess.STDOUT, timeout=1800)
+    log.info("discovery semanal rc=%s → %s", r.returncode, log_path)
+    return r.returncode
 
 
 def _ingerir_rss_discovery():

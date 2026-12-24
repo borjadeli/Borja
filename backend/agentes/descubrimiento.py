@@ -38,6 +38,26 @@ class PropuestaEmpresa(BaseModel):
     fuentes: list[str] = Field(default_factory=list)   # ≥1 fuente primaria (filing/comunicado) para el "por qué ahora"
     market_cap: float | None = None
     dias_vigencia: int = 30                      # si el humano no la promueve en N días → vence (no se acepta sola)
+    nombre_oficial: str | None = None            # razón social del ticker (SEC/Yahoo), la completa el código
+
+
+_GENERICAS = {"the", "inc", "corp", "corporation", "co", "company", "holdings", "holding", "group", "ltd", "limited",
+              "plc", "sa", "ag", "nv", "se", "spa", "asa", "ab", "oyj", "kk", "llc", "lp", "class", "common"}
+
+
+def _tokens(txt: str) -> list[str]:
+    import re
+    return [t for t in re.findall(r"[a-z0-9]+", (txt or "").lower()) if t not in _GENERICAS]
+
+
+def emisor_coincide(nombre_oficial: str | None, texto: str) -> bool:
+    """¿La propuesta habla del emisor de ese ticker? 24-12 (caso NUCL): el Discovery describió a Standard Nuclear
+    (STDN) con el ticker de Eagle Nuclear. Chequeo: la primera palabra distintiva de la razón social del ticker
+    ("eagle", "karman", "fujikura") tiene que aparecer en la tesis/por qué ahora. Sin razón social → no se juzga."""
+    tok = _tokens(nombre_oficial or "")
+    if not tok:
+        return True
+    return tok[0] in set(_tokens(texto))
 
 
 def _ticker_valido(tk: str) -> bool:
@@ -93,6 +113,9 @@ def validar_propuesta(p: PropuestaEmpresa, *, ips_cfg: dict, universo_actual: se
         motivos.append("sin fuente PRIMARIA (regulador/filing/IR) — X/Reddit/blogs no cuentan")
     if not (p.cuello or "").strip():
         motivos.append("sin cuello/nodo del mapa (la tesis estructural)")
+    if not emisor_coincide(p.nombre_oficial, f"{p.tesis_corta} {p.por_que_ahora}"):
+        motivos.append(f"el ticker {p.ticker.upper()} es «{p.nombre_oficial}», que la propuesta no menciona "
+                       f"(¿ticker equivocado?)")
     # "sin market cap" / "mal escalado" son BLANDOS salvo cap_requerido: si son el único motivo, pasa a observación.
     duros = [m for m in motivos if "pendiente de verificación" not in m]
     return (len(duros) == 0), motivos

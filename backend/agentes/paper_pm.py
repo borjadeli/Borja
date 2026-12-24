@@ -46,11 +46,17 @@ def _shares_objetivo(peso: float, equity: float, precio: float, tol: float = 1e-
     return int(r) if abs(x - r) <= tol * max(1.0, abs(r)) else int(math.floor(x))
 
 
+_TOL_REDONDEO = 0.005                 # 0,5% del NAV
+
+
 @dataclass
 class ResultadoPaper:
     fills: list[dict] = field(default_factory=list)       # {ticker, lado, shares, precio}
     demoradas: list[str] = field(default_factory=list)    # aumentos no ejecutados (demora 1 ciclo)
     sin_precio: list[str] = field(default_factory=list)   # nombres objetivo sin precio → no operados
+    # auditoría corrida C (24-12): CSU.TO autorizado 11% quedaba en 9,5% (1 acción ≈ 1,9% del NAV, floor) sin que
+    # nadie se lo dijera al PM. Aviso cuando el peso ejecutable queda a ≥0,5% del NAV de lo autorizado.
+    redondeos: list[str] = field(default_factory=list)
     nota: str | None = None
 
 
@@ -98,6 +104,10 @@ def ejecutar(session: Session, resultado: ResultadoDecision, *, precios: dict[st
             continue
 
         delta = objetivo_shares - actual
+        w_exec = objetivo_shares * precio / equity
+        if peso > 0 and abs(w_exec - peso) >= _TOL_REDONDEO:
+            res.redondeos.append(f"{tk}: autorizado {peso:.1%}, queda {w_exec:.1%} por acciones enteras (1 acción = "
+                                 f"{precio / equity:.1%} del NAV) — si querés otro peso, elegí uno que se pueda ejecutar")
         if delta > 0:
             ordenes.append(_Orden(tk, "buy", delta, precio))
         elif delta < 0:

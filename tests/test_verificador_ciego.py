@@ -106,3 +106,13 @@ def test_orquestacion_inyectando_extractor():
     vc = verificar_ciego("MP", ref, extraer_fn=_extraer, cutoff="2026-11-16")
     assert visto["args"] == ("MP", "2026-11-16")              # el extractor NO recibió la referencia
     assert vc.veredicto == "FAIL" and vc.confiable is False and vc.costo_usd == 0.02
+
+
+def test_adquisicion_posterior_sola_es_review_no_fail():
+    # corrida C (24-12): MKSI quedó bloqueada porque `adquisicion_conocida` nunca se completaba; el dossier ya modelaba
+    # la venta de Ophir. El canal ciego no puede saber si la ficha la refleja → REVIEW con aviso, no FAIL.
+    ref = {"caja": 1e9, "deuda_total": 1e9, "acciones_basicas": 178e6, "n_instrumentos": 2}
+    ciego = {"caja": 1e9, "deuda_total": 1e9, "acciones_basicas": 178e6, "n_instrumentos": 2,
+             "adquisicion_posterior": True}
+    v, discs = reconciliar(ciego, ref)
+    assert v == "REVIEW" and any(d.campo == "adquisicion_posterior" and d.severidad == "menor" for d in discs)

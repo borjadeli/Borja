@@ -122,3 +122,9 @@ def test_equity_cero_sin_deposito():
     with Session(engine, future=True) as s:
         r = ejecutar(s, _res({"OKLO": 0.1}), precios={"OKLO": 50.0}, fecha_fill=F)
         assert r.fills == [] and r.nota and "equity" in r.nota
+
+
+def test_aviso_cuando_la_accion_entera_deja_el_peso_lejos_de_lo_autorizado(sesion):
+    # corrida C (24-12): CSU.TO a ~$1.909 = 1,9% del NAV por acción → autorizado 11% quedaba 9,5% sin aviso
+    r = ejecutar(sesion, _res({"CSU.TO": 0.11, "OKLO": 0.10}), precios={"CSU.TO": 1909.0, "OKLO": 50.0}, fecha_fill=F)
+    assert len(r.redondeos) == 1 and r.redondeos[0].startswith("CSU.TO: autorizado 11.0%, queda 9.5%")

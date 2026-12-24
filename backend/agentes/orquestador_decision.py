@@ -381,6 +381,9 @@ class OrquestadorDecision:
             if ciego.get(tk) == "FAIL":     # F3 (doc 83 §4): el canal ciego no reconcilió la evidencia primaria
                 alertas.append(f"{tk}: verificación ciega FAIL — no confiable hasta reconciliar, NO se abre/aumenta")
                 continue
+            _nota_ciego = (getattr(self, "_ciego_notas", None) or {}).get(tk)
+            if ciego.get(tk) == "REVIEW" and _nota_ciego:
+                alertas.append(f"{tk}: verificación ciega REVIEW — {_nota_ciego} (lo juzgan el PM y el Auditor)")
             # P0.1 (doc 91) — AUTORIDAD DE VERIFICACIÓN: el veredicto del Verificador manda, el PM no lo anula.
             # FAIL → bloqueo DURO (el PM no puede tratarlo como PASS). REVIEW → se MARCA (BORJA permite actuar con
             # REVIEW pero "no terminás con una posición grande"). La apertura sin dossier ya la cubre el CANDADO.

@@ -547,6 +547,9 @@ class RunnerSemanal:
                     from backend.agentes.ficha_store import StoreFichas
                     vcs = self.verif_ciego_fn(aumentos, StoreFichas().todos(), hoy.isoformat())
                     ciego_vered = {tk: vc.veredicto for tk, vc in vcs.items()}
+                    self.decision._ciego_notas = {   # lo que NO es dato faltante: eventos e interpretación
+                        tk: "; ".join(f"{d.campo}: {d.nota}" for d in vc.discrepancias if d.tipo != "incompleta")
+                        for tk, vc in vcs.items()}
                     for tk, vc in vcs.items():
                         if vc.veredicto != "PASS":
                             _log.warning("verificación ciega %s = %s: %s", tk, vc.veredicto,
@@ -646,6 +649,7 @@ class RunnerSemanal:
         # 5. Paper + persistir alertas para la corrida siguiente (item 5).
         paper = ejecutar_paper(session, res_dec, precios=precios, fecha_fill=hoy, comision=comision,
                                decision_ids=res_dec.decision_id_por_ticker, precios_meta=precios_meta)
+        res_dec.alertas += list(getattr(paper, "redondeos", None) or [])   # el PM lo ve en la próxima corrida
         self._guardar_alertas(res_dec.alertas)
 
         # IA2 6.8: la decisión FINAL (tras re-propuesta / re-evaluación por el Auditor), no la primera propuesta.

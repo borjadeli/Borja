@@ -900,3 +900,13 @@ def test_gate_en_seco_es_el_mismo_gate_y_no_registra(tmp_path):
     assert out["pesos_autorizados"].get("OKLO", 0) < 0.15
     assert any("flag de supervivencia no resuelto" in a for a in out["recortes_y_bloqueos"])
     assert not (tmp_path / "ld.jsonl").exists() or (tmp_path / "ld.jsonl").read_text() == ""
+
+
+def test_verificacion_ciega_review_llega_con_su_nota(tmp_path):
+    # corrida C (24-12): la adquisición posterior ya no bloquea; el aviso llega al Auditor (y al PM en la próxima)
+    orq = _orq(tmp_path)
+    orq._ciego_notas = {"OKLO": "adquisicion_posterior: verificá si la ficha la modela"}
+    res = orq.procesar(_decision([_accion("OKLO", 0.05)]), cartera_actual={}, caja_actual=1.0, contexto=_ctx(),
+                       ciclo="c", ciego_por_ticker={"OKLO": "REVIEW"})
+    assert res.pesos_finales.get("OKLO") == 0.05
+    assert any("verificación ciega REVIEW" in a and "adquisicion_posterior" in a for a in res.alertas)

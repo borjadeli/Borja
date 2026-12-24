@@ -78,9 +78,13 @@ def reconciliar(ciego: dict, referencia: dict, *, tol_rel: float = _TOL_REL) -> 
     if dnp and float(dnp) > 25e6 and (ref_deuda is None or float(ref_deuda) + 1e6 < float(dnp)):
         discs.append(Discrepancia("deuda_nueva_posterior", ref_deuda, dnp, "temporal", "material",
                                   "un 8-K posterior al 10-Q tomó deuda nueva que la referencia no refleja (balance stale)"))
-    if ciego.get("adquisicion_posterior") is True and not referencia.get("adquisicion_conocida"):
-        discs.append(Discrepancia("adquisicion_posterior", None, True, "temporal", "material",
-                                  "adquisición/disposición material posterior al 10-Q no reflejada en la referencia"))
+    # auditoría corrida C (24-12): era "material" (FAIL, bloquea) salvo `adquisicion_conocida`, que NINGÚN caller
+    # completaba → toda adquisición/venta posterior bloqueaba, aunque el dossier la modelara (MKSI: la venta de Ophir
+    # está en su tesis). El canal ciego no puede saber si la ficha la refleja → REVIEW con aviso; lo juzgan PM y Auditor.
+    if ciego.get("adquisicion_posterior") is True:
+        discs.append(Discrepancia("adquisicion_posterior", None, True, "temporal", "menor",
+                                  "hubo una adquisición/venta material posterior al último 10-Q: verificá si la ficha "
+                                  "la modela"))
     # premisa de la tesis: si el ciego la marcó no sostenida → material
     if ciego.get("premisa_sostenida") is False:
         discs.append(Discrepancia("premisa_tesis", referencia.get("premisa"), ciego.get("premisa_nota"),

@@ -28,8 +28,10 @@ def test_fail_por_instrumentos_faltantes():
     ref = {"caja": 1.3e9, "deuda_total": 1e9, "acciones_basicas": 178e6, "n_instrumentos": 0}
     ciego = {"caja": 1.3e9, "deuda_total": 1e9, "acciones_basicas": 178e6, "n_instrumentos": 3}
     v, discs = reconciliar(ciego, ref)
-    assert v == "FAIL"
-    assert any(d.campo == "n_instrumentos" and d.severidad == "material" for d in discs)
+    # 24-12: REVIEW con el detalle (la materialidad es juicio del PM/Auditor), no FAIL
+    assert v == "REVIEW"
+    assert any(d.campo == "n_instrumentos" and d.severidad == "menor" and "ficha 0 vs fuente primaria 3" in d.nota
+               for d in discs)
 
 
 def test_fail_por_deuda_nueva_posterior_no_reflejada():
@@ -56,7 +58,8 @@ def test_fail_premisa_no_sostenida():
     ciego = {"caja": 1e9, "deuda_total": 1e9, "acciones_basicas": 178e6, "n_instrumentos": 0,
              "premisa_sostenida": False, "premisa_nota": "no hay 8-K del contrato"}
     v, discs = reconciliar(ciego, ref)
-    assert v == "FAIL" and any(d.campo == "premisa_tesis" for d in discs)
+    # 24-12: juicio sobre una lectura acotada → REVIEW con la nota (lo juzgan PM y Auditor), no FAIL
+    assert v == "REVIEW" and any(d.campo == "premisa_tesis" and "no hay 8-K" in d.nota for d in discs)
 
 
 class _F:
@@ -92,7 +95,7 @@ def test_verificar_decision_solo_sobre_aumentos():
         n = {"MP": 3, "VST": 2}[tk]
         return {"caja": 0.3e9, "deuda_total": 1.3e9, "acciones_basicas": 178e6, "n_instrumentos": n}, 0.04
     out = verificar_decision(["MP"], fichas, extractor=_extractor)      # solo MP (el aumento)
-    assert set(out) == {"MP"} and out["MP"].veredicto == "FAIL"         # 3≠0 → FAIL
+    assert set(out) == {"MP"} and out["MP"].veredicto == "REVIEW"       # 3≠0 → REVIEW con detalle (24-12)
     assert referencia_de_ficha(fichas["VST"])["n_instrumentos"] == 2    # referencia bien armada desde la ficha
 
 
@@ -105,7 +108,7 @@ def test_orquestacion_inyectando_extractor():
     ref = {"caja": 1.3e9, "deuda_total": 1e9, "acciones_basicas": 178e6, "n_instrumentos": 0}
     vc = verificar_ciego("MP", ref, extraer_fn=_extraer, cutoff="2026-11-16")
     assert visto["args"] == ("MP", "2026-11-16")              # el extractor NO recibió la referencia
-    assert vc.veredicto == "FAIL" and vc.confiable is False and vc.costo_usd == 0.02
+    assert vc.veredicto == "REVIEW" and vc.confiable is False and vc.costo_usd == 0.02
 
 
 def test_adquisicion_posterior_sola_es_review_no_fail():
@@ -116,3 +119,27 @@ def test_adquisicion_posterior_sola_es_review_no_fail():
              "adquisicion_posterior": True}
     v, discs = reconciliar(ciego, ref)
     assert v == "REVIEW" and any(d.campo == "adquisicion_posterior" and d.severidad == "menor" for d in discs)
+
+
+def test_diferencia_numerica_moderada_es_review_y_grande_es_fail():
+    # 24-12: 5-25% suele ser definición (leases/convertibles/fecha) → REVIEW con los dos valores; >25% (VST) → FAIL
+    ref = {"caja": 1e9, "deuda_total": 10e9, "acciones_basicas": 350e6, "n_instrumentos": 0}
+    v, discs = reconciliar({**ref, "deuda_total": 11.5e9}, ref)
+    assert v == "REVIEW" and "ficha" in discs[0].nota and "fuente primaria" in discs[0].nota
+    assert reconciliar({**ref, "deuda_total": 14e9}, ref)[0] == "FAIL"
+
+
+def test_sin_filings_es_na_no_review():
+    vc = verificar_ciego("CSU.TO", {"caja": 1e9}, extraer_fn=lambda t, c: ({}, 0.0))
+    assert vc.veredicto == "N/A" and vc.discrepancias == []
+
+
+def test_extractor_lee_el_balance_del_periodico_y_los_8k():
+    from backend.agentes import verificador_ciego as vc
+    vistos = []
+    cli = ScriptedLLM([resp_texto(json.dumps({"caja": 1e9}), FakeUsage(input_tokens=10, output_tokens=5))])
+    vc.extraer_desde_edgar("MKSI", None, cliente=cli,
+                           filings_fn=lambda tk: [_F("8-K", "2.01", "u-8k"), _F("10-Q", "", "u-10q"),
+                                                  _F("10-K", "", "u-10k")],
+                           fetch_fn=lambda url: vistos.append(url) or "texto")
+    assert vistos == ["u-10q", "u-8k"]          # solo el último periódico (no también el 10-K) + los 8-K

@@ -18,6 +18,9 @@ from dataclasses import dataclass, field
 # Campos numéricos del puente que se reconcilian, con su tolerancia relativa (un balance puede moverse algo entre
 # el extractor y el pack sin ser un error material).
 _TOL_REL = 0.05
+# 24-12 (auditoría corrida C): por encima de esto la diferencia es inequívoca (VST: deuda 13,4 vs 19,6 = 32%) → FAIL.
+# Entre _TOL_REL y _TOL_FAIL suele ser definición (leases, convertibles, fecha) → REVIEW con los dos valores.
+_TOL_FAIL = 0.25
 _CAMPOS_NUM = ("caja", "deuda_total", "acciones_basicas")
 
 
@@ -62,15 +65,18 @@ def reconciliar(ciego: dict, referencia: dict, *, tol_rel: float = _TOL_REL) -> 
         if r is None or g is None:
             discs.append(Discrepancia(c, r, g, "incompleta", "menor", "falta el dato en un lado"))
             continue
-        if _rel(float(r), float(g)) > tol_rel:
-            discs.append(Discrepancia(c, r, g, "numerica", "material",
-                                      f"error relativo {_rel(float(r), float(g)):.0%} > {tol_rel:.0%}"))
-    # instrumentos: comparás la CANTIDAD de instrumentos materiales (el caso MP: el dossier no inventarió converts)
+        e = _rel(float(r), float(g))
+        if e > tol_rel:
+            discs.append(Discrepancia(c, r, g, "numerica", "material" if e > _TOL_FAIL else "menor",
+                                      f"ficha {float(r):,.0f} vs fuente primaria {float(g):,.0f} ({e:.0%})"))
+    # instrumentos: comparás la CANTIDAD de instrumentos materiales (el caso MP: el dossier no inventarió converts).
+    # 24-12: REVIEW con el detalle, no FAIL — si un instrumento es material es juicio (EXE: warrants legacy por 1,1M de
+    # 231M acciones bloqueaban la compra). La nota (cuáles son) llega al Auditor y al PM.
     n_ref = int(referencia.get("n_instrumentos", 0) or 0)
     n_gc = ciego.get("n_instrumentos")
     if n_gc is not None and int(n_gc) != n_ref:
-        discs.append(Discrepancia("n_instrumentos", n_ref, int(n_gc), "presencia", "material",
-                                  "el canal ciego encontró un número distinto de instrumentos materiales"))
+        discs.append(Discrepancia("n_instrumentos", n_ref, int(n_gc), "presencia", "menor",
+                                  f"ficha {n_ref} vs fuente primaria {int(n_gc)}: {ciego.get('instrumentos_nota') or ''}"[:300]))
     # evento POSTERIOR al último 10-Q que cambia el balance (deuda nueva / adquisición) y la referencia NO refleja
     # → el balance de referencia está stale (el caso IESC/DBM: $525M de deuda nueva que el dossier decía $0).
     dnp = ciego.get("deuda_nueva_posterior")
@@ -86,9 +92,10 @@ def reconciliar(ciego: dict, referencia: dict, *, tol_rel: float = _TOL_REL) -> 
                                   "hubo una adquisición/venta material posterior al último 10-Q: verificá si la ficha "
                                   "la modela"))
     # premisa de la tesis: si el ciego la marcó no sostenida → material
-    if ciego.get("premisa_sostenida") is False:
+    if ciego.get("premisa_sostenida") is False:   # juicio sobre una lectura acotada → lo juzgan PM y Auditor (24-12)
         discs.append(Discrepancia("premisa_tesis", referencia.get("premisa"), ciego.get("premisa_nota"),
-                                  "interpretacion", "material", "la fuente primaria no sostiene la premisa central"))
+                                  "interpretacion", "menor",
+                                  f"la fuente primaria no sostendría la premisa: {ciego.get('premisa_nota') or ''}"[:300]))
 
     if any(d.severidad == "material" for d in discs):
         veredicto = "FAIL"
@@ -130,6 +137,7 @@ Devolvés SOLO los datos que PODÉS sostener con los filings (null si no lo enco
 - caja: efectivo + inversiones de corto plazo (USD absolutos).
 - deuda_total: deuda financiera total incluyendo convertibles contabilizadas como deuda (USD).
 - acciones_basicas: acciones comunes BÁSICAS outstanding (la carátula del 10-Q/K).
+  (Del 10-Q/K te llega la carátula y el balance; de los 8-K, el texto del evento.)
 - n_instrumentos: cuántos instrumentos dilutivos MATERIALES hay (notas convertibles, preferidas convertibles,
   warrants). instrumentos_nota: listalos brevemente con sus términos.
 - premisa_sostenida: ¿los filings sostienen la premisa preguntada? (true/false/null). premisa_nota: por qué.
@@ -138,6 +146,20 @@ Devolvés SOLO los datos que PODÉS sostener con los filings (null si no lo enco
   Credit Agreement nuevo, un préstamo para financiar una compra). Es la deuda que el XBRL todavía NO refleja.
 - adquisicion_posterior: true si hubo una adquisición/disposición material posterior al último 10-Q.
 NO te anclés a ningún número previo: no te dieron ninguno. Citá el filing en las notas."""
+
+
+def _extracto_periodico(url: str, *, caratula: int = 5000, balance: int = 15000) -> str:
+    """Carátula (acciones en circulación) + el BALANCE del 10-Q/K: busca 'balance sheet(s)' seguido de 'total assets'
+    (salta el índice). Sin balance encontrado, solo la carátula."""
+    import re
+    from backend.services.edgar import _fetch_text
+    raw = _fetch_text(url) or ""
+    txt = re.sub(r"\s+", " ", re.sub(r"&#?\w+;", " ", re.sub(r"<[^>]+>", " ", raw))).strip()
+    if not txt:
+        return ""
+    ini = next((m.start() for m in re.finditer(r"balance\s+sheets?", txt, re.I)
+                if re.search(r"total\s+assets", txt[m.start():m.start() + 4000], re.I)), None)
+    return txt[:caratula] + (f"\n[...]\n{txt[ini:ini + balance]}" if ini is not None else "")
 
 
 def extraer_desde_edgar(ticker: str, cutoff: str | None, *, premisa_pregunta: str = "",
@@ -150,14 +172,23 @@ def extraer_desde_edgar(ticker: str, cutoff: str | None, *, premisa_pregunta: st
     if filings_fn is None:
         from backend.services.edgar import get_recent_filings
         filings_fn = lambda tk: get_recent_filings(tk, tipos=("10-Q", "10-K", "8-K"), dias=dias)  # noqa: E731
+    inyectado = fetch_fn is not None
     if fetch_fn is None:
         from ops.gold_contratos import _excerpt
         fetch_fn = lambda url: _excerpt(url, maxlen=6000)  # noqa: E731
+    # 24-12 (auditoría corrida C): el 10-Q/K se leía con el mismo recorte de 6.000 caracteres que un 8-K → solo
+    # carátula e índice; caja/deuda/acciones salían siempre null. Ahora: carátula + el BALANCE del último periódico,
+    # y los 8-K recientes (eventos posteriores: deuda nueva, adquisiciones), que sí entraban en el recorte.
+    fetch_per = fetch_fn if inyectado else _extracto_periodico
 
+    fs = list(filings_fn(ticker) or [])
+    periodico = next((f for f in fs if getattr(f, "tipo", "") in ("10-Q", "10-K")), None)
+    ochok = [f for f in fs if getattr(f, "tipo", "") == "8-K"][:5]
     partes = []
-    for f in filings_fn(ticker)[:6]:
+    for f in ([periodico] if periodico else []) + ochok:
+        txt = fetch_per(f.url) if f is periodico else fetch_fn(f.url)
         partes.append(f"--- {getattr(f, 'tipo', '?')} {getattr(f, 'fecha', '')} items={getattr(f, 'items', '')} ---\n"
-                      f"{fetch_fn(f.url)}")
+                      f"{txt}")
     if not partes:
         return {}, 0.0
     user = (f"Empresa: {ticker}\nCorte: {cutoff or 'hoy'}\nPremisa de la tesis a verificar: "
@@ -175,6 +206,8 @@ def verificar_ciego(ticker: str, referencia: dict, *, extraer_fn, cutoff: str | 
     `referencia` = valores del dossier/ficha a contrastar (caja/deuda_total/acciones_basicas/n_instrumentos/premisa).
     NO se le pasan esos valores al extractor (anti-anclaje); `extraer_fn` solo ve ticker + cutoff + el protocolo."""
     extraido, costo = extraer_fn(ticker, cutoff)
+    if not extraido:            # sin filings en EDGAR (extranjeras) → no hay nada que reconciliar: N/A, no REVIEW
+        return VerificacionCiega(ticker=ticker.upper(), veredicto="N/A", cutoff=cutoff, costo_usd=round(costo or 0.0, 4))
     veredicto, discs = reconciliar(extraido or {}, referencia, tol_rel=tol_rel)
     return VerificacionCiega(ticker=ticker.upper(), veredicto=veredicto, discrepancias=discs,
                              extraido=extraido or {}, cutoff=cutoff, costo_usd=round(costo or 0.0, 4))

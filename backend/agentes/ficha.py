@@ -459,6 +459,9 @@ def _dividendos_por_accion(e: EscenarioF, *, acciones: float, dilucion_total: fl
     return div / denom if denom > 0 else 0.0
 
 
+ACCIONES_MIN = 1000      # conteo de acciones por debajo de esto = placeholder del pack, no un dato
+
+
 def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: float, acciones: float,
                     dilucion_total: float, clase: str,
                     hurdles=None, pisos=None, hurdle_min: float = HURDLE_MIN_DEFAULT,
@@ -476,7 +479,9 @@ def calcular_puente(escenarios: list[EscenarioF], *, precio: float, deuda_neta: 
     if validar_escenarios(escenarios) is not None:
         return None
     vivos = [e for e in escenarios if e is not None]
-    if precio is None or precio <= 0 or not acciones or acciones <= 0:
+    # 28-12 (SNG.DE): el pack traía acciones=1.0 (relleno) y el puente daba 39% / bull 20x a la vista del PM.
+    # Un conteo menor a ACCIONES_MIN no es de ninguna empresa cotizada: es un dato faltante.
+    if precio is None or precio <= 0 or not acciones or acciones < ACCIONES_MIN:
         return None
     por = _por_nombre(vivos, deuda_neta=deuda_neta, acciones=acciones, dilucion_total=dilucion_total,
                       instrumentos=instrumentos)
@@ -1024,7 +1029,7 @@ def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, 
     # no se renormalizan en silencio → calcular_puente da None. Sin esto, una ficha VIGENTE del store quedaba con la
     # zona CONGELADA al precio viejo (p.ej. COMPRA) y el packet la seguía ofreciendo. Se marca para revisión.
     motivo = validar_escenarios(ficha.escenarios)
-    if not motivo and not (ficha.acciones and ficha.acciones > 0):
+    if not motivo and not (ficha.acciones and ficha.acciones >= ACCIONES_MIN):
         motivo = "sin conteo de acciones válido"
     if motivo:
         m = f"escenarios inválidos: {motivo} → sin valuación; re-extraer del memo"

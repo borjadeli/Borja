@@ -656,3 +656,11 @@ def test_convertible_cash_settled_fuera_de_deuda_vale_lo_mismo_que_dentro():
     dentro, _ = resolver_instrumentos(e, deuda_neta=100e6, acciones=100e6, dilucion_total=0.0, instrumentos=[mk(True)])
     fuera, _ = resolver_instrumentos(e, deuda_neta=0.0, acciones=100e6, dilucion_total=0.0, instrumentos=[mk(False)])
     assert round(dentro, 2) == round(fuera, 2) == 18.18
+
+
+def test_conteo_de_acciones_de_relleno_no_da_puente():
+    # 28-12 (SNG.DE): acciones=1.0 del pack → el PM veía ret_esp 39% y bull 20x. Un placeholder es un dato faltante.
+    from backend.agentes.ficha import ACCIONES_MIN
+    pol = {**_POL, "acciones": 1.0}
+    assert calcular_puente(_ESC, precio=40.0, clase="satelite", **pol) is None
+    assert calcular_puente(_ESC, precio=40.0, clase="satelite", **{**_POL, "acciones": ACCIONES_MIN}) is not None

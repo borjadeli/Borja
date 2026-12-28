@@ -664,3 +664,21 @@ def test_conteo_de_acciones_de_relleno_no_da_puente():
     pol = {**_POL, "acciones": 1.0}
     assert calcular_puente(_ESC, precio=40.0, clase="satelite", **pol) is None
     assert calcular_puente(_ESC, precio=40.0, clase="satelite", **{**_POL, "acciones": ACCIONES_MIN}) is not None
+
+
+def test_texto_instrumentos_dice_que_convierte_cada_escenario():
+    # 28-12 (SMCI): el PM y el Auditor no veían que el puente ya convertía la preferida → contaron la dilución dos veces.
+    from types import SimpleNamespace
+
+    from backend.agentes.ficha import texto_instrumentos
+    esc = [EscenarioF("bull", 2.0e9, 10.0, 4, 0.3), EscenarioF("base", 600e6, 8.0, 4, 0.4),
+           EscenarioF("bear", 300e6, 6.0, 4, 0.3)]
+    r = calcular_puente(esc, precio=10.0, deuda_neta=1.0e9, acciones=178e6, dilucion_total=0.0, clase="satelite",
+                        instrumentos=_MP_INSTR)
+    f = SimpleNamespace(instrumentos=_MP_INSTR, puente=r[0], escenarios=esc, acciones=178e6, deuda_neta=1.0e9,
+                        dilucion_total=0.0)
+    t = texto_instrumentos(f)
+    assert "YA incluidos en el valor" in t and "178.0M en circulación" in t
+    assert "bull: convertible conv2030" in t and "preferida conv. pref_dod +13.3M" in t
+    assert "bear: no convierte ninguno; $436M senior al común" in t
+    assert texto_instrumentos(SimpleNamespace(**{**f.__dict__, "instrumentos": []})) is None

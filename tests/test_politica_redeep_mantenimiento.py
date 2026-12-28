@@ -403,3 +403,16 @@ def test_liberar_una_noticia_la_anota_como_revisada_y_no_vuelve_a_cerrar(store, 
     nr, _ = noticias_materiales({"AVAV": f}, news_fn=lambda tk, nm: [it], hoy=date(2026, 12, 28),
                                 revisadas=cargar_revisadas(rev), nombres={"AVAV": ["AeroVironment"]})
     assert nr == [] and f.estado == "VIGENTE"
+
+
+def test_liberar_reemplaza_un_conteo_de_relleno_sin_el_tope_de_2x(store, tmp_path):
+    """28-12 (SNG.DE): el pack traía acciones=1.0; el dato verificado (8,9M) chocaba con el tope de 2x y esperaba al
+    operador. Con un conteo de relleno no hay referencia: se reemplaza. Un conteo real sigue con el tope."""
+    f = store.get("TE")
+    f.acciones = 1.0
+    store.set(f)
+    mf.liberar("TE", codigos=["DATO_CORREGIDO"], nota="portada del 10-Q: 8.896.527 acciones; el pack traía 1.0",
+               fuente=URL, actor="test", acciones=8896527, store=store, log_path=tmp_path / "m.jsonl", backup=False,
+               overrides_path=tmp_path / "ov.json")
+    assert store.get("TE").acciones == 8896527 and store.get("TE").estado == "VIGENTE"
+

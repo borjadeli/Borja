@@ -103,10 +103,10 @@ def _texto_escenarios(f) -> str | None:
 
 
 def _lineas_puente(f) -> list[str]:
-    from backend.agentes.ficha import texto_ajustes_balance
+    from backend.agentes.ficha import texto_ajustes_balance, texto_instrumentos
     out = []
     try:
-        for t in (_texto_escenarios(f), texto_ajustes_balance(f)):
+        for t in (_texto_escenarios(f), texto_instrumentos(f), texto_ajustes_balance(f)):
             if t:
                 out.append(t)
     except Exception:  # noqa: BLE001 — una línea informativa no tumba el packet

@@ -1040,6 +1040,37 @@ def recalcular(ficha: Ficha, *, precio: float, deuda_neta: float | None = None, 
     return ficha
 
 
+_TIPO_INSTR = {"convertible_preferred": "preferida conv.", "convertible": "convertible", "warrant": "warrants"}
+
+
+def texto_instrumentos(ficha: Ficha) -> str | None:
+    """Qué hace el puente con los instrumentos en cada escenario: cuáles convierte (y cuántas acciones netas suma) y
+    cuánto queda como claim senior al común. Lo calcula el MISMO resolver que da el valor. 28-12 (SMCI): el input no lo
+    decía → el PM sumó la caja de la preferida dos veces y el Auditor creyó que la ficha no la convertía."""
+    inst = [j for j in (getattr(ficha, "instrumentos", None) or []) if j.tipo != "term_debt"]
+    p = getattr(ficha, "puente", None)
+    if not inst or p is None or not p.valor_accion or not ficha.acciones or ficha.acciones < ACCIONES_MIN:
+        return None
+    partes = []
+    for nombre in ("bull", "base", "bear"):
+        e = next((x for x in (ficha.escenarios or []) if x is not None and x.nombre == nombre), None)
+        if e is None or nombre not in p.valor_accion:
+            continue
+        v, det = resolver_instrumentos(e, deuda_neta=ficha.deuda_neta, acciones=ficha.acciones,
+                                       dilucion_total=ficha.dilucion_total, instrumentos=ficha.instrumentos)
+        if v is None:
+            continue
+        conv = set(det.get("convertidos") or [])
+        txt = ", ".join(f"{_TIPO_INSTR.get(j.tipo, j.tipo)} {j.id} +{_shares_efectivas(j, v) / 1e6:,.1f}M"
+                        for j in inst if j.id in conv) or "no convierte ninguno"
+        senior = det.get("claims_senior") or 0.0
+        partes.append(f"{nombre}: {txt}" + (f"; ${senior / 1e6:,.0f}M senior al común" if senior else ""))
+    if not partes:
+        return None
+    return (f"acciones e instrumentos YA incluidos en el valor por escenario: {ficha.acciones / 1e6:,.1f}M en circulación"
+            + (f" + dilución {ficha.dilucion_total:.0%}" if ficha.dilucion_total else "") + " · " + " · ".join(partes))
+
+
 def texto_ajustes_balance(ficha: Ficha) -> str | None:
     """Línea para el PM con los ajustes del balance inicial que declaró el Analista (auditoría tanda 2, punto 1)."""
     aj = list(getattr(ficha, "ajustes_balance", None) or [])

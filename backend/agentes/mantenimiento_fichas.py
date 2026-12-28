@@ -159,7 +159,10 @@ def liberar(ticker: str, *, codigos: list[str], nota: str, fuente: str, actor: s
         if not f.acciones or acciones <= 0:
             raise ValueError(f"{tk}: conteo de acciones inválido ({acciones}) o ficha sin conteo previo")
         r = acciones / f.acciones
-        if not (1 / FACTOR_MAX_ACCIONES <= r <= FACTOR_MAX_ACCIONES):
+        # 28-12 (SNG.DE): si el conteo actual es un RELLENO del pack (acciones=1.0), no hay referencia contra la cual
+        # medir el salto: el dato verificado en la fuente primaria lo reemplaza (antes quedaba esperando al operador).
+        from backend.agentes.ficha import ACCIONES_MIN
+        if f.acciones >= ACCIONES_MIN and not (1 / FACTOR_MAX_ACCIONES <= r <= FACTOR_MAX_ACCIONES):
             raise ValueError(f"{tk}: el conteo cambia {r:.2f}x ({f.acciones:,.0f} → {acciones:,.0f}): más de "
                              f"{FACTOR_MAX_ACCIONES:g}x lo decide el operador")
     if deuda_neta is not None:

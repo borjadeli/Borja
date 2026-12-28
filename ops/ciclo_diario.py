@@ -396,6 +396,22 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                     tenencias={t.upper() for t in _pos_gt()}, desde=ultimo_pm())
         except Exception as e:  # noqa: BLE001 — un motivo de más/menos no tumba el ciclo
             print(f"  aviso: no pude revisar los deeps del goteo: {e}")
+        # 28-12: la última corrida decidió con el cupo semanal agotado y la semana cambió → despierta una vez.
+        try:
+            from backend.agentes.ciclo import motivo_cupo_renovado
+            from backend.agentes.ips import IPS
+            from backend.agentes.ledger_decisiones import LedgerDecisiones
+            _led = LedgerDecisiones()
+            _ult = _led.ultima_cartera()
+            if _ult is not None:
+                _f = _ult.ts.date()
+                _m = motivo_cupo_renovado(
+                    fecha_ultimo_pm=_f, sesiones_previas=_led.sesiones_ops_en_semana(_f, excluir_ciclo=_ult.ciclo),
+                    max_ops=int(IPS.cargar().cfg.get("max_ops_semana", 999)), hoy=date.today())
+                if _m:
+                    res.motivos_despertar.append(_m)
+        except Exception as e:  # noqa: BLE001 — un motivo de más/menos no tumba el ciclo
+            print(f"  aviso: no pude revisar el cupo semanal: {e}")
         motivos_nuevos = _dedup_motivos(res.motivos_despertar, date.today())   # P0-2b: no repetir el mismo motivo
         if motivos_nuevos:
             _DESPERTAR.write_text(json.dumps({"fecha": date.today().isoformat(),

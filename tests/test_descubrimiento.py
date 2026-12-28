@@ -198,6 +198,7 @@ def test_agente_devuelve_empresas_canonizadas_y_cuellos_nuevos():
     r = ag.explorar(universo_actual={"MP"}, nodos_mapa=_NODOS)
     assert [p.ticker for p in r.empresas] == ["NUVL", "AEHR"]
     assert r.empresas[0].cuello == "Fotónica / CPO" and r.empresas[1].cuello == "HBM"  # nodo_ref → canónico
+    assert r.empresas[0].empresa == ""                         # payload sin `empresa` (formato viejo) → vacío
     assert [n.nombre for n in r.cuellos_nuevos] == ["Cuello nuevo X"]
     assert r.meta.agent == "discovery"
 
@@ -314,6 +315,24 @@ def test_rechaza_ticker_de_otra_empresa():
     assert validar_propuesta(p2, ips_cfg=_IPS, universo_actual=set())[0]
     p3 = p.model_copy(update={"nombre_oficial": None})          # sin razón social → no se juzga
     assert validar_propuesta(p3, ips_cfg=_IPS, universo_actual=set())[0]
+    # con el nombre declarado sigue rechazando el caso NUCL ("nuclear" no alcanza: cuenta la primera distintiva)
+    p4 = p.model_copy(update={"empresa": "Standard Nuclear"})
+    assert not validar_propuesta(p4, ips_cfg=_IPS, universo_actual=set())[0]
+
+
+def test_emisor_con_nombre_declarado_no_rechaza_el_ticker_correcto():
+    # 28-12: ELMT y UAMY se rechazaron con el ticker correcto (tesis en castellano, sin nombrar a la empresa)
+    base = dict(cuello="qc", por_que_ahora="8-K 14-dic-2026", fuentes=["https://sec.gov/x"], market_cap=1.5e9)
+    elmt = PropuestaEmpresa(ticker="ELMT", tesis_corta="Único productor integrado de tungsteno en EE.UU.",
+                            nombre_oficial="Elmet Group Co.", **base)
+    assert not validar_propuesta(elmt, ips_cfg=_IPS, universo_actual=set())[0]      # sin nombre: no se puede saber
+    assert validar_propuesta(elmt.model_copy(update={"empresa": "Elmet Technologies"}),
+                             ips_cfg=_IPS, universo_actual=set())[0]
+    uamy = PropuestaEmpresa(ticker="UAMY", tesis_corta="Procesador de antimonio integrado en EE.UU.",
+                            nombre_oficial="UNITED STATES ANTIMONY CORP", **base)
+    for nombre in ("United States Antimony", "U.S. Antimony Corp", "US Antimony"):
+        assert validar_propuesta(uamy.model_copy(update={"empresa": nombre}),
+                                 ips_cfg=_IPS, universo_actual=set())[0], nombre
 
 
 def test_alta_del_discovery_encola_el_deep(monkeypatch):
@@ -334,3 +353,9 @@ def test_alta_del_discovery_encola_el_deep(monkeypatch):
     op._alta_empresa("KRMN", _p(ticker="KRMN", cuello="Solid rocket motors"))
     pend = [r for r in ResearchQueue().pendientes() if r.ticker == "KRMN"]
     assert pend and "OPORTUNIDAD" in pend[0].origen and "Solid rocket" in pend[0].motivo
+
+
+def test_el_nombre_declarado_viaja_a_la_propuesta():
+    raw = {**_rawp("ELMT", "C01"), "empresa": "Elmet Technologies"}
+    r = _emite([raw]).explorar(universo_actual=set(), nodos_mapa=_NODOS)
+    assert r.empresas[0].empresa == "Elmet Technologies"

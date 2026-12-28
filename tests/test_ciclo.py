@@ -79,3 +79,33 @@ def test_ciclo_no_despierta_sin_motivo():
     res2 = correr_ciclo(poller_fn=lambda: {"salidas": []}, latido_fn=lambda: [], drenar_fn=lambda: [],
                         pm_fn=lambda m: "semanal", forzar_pm=True)
     assert res2.desperto_pm is True
+
+
+def test_cupo_semanal_renovado_despierta_una_vez():
+    # 28-12: el domingo el PM decidió con el cupo agotado (5 de 5) y dejó compras para la semana siguiente; el lunes
+    # el cupo se renueva pero nada lo despertaba. Despierta solo si la semana cambió Y la corrida vio el cupo agotado.
+    from datetime import date
+
+    from backend.agentes.ciclo import motivo_cupo_renovado
+    dom, lun, mie = date(2026, 12, 27), date(2026, 12, 28), date(2026, 12, 30)
+    m = motivo_cupo_renovado(fecha_ultimo_pm=dom, sesiones_previas=5, max_ops=5, hoy=lun)
+    assert m and "2026-12-27" in m and "5 de 5" in m
+    # el PM ya corrió en la semana nueva → no vuelve a despertar por esto
+    assert motivo_cupo_renovado(fecha_ultimo_pm=lun, sesiones_previas=5, max_ops=5, hoy=mie) is None
+    # la corrida tenía cupo (4 de 5) → no quedó frenada
+    assert motivo_cupo_renovado(fecha_ultimo_pm=dom, sesiones_previas=4, max_ops=5, hoy=lun) is None
+    assert motivo_cupo_renovado(fecha_ultimo_pm=None, sesiones_previas=9, max_ops=5, hoy=lun) is None
+
+
+def test_sesiones_previas_excluyen_el_ciclo_de_la_corrida(tmp_path):
+    from datetime import date
+
+    from backend.agentes.ledger_decisiones import LedgerDecisiones
+    from tests.test_ledger_decisiones import _accion
+    ld = LedgerDecisiones(path=tmp_path / "ld.jsonl")
+    for ciclo in ("2026-12-21", "2026-12-22", "2026-12-27"):
+        ld.registrar_decision(_accion("OKLO"), ciclo=ciclo)
+    ld.registrar_decision(_accion("MP"), ciclo="2026-12-23", ejecutada=False)     # bloqueada: no es sesión
+    hoy = date.today()
+    assert ld.sesiones_ops_en_semana(hoy) == 3
+    assert ld.sesiones_ops_en_semana(hoy, excluir_ciclo="2026-12-27") == 2

@@ -8,6 +8,7 @@ corre antes del drenaje, decide con fichas viejas. Un reinicio NO debe duplicar 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 
 
 @dataclass
@@ -36,6 +37,22 @@ def razones_despertar(*, cambios_zona, deeps_hechos, salidas) -> list[str]:
     for s in (salidas or []):
         r.append(f"regla de salida tier {getattr(s, 'tier', '?')} en {getattr(s, 'ticker', '?')} ({getattr(s, 'accion', '?')})")
     return r
+
+
+def motivo_cupo_renovado(*, fecha_ultimo_pm: date | None, sesiones_previas: int, max_ops: int,
+                         hoy: date) -> str | None:
+    """28-12: la última corrida del PM decidió con el cupo semanal de operaciones (`max_ops_semana`, semana ISO) ya
+    agotado → no pudo comprar ni aumentar, y lo que quería quedó en su razonamiento. Cuando la semana cambia, el cupo
+    se renueva pero nada lo despertaba (zona / deep / salida) → esperaba al comité del domingo. Despierta UNA vez:
+    en cuanto el PM corre en la semana nueva, la condición deja de cumplirse. `sesiones_previas` = sesiones con ops
+    de esa semana ANTES de la última corrida (lo que ella vio). No decide nada: el PM re-decide con cupo."""
+    if fecha_ultimo_pm is None or fecha_ultimo_pm.isocalendar()[:2] == hoy.isocalendar()[:2]:
+        return None
+    if sesiones_previas < max_ops:
+        return None
+    return (f"se renovó el cupo semanal de operaciones: tu corrida del {fecha_ultimo_pm.isoformat()} decidió con el "
+            f"cupo agotado ({sesiones_previas} de {max_ops} sesiones), así que no podía comprar ni aumentar; esta "
+            f"semana sí")
 
 
 def correr_ciclo(*, poller_fn, latido_fn, drenar_fn, pm_fn=None, forzar_pm: bool = False) -> ResultadoCiclo:

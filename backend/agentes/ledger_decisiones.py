@@ -363,14 +363,16 @@ class LedgerDecisiones:
             m.pop("_ts", None)
         return ordenado
 
-    def sesiones_ops_en_semana(self, hoy: date) -> int:
+    def sesiones_ops_en_semana(self, hoy: date, *, excluir_ciclo: str | None = None) -> int:
         """Cantidad de SESIONES (ciclos distintos) con al menos una operación EJECUTADA en la SEMANA
         CALENDARIO (ISO) de `hoy` — es lo que mide `max_ops_semana` del IPS (sesiones con ops, no órdenes;
-        no cuenta intenciones ni bloqueadas → sólo `ejecutada=True`). Auditoría P0 r2 (1a, 2)."""
+        no cuenta intenciones ni bloqueadas → sólo `ejecutada=True`). Auditoría P0 r2 (1a, 2).
+        `excluir_ciclo`: las sesiones que ya había ANTES de ese ciclo (lo que vio esa corrida al decidir)."""
         wk = hoy.isocalendar()[:2]
         mueven = {"comprar", "vender", "aumentar", "recortar"}
         ciclos = {d.ciclo for d in self.decisiones()
-                  if d.ejecutada and d.accion in mueven and d.ts.date().isocalendar()[:2] == wk}
+                  if d.ejecutada and d.accion in mueven and d.ts.date().isocalendar()[:2] == wk
+                  and d.ciclo != excluir_ciclo}
         return len(ciclos)
 
     def pendientes(self, hoy: date | None = None) -> list[RegistroDecision]:

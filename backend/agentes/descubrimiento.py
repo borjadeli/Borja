@@ -33,6 +33,7 @@ class PropuestaEmpresa(BaseModel):
     """Una empresa candidata a entrar al universo (del agente discovery o del operador a mano)."""
     ticker: str
     cuello: str                                  # nodo/cuello del mapa donde participa (la tesis estructural)
+    empresa: str = ""                            # nombre de la empresa que describe la propuesta (lo declara el agente)
     tesis_corta: str
     por_que_ahora: str                           # el catalizador/cambio que la hace relevante HOY
     fuentes: list[str] = Field(default_factory=list)   # ≥1 fuente primaria (filing/comunicado) para el "por qué ahora"
@@ -42,18 +43,22 @@ class PropuestaEmpresa(BaseModel):
 
 
 _GENERICAS = {"the", "inc", "corp", "corporation", "co", "company", "holdings", "holding", "group", "ltd", "limited",
-              "plc", "sa", "ag", "nv", "se", "spa", "asa", "ab", "oyj", "kk", "llc", "lp", "class", "common"}
+              "plc", "sa", "ag", "nv", "se", "spa", "asa", "ab", "oyj", "kk", "llc", "lp", "class", "common",
+              # 28-12 (UAMY): geografía genérica — "United States Antimony" se escribe también "U.S. Antimony"
+              "united", "states", "us", "usa", "american", "america", "national", "international", "global"}
 
 
 def _tokens(txt: str) -> list[str]:
     import re
-    return [t for t in re.findall(r"[a-z0-9]+", (txt or "").lower()) if t not in _GENERICAS]
+    return [t for t in re.findall(r"[a-z0-9]+", (txt or "").lower()) if t not in _GENERICAS and len(t) > 1]
 
 
 def emisor_coincide(nombre_oficial: str | None, texto: str) -> bool:
     """¿La propuesta habla del emisor de ese ticker? 24-12 (caso NUCL): el Discovery describió a Standard Nuclear
     (STDN) con el ticker de Eagle Nuclear. Chequeo: la primera palabra distintiva de la razón social del ticker
-    ("eagle", "karman", "fujikura") tiene que aparecer en la tesis/por qué ahora. Sin razón social → no se juzga."""
+    ("eagle", "karman", "fujikura") tiene que aparecer en el nombre declarado (`empresa`) o en la tesis/por qué
+    ahora. Sin razón social → no se juzga. 28-12: la tesis sola no alcanza (ELMT y UAMY la describían en castellano
+    sin nombrarla y se rechazaron con el ticker correcto) → el agente declara el nombre en `empresa`."""
     tok = _tokens(nombre_oficial or "")
     if not tok:
         return True
@@ -113,7 +118,7 @@ def validar_propuesta(p: PropuestaEmpresa, *, ips_cfg: dict, universo_actual: se
         motivos.append("sin fuente PRIMARIA (regulador/filing/IR) — X/Reddit/blogs no cuentan")
     if not (p.cuello or "").strip():
         motivos.append("sin cuello/nodo del mapa (la tesis estructural)")
-    if not emisor_coincide(p.nombre_oficial, f"{p.tesis_corta} {p.por_que_ahora}"):
+    if not emisor_coincide(p.nombre_oficial, f"{p.empresa} {p.tesis_corta} {p.por_que_ahora}"):
         motivos.append(f"el ticker {p.ticker.upper()} es «{p.nombre_oficial}», que la propuesta no menciona "
                        f"(¿ticker equivocado?)")
     # "sin market cap" / "mal escalado" son BLANDOS salvo cap_requerido: si son el único motivo, pasa a observación.
@@ -340,11 +345,11 @@ def _emitir_propuestas_schema() -> dict:
     prop = {
         "type": "object",
         "properties": {
-            "ticker": _S, "nodo_ref": _S, "tesis_corta": _S, "por_que_ahora": _S,
+            "ticker": _S, "empresa": _S, "nodo_ref": _S, "tesis_corta": _S, "por_que_ahora": _S,
             "fuentes": {"type": "array", "items": _S},
             "market_cap": {"type": ["number", "null"]},
         },
-        "required": ["ticker", "nodo_ref", "tesis_corta", "por_que_ahora", "fuentes", "market_cap"],
+        "required": ["ticker", "empresa", "nodo_ref", "tesis_corta", "por_que_ahora", "fuentes", "market_cap"],
         "additionalProperties": False,
     }
     # cuello NUEVO que el mapa no tiene (va al curador, no trae empresas todavía).
@@ -423,9 +428,8 @@ class AgenteDiscovery:
             f"Fecha de hoy: {date.today().isoformat()}\n"
             f"Proponé HASTA {max_propuestas} empresas nuevas (preferí pocas y buenas) y/o los cuellos que "
             f"el mapa no tenga.\n\n"
-            f"=== YA EN EL UNIVERSO / EN OBSERVACIÓN (no son propuestas nuevas; si encontraste un HECHO primario "
-            f"nuevo que cambia la economía de una de ellas, incluila igual: sale como NOVEDAD aparte, no como "
-            f"alta) ===\n"
+            f"=== YA EN EL UNIVERSO / EN OBSERVACIÓN (no las propongas: sus hechos nuevos los cubren el monitoreo "
+            f"de eventos y sus deeps) ===\n"
             f"Universo: {', '.join(universo) or '(vacío)'}\nObservación: {', '.join(obs) or '(ninguna)'}\n\n"
             f"=== CUELLOS DEL MAPA (cada empresa va con el nodo_ref del cuello que ocupa) ===\n{listado}\n\n"
             f"=== FOCO DE ESTA RONDA ===\n"
@@ -467,7 +471,7 @@ class AgenteDiscovery:
                 continue
             try:
                 p = PropuestaEmpresa(
-                    ticker=tk, cuello=cuello,
+                    ticker=tk, cuello=cuello, empresa=str(raw.get("empresa") or "").strip(),
                     tesis_corta=str(raw.get("tesis_corta", "")).strip(),
                     por_que_ahora=str(raw.get("por_que_ahora", "")).strip(),
                     fuentes=srcs,

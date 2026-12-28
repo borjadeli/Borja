@@ -70,6 +70,7 @@ el operador que promueve + el pipeline (embudo → IPS → PM → verificación)
 
 ## Salida
 Buscá con `web_search` (dirigidas) y llamá a `emitir_propuestas` con los mejores candidatos que encontraste
-(hasta el tope del pedido). Cada propuesta: `ticker`, `cuello`, `tesis_corta`, `por_que_ahora`, `fuentes`
-(≥1 primaria), `market_cap` (en USD absolutos, o null). Calidad sobre cantidad: si hay un hecho nuevo con jugadores
+(hasta el tope del pedido). Cada propuesta: `ticker`, `empresa` (el nombre de la empresa, como figura en sus
+filings o en su web: con él se chequea que el ticker sea el de esa empresa), `cuello`, `tesis_corta`,
+`por_que_ahora`, `fuentes` (≥1 primaria), `market_cap` (en USD absolutos, o null). Calidad sobre cantidad: si hay un hecho nuevo con jugadores
 reales, proponelos; si no lo hay, cero es una respuesta válida — no rellenes con el consenso del tema.

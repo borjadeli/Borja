@@ -33,7 +33,9 @@ DIAS_TESIS_VIEJA = 90          # ~un trimestre: con resultados nuevos el poller 
 #   - poller.py (filing material posterior a la tesis): "filing 8-K 5.02 del ... posterior a la tesis → revalidar"
 #   - ciclo_diario (evaluador de eventos):               "evaluador de eventos: lead material → revalidar"
 #   - ciclo_diario (gate de contexto por precio):        "caída de precio — ..." / "caída fuerte sin verificar ..."
-MARCAS_EVENTO = ("posterior a la tesis", "evaluador de eventos", "caída de precio", "caída fuerte")
+# 28-12: faltaba "noticia material" (monitor de noticias) → la noticia se clasificaba como DATO: el goteo tenía que
+# liberarla con un código de dato y la revalidación la DESCARTABA ("solo por datos") → quedaba trabada (CARR).
+MARCAS_EVENTO = ("posterior a la tesis", "evaluador de eventos", "caída de precio", "caída fuerte", "noticia material")
 
 
 def es_motivo_de_evento(motivo: str) -> bool:

@@ -254,3 +254,28 @@ def test_titulo_sec_por_ticker(monkeypatch):
     assert edgar.get_company_title("hims") == "Hims & Hers Health, Inc."
     assert edgar.get_company_title("BRK.B") == "BERKSHIRE HATHAWAY INC"
     assert edgar.get_company_title("CSU.TO") is None
+
+
+def test_titular_recortado_del_motivo_igual_cuenta_como_revisado():
+    # el motivo de EN_REVISION guarda el titular recortado a 120 caracteres (puede cortar una palabra)
+    largo = "AeroVironment Holders Got Wrong Before The Slide, and What the Next Two Quarters of Switchblade Deliveries Will Show"
+    revisadas = {"AVAV": [{"titulo": largo[:120 - 15]}]}
+    fichas = {"AVAV": _ficha(nombre="AeroVironment")}
+    nr, ev = noticias_materiales(fichas, news_fn=lambda tk, nm: [_news(largo, "negativo")], hoy=HOY,
+                                 revisadas=revisadas)
+    assert nr == [] and fichas["AVAV"].estado == "VIGENTE"
+    # cortado a mitad de palabra: el prefijo exacto alcanza si es largo (≥60 caracteres normalizados)
+    revisadas = {"AVAV": [{"titulo": largo[:79]}]}
+    assert largo[78] != " " and largo[79] != " "              # corta "Quarters" por la mitad
+    fichas = {"AVAV": _ficha(nombre="AeroVironment")}
+    nr, _ = noticias_materiales(fichas, news_fn=lambda tk, nm: [_news(largo, "negativo")], hoy=HOY,
+                                revisadas=revisadas)
+    assert nr == []
+
+
+def test_registrar_revisada_es_idempotente(tmp_path):
+    from backend.agentes.noticias_monitor import cargar_revisadas, registrar_revisada
+    p = tmp_path / "rev.json"
+    assert registrar_revisada("avav", "What AeroVironment Holders Got Wrong", motivo="m", por="goteo", path=p)
+    assert not registrar_revisada("AVAV", "What AeroVironment Holders Got Wrong", motivo="m", por="goteo", path=p)
+    assert [r["titulo"] for r in cargar_revisadas(p)["AVAV"]] == ["What AeroVironment Holders Got Wrong"]

@@ -83,6 +83,9 @@ def test_las_marcas_de_evento_salen_de_los_escritores_reales():
                   "caída fuerte sin verificar"):
         assert texto in src, texto                      # el escritor sigue produciendo la marca
         assert es_motivo_de_evento(texto)
+    # 28-12: el monitor de noticias escribe "noticia material (<categoría>, <fecha>): <titular>"
+    assert 'f"noticia material (' in Path("backend/agentes/noticias_monitor.py").read_text(encoding="utf-8")
+    assert es_motivo_de_evento("noticia material (negativo, 2026-12-25): SBS Law joins Carrier investigation")
     assert not es_motivo_de_evento(MOTIVO_DATO)
 
 
@@ -381,3 +384,22 @@ def test_override_de_datos_sobrevive_al_rehacer_del_mismo_deep_y_no_a_un_deep_nu
     assert ov.aplicar(g) == [] and g.deuda_neta == 0.0
     with pytest.raises(ValueError):
         ov.registrar("EXE", "2026-12-22", campos={}, nota="x" * 30, fuente="u", actor="c")
+
+
+def test_liberar_una_noticia_la_anota_como_revisada_y_no_vuelve_a_cerrar(store, tmp_path):
+    """Bug 28-12 (AVAV): liberada por el goteo, el monitor de noticias la volvía a cerrar con el MISMO titular y, con la
+    firma ya vista, quedaba trabada fuera de la mesa del PM hasta el próximo deep."""
+    from backend.agentes.noticias_monitor import cargar_revisadas, noticias_materiales
+    titular = "What AeroVironment (AVAV) Holders Got Wrong Before The Slide"
+    store.set(_ficha("AVAV", [f"noticia material (negativo, 2026-12-26): {titular}"]))
+    rev = tmp_path / "rev.json"
+    mf.liberar("AVAV", codigos=["EVENTO_INMATERIAL"], nota="nota de opinión sobre la caída; no hay hecho nuevo ni "
+               "demanda presentada", fuente=URL, actor="goteo", store=store, log_path=tmp_path / "m.jsonl",
+               backup=False, revisadas_path=rev)
+    f = store.get("AVAV")
+    assert f.estado == "VIGENTE" and cargar_revisadas(rev)["AVAV"][0]["titulo"] == titular
+    it = NS(titulo=titular, categoria="negativo", url="https://x", keywords_match=[],
+            publicado=datetime(2026, 12, 26, 12, 0))
+    nr, _ = noticias_materiales({"AVAV": f}, news_fn=lambda tk, nm: [it], hoy=date(2026, 12, 28),
+                                revisadas=cargar_revisadas(rev), nombres={"AVAV": ["AeroVironment"]})
+    assert nr == [] and f.estado == "VIGENTE"

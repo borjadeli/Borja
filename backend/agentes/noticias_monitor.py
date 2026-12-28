@@ -62,9 +62,28 @@ def ya_revisada(item, revisadas_tk: list[dict]) -> bool:
         if url and url == (r.get("url") or ""):
             return True
         rt = _norm_titulo(r.get("titulo") or "")
-        if rt and t and (t == rt or t.startswith(rt + " ") or rt.startswith(t + " ")):
+        if rt and t and (t == rt or t.startswith(rt + " ") or rt.startswith(t + " ")
+                         or (len(rt) >= 60 and t.startswith(rt))):    # titular recortado (el motivo guarda 120)
             return True
     return False
+
+
+def registrar_revisada(ticker: str, titulo: str, *, motivo: str, por: str, url: str = "",
+                       hoy: date | None = None, path: Path | str | None = None) -> bool:
+    """Anota un titular como YA REVISADO para ese ticker (no vuelve a abrir la ficha). Lo llama el mantenimiento al
+    liberar una noticia inmaterial (bug 28-12, AVAV: la liberación no lo anotaba y el monitor la volvía a cerrar con
+    el MISMO titular). Idempotente: si ya estaba, no escribe. Devuelve True si lo agregó."""
+    from types import SimpleNamespace
+    p = Path(path) if path else REVISADAS_PATH
+    data = cargar_revisadas(p)
+    lst = data.setdefault(str(ticker).upper(), [])
+    if not (titulo or "").strip() or ya_revisada(SimpleNamespace(titulo=titulo, url=url), lst):
+        return False
+    lst.append({"titulo": titulo.strip(), "url": url, "revisado": (hoy or date.today()).isoformat(), "por": por,
+                "motivo": motivo})
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return True
 
 
 # --- ¿el titular NOMBRA a la empresa? -----------------------------------------------------------------------------

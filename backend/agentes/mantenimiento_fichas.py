@@ -35,6 +35,10 @@ FACTOR_MAX_ACCIONES = 2.0      # corregir el conteo más de 2x (o menos de la mi
 MIN_NOTA = 30                  # una nota de liberación tiene que decir QUÉ se verificó
 
 
+# motivo que escribe el monitor de noticias: "noticia material (negativo, 2026-12-26): <titular recortado a 120>"
+_RE_NOTICIA = re.compile(r"noticia material \([^,()]*, \d{4}-\d{2}-\d{2}\): (.+)$")
+
+
 def tipo_de_motivo(motivo: str) -> str:
     return "EVENTO" if es_motivo_de_evento(motivo) else "DATO"
 
@@ -113,7 +117,8 @@ def _snap(f) -> dict:
 
 def liberar(ticker: str, *, codigos: list[str], nota: str, fuente: str, actor: str, overrides_path=None,
             acciones: float | None = None, deuda_neta: float | None = None,
-            store=None, log_path: Path | None = None, hoy: date | None = None, backup: bool = True) -> dict:
+            store=None, log_path: Path | None = None, hoy: date | None = None, backup: bool = True,
+            revisadas_path: Path | None = None) -> dict:
     """Libera una ficha EN_REVISION (→ VIGENTE) después de verificar en la fuente primaria. Guardas (lanza ValueError):
     - la ficha existe y está EN_REVISION (no se tocan VIGENTE/ROTA/VENCIDA);
     - `codigos` cubren TODOS los tipos de motivo presentes: EVENTO → EVENTO_INMATERIAL; DATO (o datos_conflicted) →
@@ -180,6 +185,15 @@ def liberar(ticker: str, *, codigos: list[str], nota: str, fuente: str, actor: s
         fechas = [c["fecha"] for c in filings_citados(motivos_previos) if c.get("fecha")]
         if fechas and max(fechas) > (f.conocido_hasta or ""):
             f.conocido_hasta = max(fechas)
+    # bug 28-12 (AVAV): lo mismo con una NOTICIA — el monitor la volvía a cerrar con el MISMO titular y, como su firma
+    # ya estaba vista, la ficha quedaba trabada fuera de la mesa del PM hasta el próximo deep. El titular queda revisado.
+    if "EVENTO_INMATERIAL" in cods:
+        from backend.agentes.noticias_monitor import registrar_revisada
+        for m in motivos_previos:
+            g = _RE_NOTICIA.search(m or "")
+            if g:
+                registrar_revisada(tk, g.group(1), motivo=f"liberada por mantenimiento ({actor}): {nota.strip()[:160]}",
+                                   por=actor, hoy=hoy, path=revisadas_path)
     # un DATO corregido se guarda como override del deep → sobrevive a `ops.rehacer_fichas` (riesgo tanda 4)
     if acciones is not None or deuda_neta is not None or "CLASES_RECONCILIADAS" in cods or "DATO_VERIFICADO" in cods:
         from backend.agentes import overrides_fichas as ov

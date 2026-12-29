@@ -74,6 +74,10 @@ class RegistroDecision(BaseModel):
     tesis: str
     falsador_afirmacion: str                  # texto del PM (nota legible; puede diferir del dossier → diff visible)
     falsador_fecha_limite: str                # YYYY-MM-DD
+    # 29-12 (corrida 28-12): el PM los escribe en cada acción y se tiraban al registrar → la corrida siguiente no veía
+    # su propia condición de venta ni lo que mataría la tesis. None = legacy.
+    falsador_que_lo_mataria: str | None = None
+    que_me_haria_vender: str | None = None
     # P0.2 (doc 91) — falsador ESTRUCTURADO del dossier (fuente de verdad, correctamente firmado: lo escribió el
     # Analista con {metrica,operador,umbral,consecuencia,vara_externa}). El PM NO lo reescribe → no se invierte el
     # signo. La resolución ex-post debe evaluar ESTE predicado, no el texto libre del PM. None = legacy.
@@ -221,6 +225,8 @@ class LedgerDecisiones:
             clip=clip, ejecutada=ejecutada, reevaluado_por_auditor=reevaluado, tesis=accion.tesis,
             falsador_afirmacion=accion.falsador.afirmacion,
             falsador_fecha_limite=accion.falsador.fecha_limite,
+            falsador_que_lo_mataria=(getattr(accion.falsador, "que_lo_mataria", "") or "").strip() or None,
+            que_me_haria_vender=(getattr(accion, "que_me_haria_vender", "") or "").strip() or None,
             falsador_dossier=falsador_dossier,
             conviccion_0_1=accion.conviccion_0_1, precio=precio, dossier_hash=accion.dossier_hash,
             zona_al_entrar=zona_al_entrar, fuera_de_zona=fuera_de_zona,
@@ -320,8 +326,12 @@ class LedgerDecisiones:
                                        or (d.peso_resultante is not None and d.peso_resultante <= 1e-9))
             if cerrada:
                 m["original"] = None                    # episodio cerrado → la próxima entrada es un original nuevo
+                m.pop("_fals_umbral", None)
+                m.pop("vender", None)
             elif m["original"] is None and d.accion in ("comprar", "aumentar") and d.ejecutada:
                 m["original"] = {"ciclo": d.ciclo, "tesis": d.tesis}
+                m.pop("_fals_umbral", None)             # el falsador de la ESPERA ("esperar fue un error si…") no es
+                m.pop("vender", None)                   # el de la posición que se abre ahora
             m["ultima"] = {"ciclo": d.ciclo, "accion": d.accion, "tesis": d.tesis,
                            "conviccion": d.conviccion_0_1, "ejecutada": d.ejecutada}
             resuelto = d.decision_id in resueltos
@@ -331,8 +341,24 @@ class LedgerDecisiones:
                     vencido = date.fromisoformat(d.falsador_fecha_limite) <= hoy    # r13 #5: parseo ISO real
                 except ValueError:
                     vencido = False
-            m["falsador"] = {"afirmacion": d.falsador_afirmacion, "fecha": d.falsador_fecha_limite,
-                             "vencido": vencido, "resuelto": resuelto}
+            fals = {"afirmacion": d.falsador_afirmacion, "fecha": d.falsador_fecha_limite,
+                    "vencido": vencido, "resuelto": resuelto, "ciclo": d.ciclo,
+                    "mataria": d.falsador_que_lo_mataria}
+            # 29-12 (corrida 28-12): el PM reescribió en prosa ("el margen vuelve al valle") los falsadores con métrica
+            # y umbral de sus 10 posiciones, y la memoria mostraba solo el último → la corrida siguiente perdía el
+            # umbral. Dentro del episodio se muestra el último CON umbral y, al lado, la reescritura (sus palabras).
+            if cerrada:
+                m["falsador"] = fals                    # la salida cierra el episodio: el próximo no hereda nada
+            elif tiene_umbral(d.falsador_afirmacion, d.falsador_que_lo_mataria):
+                m["_fals_umbral"] = fals
+                m["falsador"] = fals
+            elif m.get("_fals_umbral"):
+                m["falsador"] = {**m["_fals_umbral"], "reescrito": {"ciclo": d.ciclo,
+                                                                     "afirmacion": d.falsador_afirmacion}}
+            else:
+                m["falsador"] = fals
+            if d.que_me_haria_vender and not cerrada:
+                m["vender"] = {"ciclo": d.ciclo, "texto": d.que_me_haria_vender}
             m["_ts"] = d.ts
         # H8 (auditoría tanda 4, caso ICHR 22/23-12): un rechazo del PM NO genera registro `decision` (vive solo en
         # el razon_timing de la cartera). Si la última decisión de un nombre quedó SIN ejecutar y después hubo otras
@@ -361,6 +387,7 @@ class LedgerDecisiones:
                                key=lambda kv: (0 if kv[0] in tenencias else 1, -kv[1]["_ts"].timestamp())))
         for m in ordenado.values():
             m.pop("_ts", None)
+            m.pop("_fals_umbral", None)
         return ordenado
 
     def sesiones_ops_en_semana(self, hoy: date, *, excluir_ciclo: str | None = None) -> int:
@@ -453,6 +480,13 @@ class LedgerDecisiones:
 
 
 _ACCIONES_QUE_OPERAN = ("comprar", "aumentar", "recortar", "vender")
+
+
+def tiene_umbral(*textos: str | None) -> bool:
+    """¿El falsador trae un número (umbral, fecha, monto)? El prompt del PM lo pide con métrica + umbral + fecha;
+    sin ningún dígito es prosa ("el margen vuelve al valle") y no se puede resolver. Chequeo de FORMATO, no de
+    contenido: no juzga si el umbral es bueno."""
+    return any(ch.isdigit() for t in textos if t for ch in t)
 
 
 def _extracto_ticker(texto: str, ticker: str, max_chars: int = 700) -> str:

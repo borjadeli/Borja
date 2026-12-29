@@ -543,8 +543,19 @@ def render_packet(pack: PaquetePM) -> str:
                 if fals.get("afirmacion"):
                     estado_f = (" (falsador RESUELTO)" if fals.get("resuelto")
                                 else " ⚠ VENCIDO — revisalo" if fals.get("vencido") else "")
-                    L.append(f"    tu falsador: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')}){estado_f}")
-            else:                                                 # formato legacy (última acción + tesis plana)
+                    desde = f" ({fals['ciclo']})" if fals.get("reescrito") and fals.get("ciclo") else ""
+                    L.append(f"    tu falsador{desde}: {str(fals['afirmacion'])[:140]} (límite {fals.get('fecha', '?')})"
+                             f"{estado_f}")
+                    if fals.get("mataria") and str(fals["mataria"]).strip() not in str(fals["afirmacion"]):
+                        L.append(f"      lo que lo mataría: {str(fals['mataria'])[:140]}")
+                    rees = fals.get("reescrito") or {}
+                    if rees:                                      # 29-12: la reescritura en prosa NO pisa el umbral
+                        L.append(f"      el {rees.get('ciclo')} lo reescribiste sin métrica ni umbral: "
+                                 f"«{str(rees.get('afirmacion', ''))[:140]}» — si lo cambiás, con métrica + umbral + fecha")
+                vender = d.get("vender") or {}
+                if vender.get("texto"):
+                    L.append(f"    lo que te haría vender ({vender.get('ciclo')}): {str(vender['texto'])[:160]}")
+            else:                                                # formato legacy (última acción + tesis plana)
                 L.append(f"- {d.get('ticker')}: {d.get('accion')} ({d.get('tesis', '')[:80]})")
     if pack.pedidos_deep:
         L.append("\nTUS PEDIDOS DE DEEP (últimos 14 días) — qué pasó con cada uno. Un re-deep solo corre por CADENCIA "

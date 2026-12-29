@@ -234,10 +234,16 @@ class PM:
                 hit_rate_resumen: str = "", ops_semana_previas: int = 0,
                 alertas_previas: list[str] | None = None, feedback: str = "",
                 packet_txt: str = "", max_tokens: int = 16384, validar_gate_fn=None,
-                feedback_titulo: str = "EL GATE DEL IPS RECHAZÓ TU PROPUESTA ANTERIOR (re-proponé UNA vez)"
-                ) -> PMDecision:
+                feedback_titulo: str = "EL GATE DEL IPS RECHAZÓ TU PROPUESTA ANTERIOR (re-proponé UNA vez)",
+                lote_pct: dict[str, float] | None = None) -> PMDecision:
         flags_txt, _flags = _render_flags(dossiers)
-        cartera_txt = ("\n".join(f"- {t}: {w:.1%}" for t, w in sorted(cartera_actual.items()))
+        lote_pct = lote_pct or {}
+
+        def _lote(t: str) -> str:
+            # 29-12: una acción ≥0,5% del NAV → solo existen los múltiplos de ese peso (CSU.TO 1,9%: 9,5% / 11,4%).
+            lp = lote_pct.get(t) or 0.0
+            return f" (1 acción = {lp:.1%} del NAV: solo se pueden ejecutar múltiplos de ese peso)" if lp >= 0.005 else ""
+        cartera_txt = ("\n".join(f"- {t}: {w:.1%}{_lote(t)}" for t, w in sorted(cartera_actual.items()))
                        or "(cartera vacía)")
         alertas_txt = ("\n".join(f"- {a}" for a in alertas_previas) if alertas_previas
                        else "(sin alertas pendientes)")

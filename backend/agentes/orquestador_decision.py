@@ -194,6 +194,7 @@ class OrquestadorDecision:
         fals_dossier = {t.upper(): v for t, v in (falsador_dossier_por_ticker or {}).items()}
         cartera = {t.upper(): w for t, w in cartera_actual.items() if w > 0}
         precios = {t.upper(): p for t, p in (precios or {}).items()}
+        self._precios_usd = precios       # acciones enteras en `_gate` (los mismos precios que usa el paper)
         hashes = {t.upper(): h for t, h in (dossier_hash_por_ticker or {}).items()}
         verifs = {t.upper(): v for t, v in (verif_por_ticker or {}).items()}
         flags = {t.upper(): list(f) for t, f in (flags_por_ticker or {}).items()}
@@ -339,6 +340,16 @@ class OrquestadorDecision:
                 if len(v) < 5 or v.lower() in _placeholder:
                     alertas.append(f"{a.ticker.upper()}: compra/aumento SIN 'que_me_haria_vender' concreto — "
                                    f"falta el plan de salida (suficiencia, lo revisa el Auditor)")
+        # 29-12 (corrida 28-12): las 10 posiciones salieron con el falsador en prosa ("la rampa o la financiación
+        # fallan"), sin métrica ni umbral, contra el prompt. Misma suficiencia: se MARCA (no bloquea). validar_ips
+        # arma acciones de relleno sin falsador → no aplica ahí.
+        if decision.meta.prompt_version != "validar_ips":
+            from backend.agentes.ledger_decisiones import tiene_umbral
+            sin_umbral = [a.ticker.upper() for a in decision.acciones
+                          if not tiene_umbral(a.falsador.afirmacion, getattr(a.falsador, "que_lo_mataria", ""))]
+            if sin_umbral:
+                alertas.append(f"falsador SIN métrica ni umbral en {', '.join(sin_umbral)} — tu prompt lo pide con "
+                               f"métrica + umbral + fecha; así no se puede resolver (suficiencia, lo revisa el Auditor)")
 
         # 1. Reducciones (siempre) y aumentos aparte.
         pesos = dict(cartera)
@@ -444,6 +455,28 @@ class OrquestadorDecision:
                 alertas.append(f"{tk}: flag de supervivencia no resuelto → tope {tope:.0%}")
             if tgt > tope + 1e-9:                     # clip al techo PRIMERO
                 tgt, clip_local = tope, True
+            # 29-12 (corrida 28-12): ACCIONES ENTERAS. El paper compra floor(peso·NAV/precio); CSU.TO (1 acción = 1,9%
+            # del NAV) quedó "autorizado 11%" en el ledger y el paper lo dejó en 9,5%, dos veces. Se redondea ACÁ con
+            # la misma función del paper: el ledger registra lo ejecutable y el PM lo ve en validar_ips. Es ejecución
+            # (el lote), no criterio de tamaño. Sin precio o sin NAV (tests/llamadas viejas) no aplica.
+            px = (getattr(self, "_precios_usd", None) or {}).get(tk)
+            nav_e = getattr(self, "_nav_usd", None)
+            if px and px > 0 and nav_e and nav_e > 0:
+                from backend.agentes.paper_pm import _TOL_REDONDEO, _shares_objetivo
+                n_acc = _shares_objetivo(tgt, nav_e, px)
+                w_exec = n_acc * px / nav_e
+                if abs(w_exec - tgt) >= _TOL_REDONDEO:
+                    cur = cartera.get(tk, 0.0)
+                    sig = (n_acc + 1) * px / nav_e
+                    if w_exec <= cur + 1e-9:
+                        alertas.append(f"{tk}: {tgt:.1%} no es ejecutable en acciones enteras (1 acción = "
+                                       f"{px / nav_e:.1%} del NAV) — queda en {cur:.1%}, sin operar; el siguiente "
+                                       f"peso posible es {sig:.1%}")
+                        continue
+                    alertas.append(f"{tk}: {tgt:.1%} no es ejecutable en acciones enteras (1 acción = "
+                                   f"{px / nav_e:.1%} del NAV) — se autoriza {w_exec:.1%}; el siguiente posible es "
+                                   f"{sig:.1%}")
+                    tgt = w_exec
             # PISO por posición = GUÍA, no gate (operador 2026-12-11, tras auditoría IA1⊕IA2 — el piso DURO
             # producía caja mecánica: excluía bears anchos y bloqueaba el carril de opcionalidad). El determinismo
             # NO decide el tamaño ni fuerza concentración (el norte): una opcionalidad deliberada (<piso) o un

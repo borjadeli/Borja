@@ -505,13 +505,18 @@ class RunnerSemanal:
             c = self._candado_inputs() if self.candado_on else (None, None, {}, {})
             return _gate_en_seco(self.decision, pesos, pesos_actual, contexto=contexto, flags=flags, hoy=hoy,
                                  cargas=cargas_por_ticker, comprable=c[0], pipeline_fresco=self.pipeline_fresco,
-                                 admis=c[1], clase=c[3], verifs=verifs, nav=_equity)
+                                 admis=c[1], clase=c[3], verifs=verifs, nav=_equity, precios=precios)
+
+        # 29-12: cuánto del NAV es UNA acción de cada tenencia (CSU.TO = 1,9%: el 11% que eligió dos veces no existía).
+        _lote = ({t: precios[t.upper()] / _equity for t in pesos_actual if (precios.get(t.upper()) or 0) > 0}
+                 if _equity and _equity > 0 else {})
 
         def _pm(feedback: str = "", **kw):
             d = self.pm.decidir(dossiers=dossiers, cartera_actual=pesos_actual, caja_actual=caja_pct,
                                 contexto=contexto, memo_macro=memo_txt, hit_rate_resumen=hr,
                                 ops_semana_previas=ops_previas, alertas_previas=alertas_previas,
-                                packet_txt=packet_txt, feedback=feedback, validar_gate_fn=_validar_gate, **kw)
+                                packet_txt=packet_txt, feedback=feedback, validar_gate_fn=_validar_gate,
+                                lote_pct=_lote, **kw)
             if d is not None:
                 _ultima["d"] = d
             return d
@@ -671,7 +676,7 @@ def _completar_cargas_desde_fichas(cargas_por_ticker: dict) -> None:
 
 
 def _gate_en_seco(orq, pesos: dict[str, float], cartera: dict[str, float], *, contexto, flags, hoy, cargas, comprable,
-                  pipeline_fresco, admis, clase, verifs, nav) -> dict:
+                  pipeline_fresco, admis, clase, verifs, nav, precios: dict[str, float] | None = None) -> dict:
     """validar_ips = el gate real (IA1 H11, 23-12). Arma las órdenes que llevan de `cartera` a `pesos` y corre
     `OrquestadorDecision._gate` (lectura pura: no registra ni ejecuta). Devuelve lo que se autorizaría."""
     from backend.agentes.schemas import AgentMeta, Falsador, PMAccion, PMDecision
@@ -689,6 +694,7 @@ def _gate_en_seco(orq, pesos: dict[str, float], cartera: dict[str, float], *, co
     dec = PMDecision(meta=AgentMeta(agent="pm", prompt_version="validar_ips", model="-"), acciones=acciones,
                      respuestas_flags=[], operar_ahora=True, razon_timing="validar_ips")
     orq._nav_usd = nav
+    orq._precios_usd = {t.upper(): p for t, p in (precios or {}).items()}   # acciones enteras, igual que la orden real
     r = orq._gate(dec, dict(cartera), contexto, flags or {}, hoy, None, cargas, comprable, pipeline_fresco, admis,
                   clase or {}, verifs)
     return {"pesos_autorizados": {t: round(w, 4) for t, w in sorted(r.pesos_finales.items())},

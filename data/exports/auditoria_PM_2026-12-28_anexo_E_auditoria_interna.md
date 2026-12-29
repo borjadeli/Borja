@@ -102,7 +102,7 @@
 - **Clase como tope.** 65 de 92 fichas son "satélite", y el prompt del PM pide un tamaño "coherente con la
   clasificación": una especulativa no lleva tamaño de core. En la práctica empuja a 1,5-3%.
 
-## E.6 Arreglos aplicados hoy (commits locales; se publican con el push)
+## E.6 Arreglos aplicados el 28-12 (publicados en el remoto)
 
 - **6cb1f75:**
   - el chequeo de emisor del Discovery ya no rechaza el ticker correcto (ELMT, UAMY);
@@ -142,3 +142,58 @@
 3. La clase "satélite" como tope implícito de tamaño.
 4. Cómo construye escenarios el Analista: bull que promedia la cola, anclas de tasa base y la terna 20/50/30.
 5. Mandato: ¿una cartera de calidad/valor global con 77% fuera de industrias del futuro es lo que se quiere?
+
+## E.9 La corrida del 28-12 (anexo F): lo que vemos
+
+Agregado el 29-12, después de la corrida del 28-12 a las 22:01 UTC. Mismo método: hechos del ledger, del paper y del
+input, verificados contra el código.
+
+1. **El despertar por cupo renovado funcionó.** Fue su primera vez en vivo. El PM usó 3 de las 5 operaciones de la
+   semana y la caja real bajó de 70,0% a ~66,0%.
+2. **Rehízo su plan sin verlo y lo cambió sin dato nuevo.**
+   - Coinciden 3 de los 4 nombres del plan del 27-12: CSU.TO, DLO y WATR.L.
+   - SAVE.PA era la primera compra del plan (4%, "rinde ~15% sin tocar el ciclo de IA"). El 28-12 pasa a caja
+     ("espero el ROC FY2026 o ≤€46"), sin ninguna novedad entre una corrida y otra.
+   - En su lugar propuso MTX.DE 3%, que no estaba en el plan y que el Auditor tumbó.
+   - El Auditor marcó la asimetría en la ronda final (WATR.L contra SAVE.PA). Confirma E.4.1 y E.7.4: el input no le
+     muestra al PM la cartera que quería en la corrida anterior, solo la última decisión por nombre.
+3. **Falsadores degradados (hallazgo nuevo).** El 28-12 reescribió el falsador de las 10 posiciones sin métrica ni
+   umbral:
+
+   | Nombre | 27-12 | 28-12 |
+   |---|---|---|
+   | INTR | ROE < 14% dos trimestres seguidos | "El banco deja de ganar su costo de capital" |
+   | ICHR | GM non-GAAP < 14% dos trimestres seguidos | "El margen vuelve al valle" |
+   | SMCI | emisión > 8% del conteo (> 715M acciones) | "La conversión del pico a caja no ocurre o se financia con dilución" |
+   | IREN | revenue FY2027 < $1.600M, o Microsoft no acepta Horizon 2-4 | "La rampa o la financiación fallan" |
+
+   - Las otras seis (CSU.TO, DLO, AG1.DE, ITECH.ST, MKSI y WATR.L) siguen el mismo patrón.
+   - Su prompt pide métrica + umbral + fecha, en negativo, y prohíbe crear un falsador nuevo en un "mantener" de
+     rutina (anexo A).
+   - Es el tercer formato en tres corridas. El 25-12 varios estaban invertidos (condición de confirmación, "≥"); el
+     27-12 estaban bien; el 28-12 son prosa.
+   - Consecuencia: la memoria por nombre muestra el ÚLTIMO falsador, así que la próxima corrida verá las versiones
+     vagas y no se podrán resolver como predicción. Los falsadores estructurados del dossier, que son los que vigila el
+     código, no cambian.
+4. **Primera refutación del PM al Auditor con números.** De las 3 objeciones iniciales:
+   - aceptó 2 hacia abajo: MTX.DE de 3% a 0 y CSU.TO de 13% a 11%;
+   - refutó 1: DLO se queda en 5%, porque según la sensibilidad del memo el caso adverso todavía rinde ~14,5%.
+   
+   El conteo de E.4.3 pasa a 12 bajas, 2 subas y 1 sostenida.
+5. **CSU.TO: segunda vez con un peso que no se puede ejecutar** (24-12 y 28-12).
+   - El input no dice que una acción vale 1,9% del NAV del paper. La alerta del paper llega una sola vez y después de
+     la corrida.
+   - El ledger guarda lo autorizado (11%, caja 64,5%), no lo ejecutado (9,5%, ~66,0%).
+   - Propuesta mínima: que la línea de la tenencia diga "1 acción = 1,9% del NAV" cuando una acción pese más de ~0,5%,
+     y que el ledger registre el peso que ejecutó el paper.
+6. **El Auditor presentó como novedad algo que el PM ya tenía.** El voto del 4-feb para subir las acciones autorizadas
+   de SMCI de 1.000M a 1.750M figura en los catalizadores de la ficha (anexo B, línea ~2.263). Su pedido de fijar el
+   falsador en acciones sí es válido: el PM lo tenía el 27-12 (> 715M) y lo perdió el 28-12 (punto 3).
+7. **Matiz a E.2 (datos).** Los cinco deeps de esa noche corrigieron el data pack:
+   - preferidas fuera del EV (ELMT, NRG);
+   - FCF viejo o del perímetro anterior (ELMT, PRIM, ERO, NRG).
+   
+   Las fichas salen bien porque el Analista lo corrige, pero el error del pack es sistemático. Que la ficha esté bien
+   depende de que el Analista lo cace.
+8. **El costo de leer el input crece.** La primera llamada del PM leyó 437 mil tokens el 23-12 y 1,15 millones el
+   28-12. El contexto se relee en cada uso de herramienta, y el input pasó de 406 KB a 666 KB. Refuerza E.3 #6.

@@ -1,7 +1,9 @@
 # BORJA — Auditoría independiente del PM: información, lo que ve, cómo decide y qué mejorar (28-12-2026)
 
-Repositorio: `github.com/borjadeli/Borja`, rama `destete-v2-fase3`. Los cinco commits de hoy (6cb1f75 → b536fba)
-llegan al remoto con el próximo push. **Los anexos traen el material exacto y no dependen del estado del repo.**
+*Actualizado el 29-12 con la corrida del PM del 28-12 (anexo F), la primera con el cupo semanal libre.*
+
+Repositorio: `github.com/borjadeli/Borja`, rama `destete-v2-fase3`. **Los anexos traen el material exacto y no
+dependen del estado del repo.**
 
 ## Qué les pedimos
 
@@ -35,7 +37,7 @@ como un PM de primer nivel para este mandato.
    - Los ETF son la vara (benchmark), no se compran.
 4. **Nada de código por agregar.** De cada recomendación, lo mínimo que cambie decisiones; reemplazar o sacar antes que
    sumar.
-5. **Costo.** API: $200/mes (diciembre lleva $178; una corrida del PM con el Auditor cuesta ~$3). Los deeps del
+5. **Costo.** API: $200/mes (diciembre lleva $182; una corrida del PM con el Auditor cuesta ~$3-4). Los deeps del
    Analista corren en un plan plano (Claude Code, $0 de API).
 
 ## 2. Cómo funciona hoy (resumen)
@@ -61,9 +63,10 @@ como un PM de primer nivel para este mandato.
 | B | **Input COMPLETO del PM** como lo leería esta noche (captura del despertar real, cortado antes del modelo) | 667 KB |
 | C | Las cinco corridas del PM del 23 al 27-12: razones, carteras previa/deseada/autorizada, objeciones del Auditor y decisiones por nombre | 84 KB |
 | D | Las 92 fichas (precio, E[V], retorno, bear, bull, probabilidades, ancla de tasa base, clase, zona) + distribuciones + tabla de tasas base | 15 KB |
-| E | **Nuestra auditoría interna**: método, hallazgos, arreglos de hoy, conclusiones y decisiones abiertas | 10 KB |
+| E | **Nuestra auditoría interna**: método, hallazgos, arreglos de hoy, conclusiones y decisiones abiertas; E.9, lo que vemos en la corrida del 28-12 | 15 KB |
+| F | **La corrida del 28-12** (la primera con el cupo semanal libre): por qué despertó, qué ejecutó el paper, alertas, deeps posteriores y la corrida textual | 22 KB |
 
-**Hagan primero su propia pasada con A-D y recién después lean E.** En E queremos que nos digan qué confirman, qué
+**Hagan primero su propia pasada con A-D y F, y recién después lean E.** En E queremos que nos digan qué confirman, qué
 refutan y qué se nos escapó. Si lo leen antes, se anclan en nuestras hipótesis.
 
 ## 4. Qué auditar
@@ -82,7 +85,7 @@ refutan y qué se nos escapó. Si lo leen antes, se anclan en nuestras hipótesi
 - **Instrumentos (SMCI).** ¿La línea nueva "⚖ acciones e instrumentos YA incluidos…" alcanza para que el PM y el
   Auditor no cuenten la dilución dos veces?
 
-**C. Sus decisiones (anexo C).**
+**C. Sus decisiones (anexos C y F).**
 - **Por qué decide así.** Con el input que tuvo, ¿sus decisiones son razonables? ¿Dónde se equivoca y por qué? ¿El
   origen está en el prompt, en el armado del input, en las fichas, en el Auditor o en el propio modelo (deriva entre
   corridas, falta de memoria de su criterio)?

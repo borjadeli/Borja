@@ -30,11 +30,16 @@ def test_ejecutar_salidas_deja_la_posicion_en_cero(tmp_path, monkeypatch):
     monkeypatch.setattr(cd, "_EJECUTADAS", tmp_path / "ejec.json")
 
     dura = AccionSalida("OKLO", "A", "SALIDA_TOTAL", "tier A: quiebra", "8-K:acc1")
-    fills = cd._ejecutar_salidas([dura])
-    assert fills, "debería haber ejecutado la venta"
+    ordenes = cd._ejecutar_salidas([dura])
+    assert ordenes, "debería haber dejado la orden de venta"
 
-    # reabrir el paper desde disco: la posición tiene que haber quedado en 0 (commiteada)
+    # reabrir el paper desde disco: la orden quedó commiteada y, al llenarse, la posición queda en 0
+    from backend.agentes.paper_pm import llenar_pendientes, ordenes_pendientes
     s2 = orig(db, fecha=date(2026, 1, 4))
+    assert [(o.ticker, o.lado, int(o.shares)) for o in ordenes_pendientes(s2)] == [("OKLO", "sell", 500)]
+    llenar_pendientes(s2, apertura_fn=lambda tk, d: {"fecha": date(2030, 1, 6), "apertura_usd": 11.0,
+                                                     "apertura_nativa": 11.0, "moneda": "USD", "fx": 1.0})
+    s2.commit()
     assert _pos_shares(s2, "OKLO", {"OKLO": 12.0}) == 0
     s2.close()
 

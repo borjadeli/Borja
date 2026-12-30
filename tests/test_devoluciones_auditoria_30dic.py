@@ -378,3 +378,104 @@ def test_ticker_corto_suelto_no_alcanza_y_onsemi_cuenta():
     assert not _nombra("Turn ON the lights: grid stocks to watch", "ON", al_on, "Yahoo")
     assert _nombra("EnerSys (ENS) beats estimates", "ENS", alias_empresa(["EnerSys"]), "Yahoo")
     assert _nombra("NYSE: HBM files technical report", "HBM", alias_empresa(["Hudbay Minerals Inc."]), "Yahoo")
+
+
+# ---------------------------------------------------------------- A1: órdenes → apertura de la próxima sesión
+
+def _paper_mem():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from backend.ledger import core
+    from backend.ledger.models import crear_tablas
+    eng = create_engine("sqlite:///:memory:", future=True)
+    crear_tablas(eng)
+    s = Session(eng, future=True)
+    core.depositar(s, 100_000.0, date(2026, 12, 1))
+    core.registrar_fill(s, ticker="WATR.L", lado="buy", shares=1000, precio=3.0, fecha_fill=date(2026, 12, 2))
+    return s
+
+
+def test_orden_se_llena_a_la_apertura_siguiente_con_costo():
+    """IA2 H1: WATR.L se llenó el 28-12 al cierre del 24-12 (Londres cerrado) y DLO al cierre del mismo día de la
+    decisión. Ahora: la decisión deja órdenes; se llenan a la apertura de la primera sesión POSTERIOR, con costo."""
+    from datetime import datetime
+    from backend.agentes.orquestador_decision import ResultadoDecision
+    from backend.agentes.paper_pm import ejecutar, llenar_pendientes, ordenes_pendientes
+    from backend.ledger import core
+    s = _paper_mem()
+    res = ResultadoDecision(pesos_objetivo={}, pesos_finales={"DLO": 0.05}, caja_final=0.95, clip="none",
+                            no_action=False)
+    r = ejecutar(s, res, precios={"WATR.L": 3.0, "DLO": 12.82}, diferido=True, ciclo="2026-12-28",
+                 fecha_decision=datetime(2026, 12, 28, 21, 55))
+    assert not r.fills and {(o["ticker"], o["lado"]) for o in r.ordenes} == {("WATR.L", "sell"), ("DLO", "buy")}
+    assert "WATR.L" in core.proyectar(s, {})["posiciones"]            # nada se movió todavía
+
+    def _ap(tk, despues_de):
+        assert despues_de == date(2026, 12, 28)
+        return {"DLO": {"fecha": date(2026, 12, 29), "apertura_usd": 13.00, "apertura_nativa": 13.00,
+                        "moneda": "USD", "fx": 1.0},
+                "WATR.L": None}[tk]                                   # Londres: la sesión todavía no está
+    out = llenar_pendientes(s, apertura_fn=_ap, hoy=date(2026, 12, 29))
+    assert [f["ticker"] for f in out["fills"]] == ["DLO"] and out["pendientes"][0]["ticker"] == "WATR.L"
+    fill = s.query(__import__("backend.ledger.models", fromlist=["NxFill"]).NxFill).filter_by(ticker="DLO").one()
+    assert fill.fecha_fill == date(2026, 12, 29) and abs(fill.precio - 13.00 * 1.001) < 1e-9 and fill.slippage_bps == 10
+    assert fill.fecha_decision == datetime(2026, 12, 28, 21, 55)
+    assert [o.ticker for o in ordenes_pendientes(s)] == ["WATR.L"]
+    # idempotente: correr de nuevo no vuelve a llenar DLO
+    assert llenar_pendientes(s, apertura_fn=_ap, hoy=date(2026, 12, 29))["fills"] == []
+    # extranjera: 25 bps; venta por debajo de la apertura
+    out2 = llenar_pendientes(s, apertura_fn=lambda tk, d: {"fecha": date(2026, 12, 29), "apertura_usd": 3.1,
+                                                           "apertura_nativa": 2.47, "moneda": "GBp", "fx": 1.255},
+                             hoy=date(2026, 12, 30))
+    assert out2["fills"][0]["precio"] == round(3.1 * (1 - 0.0025), 4)
+
+
+def test_nueva_decision_reemplaza_pendientes_y_la_salida_tier_a_solo_las_suyas():
+    from datetime import datetime
+    from backend.agentes.orquestador_decision import ResultadoDecision
+    from backend.agentes.paper_pm import ejecutar, ordenes_pendientes
+    s = _paper_mem()
+    R = lambda p: ResultadoDecision(pesos_objetivo={}, pesos_finales=p, caja_final=0.0, clip="none", no_action=False)  # noqa: E731
+    ejecutar(s, R({"WATR.L": 0.03, "DLO": 0.05}), precios={"WATR.L": 3.0, "DLO": 12.8}, diferido=True, ciclo="c1",
+             fecha_decision=datetime(2026, 12, 26, 22, 0))
+    assert {o.ticker for o in ordenes_pendientes(s)} == {"DLO"}
+    # salida tier A de WATR.L: cancela solo lo de WATR.L (no hay) → la compra de DLO sigue
+    ejecutar(s, R({"DLO": 0.0}), precios={"WATR.L": 3.0, "DLO": 12.8}, diferido=True, ciclo="tierA",
+             reemplaza="mismos", fecha_decision=datetime(2026, 12, 27, 3, 0))
+    assert {(o.ticker, o.lado) for o in ordenes_pendientes(s)} == {("DLO", "buy"), ("WATR.L", "sell")}
+    # una decisión nueva del PM que opera reemplaza TODO lo pendiente
+    ejecutar(s, R({"WATR.L": 0.03, "VLX.L": 0.02}), precios={"WATR.L": 3.0, "VLX.L": 0.5, "DLO": 12.8},
+             diferido=True, ciclo="c2", fecha_decision=datetime(2026, 12, 28, 22, 0))
+    assert {o.ticker for o in ordenes_pendientes(s)} == {"VLX.L"}
+    # una decisión sin órdenes (no opera) no toca lo pendiente
+    ejecutar(s, R({"WATR.L": 0.03}), precios={"WATR.L": 3.0}, diferido=True, ciclo="c3")
+    assert {o.ticker for o in ordenes_pendientes(s)} == {"VLX.L"}
+
+
+def test_orden_sin_sesion_en_7_dias_se_cancela():
+    from datetime import datetime
+    from backend.agentes.orquestador_decision import ResultadoDecision
+    from backend.agentes.paper_pm import ejecutar, llenar_pendientes, ordenes_pendientes
+    s = _paper_mem()
+    ejecutar(s, ResultadoDecision(pesos_objetivo={}, pesos_finales={"WATR.L": 0.03, "ZZZ": 0.02}, caja_final=0.0,
+                                  clip="none", no_action=False),
+             precios={"WATR.L": 3.0, "ZZZ": 1.0}, diferido=True, ciclo="c1", fecha_decision=datetime(2026, 12, 1, 22))
+    out = llenar_pendientes(s, apertura_fn=lambda tk, d: None, hoy=date(2026, 12, 10))
+    assert out["canceladas"][0]["ticker"] == "ZZZ" and not ordenes_pendientes(s)
+
+
+def test_apertura_real_usa_la_fecha_local_de_la_plaza(monkeypatch):
+    """La sesión de Hong Kong del 29-12 abre 01:30 UTC; la de Sídney del 30-12 abre 23:00 UTC del 29-12. La fecha que
+    cuenta es la LOCAL (gmtoffset), y solo una sesión POSTERIOR a la fecha de la decisión."""
+    from datetime import datetime, timezone
+    import backend.services.market_data as md
+    from backend.agentes.paper_pm import apertura_real
+    ts = lambda y, m, d, h, mi: int(datetime(y, m, d, h, mi, tzinfo=timezone.utc).timestamp())  # noqa: E731
+    payload = {"chart": {"result": [{"meta": {"gmtoffset": 39600, "currency": "AUD"},
+                                     "timestamp": [ts(2026, 12, 28, 23, 0), ts(2026, 12, 29, 23, 0)],
+                                     "indicators": {"quote": [{"open": [1.0, 1.2], "close": [1.1, 1.3]}]}}]}}
+    monkeypatch.setattr(md, "_fetch_yahoo_chart", lambda *a, **k: payload)
+    monkeypatch.setattr(md, "fx_a_usd", lambda c: 0.65)
+    ap = apertura_real("XYZ.AX", date(2026, 12, 29))      # la decisión fue el 29 (UTC) → la sesión del 30 local
+    assert ap["fecha"] == date(2026, 12, 30) and ap["apertura_nativa"] == 1.2 and abs(ap["apertura_usd"] - 0.78) < 1e-9
+    assert apertura_real("XYZ.AX", date(2026, 12, 30)) is None

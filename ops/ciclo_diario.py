@@ -114,10 +114,13 @@ def _ejecutar_salidas(duras) -> list:
             return []
         res = ResultadoDecision(pesos_objetivo=finales, pesos_finales=finales,
                                 caja_final=round(1.0 - sum(finales.values()), 6), clip="none", no_action=False)
-        rp = ejecutar_paper(paper, res, precios=precios, fecha_fill=date.today())
+        # 30-12 (IA2 H1): la venta sale a la apertura de la próxima sesión (orden), no al último precio. Cancela solo
+        # las órdenes pendientes de ese ticker (las del PM sobre otros nombres siguen).
+        rp = ejecutar_paper(paper, res, precios=precios, fecha_fill=date.today(), diferido=True,
+                            ciclo=f"salida_tierA_{date.today().isoformat()}", reemplaza="mismos")
         paper.commit()                                         # P0-1: sin commit, close() hace ROLLBACK → la salida
         _marcar_ejecutadas(claves)                             # se perdía. Marcar idempotencia SOLO tras commitear OK.
-        return getattr(rp, "fills", [])
+        return getattr(rp, "ordenes", [])
     finally:
         paper.close()
 
@@ -129,6 +132,12 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
     try:
         from ops.job_fichas import main as _latido_main
         from ops.poller import correr as _poller_correr
+        # 30-12 (IA2 H1): las órdenes del paper se llenan todos los días hábiles, haya PM o no.
+        try:
+            from ops.correr_semana_v2 import _llenar_ordenes_pendientes
+            _llenar_ordenes_pendientes()
+        except Exception as e:  # noqa: BLE001 — no tumba el ciclo
+            print(f"⚠️  no pude llenar las órdenes pendientes: {e}")
 
         def _poller():
             # el poller ya persiste EN_REVISION + marca el dead-man's-switch; devolvemos lo que importa al ciclo
@@ -375,7 +384,7 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
         if duras:
             try:
                 _fills = _ejecutar_salidas(duras)
-                print(f"⚙️  salidas ejecutadas en el paper: {_fills}")
+                print(f"⚙️  órdenes de salida enviadas (se llenan a la apertura de la próxima sesión): {_fills}")
             except Exception as e:  # noqa: BLE001 — una ejecución que falla no tumba el ciclo
                 print(f"⚠️  no pude ejecutar salidas: {e}")
 

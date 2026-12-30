@@ -317,6 +317,34 @@ class NxControlRechazo(LedgerBase):
     detalle: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
+class NxOrden(LedgerBase):
+    """Orden del paper (30-12, IA2 H1): el PM decide después del cierre; la orden se llena a la APERTURA de la
+    siguiente sesión de su plaza (no al cierre del día de la decisión ni con la plaza cerrada). Inmutable: lo que
+    le pasa después (llenada / cancelada) va a NxOrdenEvento. `precio_decision` = el precio que vio la decisión."""
+    __tablename__ = "nx_orden"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ticker: Mapped[str] = mapped_column(String(16), index=True)
+    lado: Mapped[str] = mapped_column(String(4))         # buy | sell
+    shares: Mapped[float] = mapped_column(Float)         # > 0, entero
+    precio_decision: Mapped[float] = mapped_column(Float)
+    fecha_decision: Mapped[datetime] = mapped_column(DateTime, index=True)   # UTC
+    ciclo: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    decision_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    input_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    nota: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class NxOrdenEvento(LedgerBase):
+    """Qué le pasó a una orden: llenada (con su fill) o cancelada (con motivo). Append-only; sin evento = pendiente."""
+    __tablename__ = "nx_orden_evento"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    orden_id: Mapped[int] = mapped_column(Integer, index=True)
+    estado: Mapped[str] = mapped_column(String(12))      # llenada | cancelada
+    ts: Mapped[datetime] = mapped_column(DateTime)
+    fill_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    motivo: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 def crear_tablas(engine) -> None:
     """Crea solo las tablas nx_* (no toca las del sistema viejo) + migra columnas nuevas en DBs existentes."""
     LedgerBase.metadata.create_all(bind=engine)

@@ -273,6 +273,26 @@ def _encolar_goteo_fn(cfg: dict):
     return lambda tk, motivo: q.encolar(tk, origen="COMITE", prioridad="P2", motivo=motivo)
 
 
+
+def _llenar_ordenes_pendientes(capital: float | None = None) -> dict:
+    """Llena las órdenes pendientes del paper a la apertura de su sesión (30-12, IA2 H1). Best-effort: lo que no tiene
+    sesión todavía queda pendiente; un fallo no frena la corrida."""
+    from backend.agentes.paper_pm import apertura_real, llenar_pendientes
+    paper = abrir_paper(capital_inicial=capital, fecha=date.today())
+    try:
+        r = llenar_pendientes(paper, apertura_fn=apertura_real, hoy=date.today())
+        paper.commit()
+        if r["fills"] or r["canceladas"] or r["pendientes"]:
+            print(f"órdenes del paper — llenadas: {r['fills']} · canceladas: {r['canceladas']} · "
+                  f"pendientes: {r['pendientes']}")
+        return r
+    except Exception as e:  # noqa: BLE001
+        paper.rollback()
+        print(f"⚠️  no pude llenar las órdenes pendientes: {e}")
+        return {}
+    finally:
+        paper.close()
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Smoke real del ciclo semanal v2")
     ap.add_argument("tickers", nargs="*", default=["OKLO"], help="nombres a correr (default OKLO)")
@@ -352,7 +372,11 @@ def main() -> int:
                            novedades_fn=_novedades,   # IA1 P1.1: filings/titulares posteriores al deep → PM + Auditor
                            costo_caja_fn=_costo_caja,  # IA2 #8: rendimiento de la caja + costo de oportunidad
                            reconsideracion_fn=lambda ev, fi, te, pr: _reconsideracion(ev, fi, te, precios=pr),
-                           pedidos_deep_fn=_pedidos_pm)   # operador 23-12: qué pasó con cada SOLICITAR_DEEP del PM
+                           pedidos_deep_fn=_pedidos_pm,   # operador 23-12: qué pasó con cada SOLICITAR_DEEP del PM
+                           fills_diferidos=True)          # 30-12 (IA2 H1): órdenes → apertura de la próxima sesión
+
+    # 30-12 (IA2 H1): antes de mirar la cartera, se llenan las órdenes de la corrida anterior cuya sesión ya abrió.
+    _llenar_ordenes_pendientes(args.capital)
 
     # --- datos reales ---
     snaps = recolectar_snapshots(tickers)
@@ -577,6 +601,8 @@ def main() -> int:
     if res.resultado_decision.demoradas:
         print(f"demoradas por el auditor: {res.resultado_decision.demoradas}")
     print(f"fills del paper: {res.paper.fills}")
+    if getattr(res.paper, "ordenes", None):
+        print(f"órdenes enviadas (apertura de la próxima sesión): {res.paper.ordenes}")
     if res.paper.nota:
         print(f"nota paper: {res.paper.nota}")
     print(f"hit-rate inyectado al PM: {res.hit_rate_resumen}")

@@ -53,8 +53,14 @@ def test_un_dia_conecta_de_punta_a_punta(tmp_path, monkeypatch):
     monkeypatch.setattr(datos_reales, "precios_de", lambda s: {"OKLO": 18.0})
     monkeypatch.setattr(cd, "_EJECUTADAS", tmp_path / "ejec.json")
     cd._ejecutar_salidas([AccionSalida("OKLO", "A", "SALIDA_TOTAL", "quiebra", "8-K:acc1")])
+    # 30-12 (IA2 H1): la salida deja una ORDEN; se llena a la apertura de la próxima sesión
+    from backend.agentes.paper_pm import llenar_pendientes
     paper3 = orig(db, fecha=date(2026, 1, 5))
-    assert _pos(paper3, "OKLO", {"OKLO": 18.0}) == 0          # la venta catastrófica persistió
+    assert _pos(paper3, "OKLO", {"OKLO": 18.0}) > 0            # todavía no se llenó
+    r = llenar_pendientes(paper3, apertura_fn=lambda tk, d: {"fecha": date(2030, 1, 6), "apertura_usd": 17.0,
+                                                             "apertura_nativa": 17.0, "moneda": "USD", "fx": 1.0})
+    paper3.commit()
+    assert r["fills"] and _pos(paper3, "OKLO", {"OKLO": 18.0}) == 0          # la venta catastrófica persistió
     paper3.close()
 
     # 4) DEDUP de despertares (P0-2b): el mismo motivo no despierta dos veces en la ventana

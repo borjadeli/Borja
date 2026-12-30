@@ -90,8 +90,11 @@ class RunnerSemanal:
                  alertas_path: Path | str | None = _ALERTAS_PATH, verif_ciego_fn=None,
                  candado_on: bool = False, pipeline_fresco: bool = True, nota_macro: str = "",
                  sombra_p1_on: bool = False, datos_fn=None, novedades_fn=None, costo_caja_fn=None,
-                 reconsideracion_fn=None, pedidos_deep_fn=None):
+                 reconsideracion_fn=None, pedidos_deep_fn=None, fills_diferidos: bool = False):
         self.research = research
+        # 30-12 (IA2 H1): en producción el paper deja órdenes que se llenan a la apertura de la siguiente sesión de su
+        # plaza (paper_pm.llenar_pendientes). False (tests y default): fill inmediato al precio de la decisión.
+        self.fills_diferidos = fills_diferidos
         self.pm = pm
         self.decision = decision          # su `.ledger` es el ledger de decisiones (fuente del hit-rate)
         self.nota_macro = nota_macro      # marco macro del operador (reemplaza al agente Macro, 2026-11-25)
@@ -708,8 +711,14 @@ class RunnerSemanal:
 
         # 5. Paper + persistir alertas para la corrida siguiente (item 5).
         paper = ejecutar_paper(session, res_dec, precios=precios, fecha_fill=hoy, comision=comision,
-                               decision_ids=res_dec.decision_id_por_ticker, precios_meta=precios_meta)
+                               decision_ids=res_dec.decision_id_por_ticker, precios_meta=precios_meta,
+                               diferido=self.fills_diferidos, ciclo=ciclo)
         res_dec.alertas += list(getattr(paper, "redondeos", None) or [])   # el PM lo ve en la próxima corrida
+        if getattr(paper, "ordenes", None):
+            res_dec.alertas.append(
+                "órdenes enviadas (se llenan a la apertura de la próxima sesión de cada plaza, con costo; si la próxima "
+                "corrida opera antes de que se llenen, las reemplaza: incluí en tus pesos lo que quieras mantener): "
+                + ", ".join(f"{o['lado']} {o['ticker']} {o['shares']} acc" for o in paper.ordenes))
         self._guardar_alertas(res_dec.alertas)
 
         # IA2 6.8: la decisión FINAL (tras re-propuesta / re-evaluación por el Auditor), no la primera propuesta.

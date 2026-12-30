@@ -253,7 +253,7 @@ def _es_filing(fuente: str | None) -> bool:
     return bool(fuente) and ("SEC" in fuente or "XBRL" in fuente)
 
 
-def resumen_verificacion(verif) -> dict:
+def resumen_verificacion(verif, dossier=None) -> dict:
     """Niveles de verificación (auditoría tanda 2, IA1 §10: "un PASS con cero números contrastados no debería tener la
     misma interpretación que otro PASS con veinte claims centrales verificados"). Cuenta los claims cuyo NÚMERO
     coincidió con el filing estructurado, los que coincidieron solo con un dato de mercado, y los que contradicen.
@@ -276,8 +276,17 @@ def resumen_verificacion(verif) -> dict:
     mercado = sum(1 for c in checks if _coincide(c) and not _vs_filing(c))
     contradicen = sum(1 for c in checks if not c.numeros_ok)
     nivel = ("numérica vs filing" if filing else "numérica vs dato de mercado" if mercado else "solo documental")
+    # 30-12 (IA2 H6, AG1.DE): "1 contradicen" sin decir cuál no se podía evaluar desde el packet. Va el claim y el
+    # motivo (a veces el claim CORRIGE al pack: AG1.DE c8 = ingresos FY2025 contra un TTM mal rotulado).
+    contenido = {getattr(c, "claim_id", None): (getattr(c, "contenido", "") or "")
+                 for c in (getattr(dossier, "claims", None) or [])}
+    detalle = []
+    for c in checks:
+        if not c.numeros_ok:
+            txt = (contenido.get(c.claim_id) or "").strip()
+            detalle.append(f"{c.claim_id}" + (f" «{txt[:110]}»" if txt else "") + f": {(c.motivo or '')[:110]}")
     return {"veredicto": getattr(verif, "veredicto", None), "claims": len(checks), "vs_filing": filing,
-            "vs_mercado": mercado, "contradicen": contradicen, "nivel": nivel}
+            "vs_mercado": mercado, "contradicen": contradicen, "nivel": nivel, "contradicen_detalle": detalle}
 
 
 def texto_verificacion(r: dict | None) -> str:
@@ -294,7 +303,10 @@ def texto_verificacion(r: dict | None) -> str:
     else:
         txt = f"{v} · solo documental (0/{r['claims']} números contrastados)"
     if r.get("contradicen"):
-        txt += f" · {r['contradicen']} contradicen"
+        det = r.get("contradicen_detalle") or []
+        txt += f" · {r['contradicen']} no coincide{'n' if r['contradicen'] > 1 else ''}"
+        if det:
+            txt += " (" + " | ".join(det[:2]) + ")"
     return txt
 
 

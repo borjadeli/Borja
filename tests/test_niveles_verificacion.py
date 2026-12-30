@@ -53,7 +53,19 @@ def test_reporte_viejo_de_extranjera_sin_sec_no_cuenta_como_filing():
                  numeros_ok={1: False})
     res = resumen_verificacion(viejo)
     assert (res["vs_filing"], res["vs_mercado"], res["contradicen"]) == (0, 1, 1)
-    assert texto_verificacion(res) == "PASS · 0 números vs filing, 1/3 solo vs dato de mercado · 1 contradicen"
+    assert texto_verificacion(res) == ("PASS · 0 números vs filing, 1/3 solo vs dato de mercado · 1 no coincide "
+                                       "(c1: XBRL: difiere: claim 2 vs XBRL 3)")
+
+
+def test_30dic_el_rotulo_dice_que_claim_no_coincide_y_que_dice():
+    """IA2 H6 (AG1.DE): "1 contradicen" sin decir cuál. El claim c8 corregía un dato del pack (TTM mal rotulado)."""
+    from types import SimpleNamespace as NS
+    rep = _rep("AG1.DE", ["procedencia trazable (x)", "dato de mercado (Yahoo quoteSummary): difiere: claim 8.751e+09 "
+                                                     "vs XBRL 1.001e+10"], numeros_ok={1: False})
+    dos = NS(claims=[NS(claim_id="c1", contenido="Ingresos FY2025 €8.172,6M; el revenue del pack es el TTM mal rotulado")])
+    txt = texto_verificacion(resumen_verificacion(rep, dos))
+    assert "1 no coincide (c1 «Ingresos FY2025 €8.172,6M; el revenue del pack es el TTM" in txt
+    assert "difiere: claim 8.751e+09" in txt
 
 
 def test_el_packet_muestra_el_nivel_en_la_linea_de_la_ficha():

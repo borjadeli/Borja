@@ -6,6 +6,7 @@ Lo usa la sesión desatendida del goteo (Paso 0 de `ops/prompts_programados/gote
     .venv/bin/python -m ops.mantenimiento_fichas liberar TK --codigo EVENTO_INMATERIAL --nota "..." --fuente URL
     .venv/bin/python -m ops.mantenimiento_fichas liberar TK --codigo DATO_CORREGIDO --acciones 413388132 --nota "..." --fuente URL
     .venv/bin/python -m ops.mantenimiento_fichas dejar TK --decision DEEP_POR_EVENTO --nota "..."
+    .venv/bin/python -m ops.mantenimiento_fichas nota TK --nota "..." --fuente URL   # nota de datos, sin tocar números
     .venv/bin/python -m ops.mantenimiento_fichas log [--dias 7]       # lo hecho (para el resumen al operador)
 """
 from __future__ import annotations
@@ -125,6 +126,17 @@ def cmd_dejar(a) -> int:
     return 0
 
 
+def cmd_nota(a) -> int:
+    from backend.agentes.mantenimiento_fichas import anotar
+    try:
+        r = anotar(a.ticker, nota=a.nota, fuente=a.fuente, actor=a.actor)
+    except ValueError as e:
+        print(f"NO registrada: {e}")
+        return 2
+    print(json.dumps(r, ensure_ascii=False, default=str))
+    return 0
+
+
 def cmd_log(dias: int) -> int:
     from backend.agentes.mantenimiento_fichas import recientes
     for e in recientes(dias=dias):
@@ -132,6 +144,8 @@ def cmd_log(dias: int) -> int:
             an, de = e.get("antes") or {}, e.get("despues") or {}
             print(f"{e['ts'][:16]} LIBERA {e['ticker']} ({','.join(e.get('codigos', []))}, {e.get('actor')}): "
                   f"{an.get('zona')}→{de.get('zona')} · {e.get('nota', '')[:160]}")
+        elif e.get("tipo") == "nota":
+            print(f"{e['ts'][:16]} NOTA   {e['ticker']} ({e.get('actor')}): {e.get('nota', '')[:160]}")
         else:
             print(f"{e['ts'][:16]} DEJA   {e['ticker']} ({e.get('decision')}, {e.get('actor')}): {e.get('nota', '')[:160]}")
     return 0
@@ -157,6 +171,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--decision", required=True)
     p.add_argument("--nota", required=True)
     p.add_argument("--actor", default="consola")
+    p = sub.add_parser("nota")
+    p.add_argument("ticker")
+    p.add_argument("--nota", required=True)
+    p.add_argument("--fuente", required=True)
+    p.add_argument("--actor", default="consola")
     p = sub.add_parser("log")
     p.add_argument("--dias", type=int, default=7)
     a = ap.parse_args(argv)
@@ -168,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_liberar(a)
     if a.cmd == "dejar":
         return cmd_dejar(a)
+    if a.cmd == "nota":
+        return cmd_nota(a)
     return cmd_log(a.dias)
 
 

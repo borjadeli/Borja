@@ -416,3 +416,30 @@ def test_liberar_reemplaza_un_conteo_de_relleno_sin_el_tope_de_2x(store, tmp_pat
                overrides_path=tmp_path / "ov.json")
     assert store.get("TE").acciones == 8896527 and store.get("TE").estado == "VIGENTE"
 
+
+
+def test_30dic_nota_de_datos_sin_tocar_numeros_y_sobrevive_al_rehacer(store, tmp_path):
+    """Devoluciones IA1+IA2 (30-12): notas de datos verificadas (AG1.DE: "enero sin anuncio del ABS no es falla") sin
+    cambiar ningún número ni el estado. Quedan en el registro de overrides y vuelven al rehacer desde el mismo deep."""
+    from backend.agentes import overrides_fichas as ov
+    ovp = tmp_path / "ov.json"
+    antes = StoreFichas(store.path).get("MTZ")
+    r = mf.anotar("MTZ", nota="la línea ABS venció en dic-2025 y se extendió recién en feb-2026: enero sin anuncio "
+                              "no prueba falla", fuente=URL, actor="t", overrides_path=ovp, store=store,
+                  log_path=tmp_path / "mant.jsonl", backup=False)
+    f = StoreFichas(store.path).get("MTZ")
+    assert f.estado == antes.estado and f.puente.e_v == antes.puente.e_v and f.acciones == antes.acciones
+    assert f.notas_verificador[-1] == r["nota"] and "enero sin anuncio" in r["nota"]
+    # rehacer desde el mismo deep: la ficha nueva no trae la nota → aplicar la vuelve a poner (una sola vez)
+    nueva = _ficha("MTZ", [])
+    nueva.notas_verificador = []
+    assert ov.aplicar(nueva, path=ovp) == [] and nueva.notas_verificador == [r["nota"]]
+    ov.aplicar(nueva, path=ovp)
+    assert nueva.notas_verificador == [r["nota"]]
+    otro_deep = _ficha("MTZ", [])
+    otro_deep.fecha_deep, otro_deep.notas_verificador = "2027-02-10", []
+    ov.aplicar(otro_deep, path=ovp)
+    assert otro_deep.notas_verificador == []                       # un deep nuevo no arrastra la nota vieja
+    with pytest.raises(ValueError):
+        mf.anotar("MTZ", nota="corta", fuente=URL, actor="t", overrides_path=ovp, store=store, backup=False,
+                  log_path=tmp_path / "mant.jsonl")

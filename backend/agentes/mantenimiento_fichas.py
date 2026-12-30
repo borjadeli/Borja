@@ -223,6 +223,36 @@ def liberar(ticker: str, *, codigos: list[str], nota: str, fuente: str, actor: s
     return {"ticker": tk, "antes": antes, "despues": despues}
 
 
+def anotar(ticker: str, *, nota: str, fuente: str, actor: str, overrides_path=None, store=None,
+           log_path: Path | None = None, hoy: date | None = None, backup: bool = True) -> dict:
+    """30-12: deja una NOTA de datos verificada en la fuente primaria en una ficha (cualquier estado), sin tocar números
+    ni estado. El PM la ve como observación; queda en el registro de overrides para sobrevivir a `ops.rehacer_fichas`."""
+    from backend.agentes import overrides_fichas as ov
+    from backend.agentes.ficha_store import StoreFichas
+    store = store or StoreFichas()
+    tk = ticker.upper()
+    f = store.get(tk)
+    if f is None:
+        raise ValueError(f"{tk}: no hay ficha")
+    if len((nota or "").strip()) < MIN_NOTA:
+        raise ValueError(f"{tk}: la nota tiene que decir qué se verificó (≥{MIN_NOTA} caracteres)")
+    hoy = hoy or date.today()
+    ent = ov.registrar_nota(tk, f.fecha_deep, nota=nota, fuente=fuente, actor=actor, path=overrides_path, hoy=hoy)
+    if backup and getattr(store, "path", None) and Path(store.path).exists():
+        sello = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        shutil.copy2(store.path, Path(str(store.path) + f".bak_mant_{sello}_{tk}"))
+    t = ov.texto_nota(ent["notas"][-1])
+    if t not in (f.notas_verificador or []):
+        f.notas_verificador = list(f.notas_verificador or []) + [t]
+    f.historial.append({"fecha": hoy.isoformat(), "evento": "mantenimiento_nota", "actor": actor, "fuente": fuente,
+                        "detalle": nota.strip()[:300]})
+    store.set(f)
+    store.guardar()
+    _append_log({"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "tipo": "nota", "ticker": tk,
+                 "actor": actor, "nota": nota.strip(), "fuente": fuente}, log_path)
+    return {"ticker": tk, "nota": t}
+
+
 def dejar(ticker: str, *, decision: str, nota: str, actor: str, fichas: dict | None = None,
           log_path: Path | None = None) -> dict:
     """Registra que se revisó y se DEJA en revisión: DEEP_POR_EVENTO (evento material → la revalidación por cadencia

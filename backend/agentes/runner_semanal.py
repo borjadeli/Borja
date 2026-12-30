@@ -282,7 +282,8 @@ class RunnerSemanal:
                 dossiers = {tk: {"fecha": getattr(e, "fecha", None),
                                  "veredicto": getattr(getattr(e, "verif", None), "veredicto", None),
                                  # IA1 tanda 2 §10: cuántos números se contrastaron (y contra qué)
-                                 "verificacion": (texto_verificacion(resumen_verificacion(e.verif))
+                                 "verificacion": (texto_verificacion(resumen_verificacion(
+                                                      e.verif, getattr(e, "dossier", None)))
                                                   if getattr(e, "verif", None) is not None else None)}
                             for tk, e in CacheDossiers(path=_CACHE_PATH).todos().items()}
             except Exception:  # noqa: BLE001 — el inventario de dossiers es contexto, no debe tumbar el packet

@@ -54,6 +54,32 @@ def registrar(ticker: str, fecha_deep: str, *, campos: dict | None = None, escen
     return ent
 
 
+def registrar_nota(ticker: str, fecha_deep: str, *, nota: str, fuente: str, actor: str,
+                   path: Path | None = None, hoy: date | None = None) -> dict:
+    """30-12 (devoluciones IA1+IA2): una NOTA de datos sin cambiar ningún número (p.ej. "el EV/EBITDA del texto mezcla
+    perímetros", "enero sin anuncio no es falla"). Se re-aplica cuando la ficha se rehace desde el MISMO deep, igual que
+    un override; un deep nuevo la ignora. Devuelve la entrada."""
+    if len((nota or "").strip()) < 20 or not str(fuente or "").lower().startswith(("http://", "https://")):
+        raise ValueError("nota sin texto suficiente o sin URL de fuente")
+    p = Path(path or PATH)
+    data = _cargar(p)
+    tk = ticker.upper()
+    ent = data.get(tk) if (data.get(tk) or {}).get("fecha_deep") == fecha_deep else None
+    ent = ent or {"fecha_deep": fecha_deep, "campos": {}, "escenarios": {}, "motivos_resueltos": [], "registro": []}
+    ent.setdefault("notas", []).append({"fecha": (hoy or date.today()).isoformat(), "actor": actor,
+                                        "nota": nota.strip(), "fuente": fuente.strip()})
+    data[tk] = ent
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1))
+    tmp.replace(p)
+    return ent
+
+
+def texto_nota(n: dict) -> str:
+    return f"nota de datos ({n.get('fecha', '')}): {n.get('nota', '')} [fuente: {n.get('fuente', '')}]"
+
+
 def aplicar(ficha, *, path: Path | None = None) -> list[str]:
     """Re-aplica el override de la ficha si es del MISMO deep. Muta `ficha` (recalcula el puente al precio que ya
     tiene). Devuelve lo aplicado (vacío si no hay override o si es de otro deep)."""
@@ -85,4 +111,10 @@ def aplicar(ficha, *, path: Path | None = None) -> list[str]:
         ult = (ent.get("registro") or [{}])[-1]
         ficha.notas_verificador = list(ficha.notas_verificador or []) + [
             f"override de datos re-aplicado ({', '.join(hecho)}): {ult.get('nota', '')} [fuente: {ult.get('fuente', '')}]"]
+    previas = set(ficha.notas_verificador or [])
+    for n in ent.get("notas") or []:           # notas sin dato: se re-agregan (sin duplicar), no recalculan nada
+        t = texto_nota(n)
+        if t not in previas:
+            ficha.notas_verificador = list(ficha.notas_verificador or []) + [t]
+            previas.add(t)
     return hecho

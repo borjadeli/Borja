@@ -37,6 +37,8 @@ class ResumenPosicion:
     verificacion: str | None = None     # nivel de verificación (IA1 tanda 2 §10): "PASS · 3/8 números vs filing"
     lineas_puente: list[str] = field(default_factory=list)   # auditoría tanda 2 (puntos 1+4): ajustes de balance
                                         # declarados + si la zona depende de pocos puntos de P(bear). Las calcula el código.
+    cagr_promedio: float | None = None  # 30-12 (IA2 H10): Σ p·[(V/P)^(1/h) − 1] — el promedio de los CAGR por escenario
+    bull_share: float | None = None     # 30-12 (IA2 H10): qué parte del E[V] aporta el bull (p_bull·V_bull / E[V])
 
 
 @dataclass
@@ -64,6 +66,7 @@ class PaquetePM:
     vendidas: list = field(default_factory=list)                         # IA1 §11: vendidos + condición + novedades
     pedidos_deep: list = field(default_factory=list)                     # tus SOLICITAR_DEEP recientes y qué pasó
     plan_anterior: dict = field(default_factory=dict)                    # 30-12: la última decisión de cartera (ledger)
+    precios_corte: dict = field(default_factory=dict)                    # 30-12 (IA2 H13): precio de mercado al armar el packet
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -85,7 +88,26 @@ def _resumen_de_ficha(f, *, peso: float) -> ResumenPosicion:
         variant=getattr(f, "variant", None),
         contexto_sectorial_legacy=bool(getattr(f, "contexto_sectorial_legacy", False)),
         notas_verificador=list(getattr(f, "notas_verificador", []) or []),
-        motivos_revision=_motivos_no_comprable(f), lineas_puente=_lineas_puente(f))
+        motivos_revision=_motivos_no_comprable(f), lineas_puente=_lineas_puente(f),
+        **_distribucion(f))
+
+
+def _distribucion(f) -> dict:
+    """30-12 (IA2 H10): el `ret_esp` es el CAGR del valor esperado (riqueza terminal media). Al lado: el promedio de los
+    CAGR por escenario y qué parte del E[V] sale del bull. Con dispersión grande difieren mucho (IREN 15,3% vs 0,9%;
+    el bull aporta 52% del E[V]): una opción y un compounder pueden tener el mismo ret_esp. Ninguna de las dos medidas
+    es por sí sola el crecimiento del fondo; se muestran las dos, sin reordenar la mesa."""
+    p = getattr(f, "puente", None)
+    if p is None or not p.precio or not p.valor_accion or not p.horizonte or not p.e_v:
+        return {}
+    probs = {e.nombre: e.prob for e in (getattr(f, "escenarios", None) or []) if e.prob is not None}
+    if not probs or abs(sum(probs.get(n, 0.0) for n in p.valor_accion) - 1.0) > 0.02:
+        return {}
+    cagr = 0.0
+    for n, v in p.valor_accion.items():
+        cagr += probs.get(n, 0.0) * ((max(v, 0.0) / p.precio) ** (1.0 / p.horizonte) - 1.0)
+    bull = (probs.get("bull", 0.0) * p.valor_accion["bull"] / p.e_v) if "bull" in p.valor_accion else None
+    return {"cagr_promedio": round(cagr, 4), "bull_share": (round(bull, 3) if bull is not None else None)}
 
 
 def _texto_escenarios(f) -> str | None:
@@ -143,7 +165,7 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      correlaciones=None, track_decisiones=None, dossiers: dict | None = None,
                      novedades: dict | None = None, caja_info: dict | None = None,
                      vendidas: list | None = None, pedidos_deep: list | None = None,
-                     plan_anterior: dict | None = None) -> PaquetePM:
+                     plan_anterior: dict | None = None, precios_corte: dict | None = None) -> PaquetePM:
     """Arma el packet. `fichas`: {ticker: Ficha}. `posiciones`: {ticker: peso} del ledger. `scores`: FilaScore
     de P1 (oportunidades ficha-less). `dossiers`: {ticker: {fecha, veredicto}} del cache del comité → los que YA
     se analizaron pero NO son ficha viva comprable, para que el PM pida SOLICITAR_DEEP. TODO con un solo corte."""
@@ -157,6 +179,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      concentraciones=concentraciones or {},
                      decisiones_previas=list(decisiones_previas or []), presupuesto=presupuesto or {},
                      plan_anterior=dict(plan_anterior or {}),
+                     precios_corte={str(t).upper(): float(v) for t, v in (precios_corte or {}).items()
+                                    if isinstance(v, (int, float)) and v > 0},
                      exposicion_supuestos=list(exposicion_supuestos or []),
                      correlaciones=list(correlaciones or []),
                      track_decisiones=list(track_decisiones or []),
@@ -303,7 +327,8 @@ def mesa_asignacion(pack: PaquetePM) -> list[dict]:
         re_, pb = _num(r.retorno_esperado), _num(r.perdida_bear)
         return {"ticker": r.ticker, "uso": uso, "peso": r.peso, "ret_esp": re_,
                 "downside": (round(max(0.0, -pb), 4) if pb is not None else None),
-                "estado": r.estado_tesis, "zona": r.zona, "vigente": (r.estado_tesis == "VIGENTE")}
+                "estado": r.estado_tesis, "zona": r.zona, "vigente": (r.estado_tesis == "VIGENTE"),
+                "cagr_promedio": getattr(r, "cagr_promedio", None), "bull_share": getattr(r, "bull_share", None)}
 
     filas = [_fila(r, "TENENCIA (mantener/aumentar/recortar)") for r in pack.posiciones]
     # auditoría capa de decisión (IA1 H2 = IA2 1.2, 23-12): una sola categoría para lo que no tenés — la zona es un dato
@@ -346,6 +371,16 @@ def _vtxt(r) -> str:
     return f" · verif {v}" if v else ""
 
 
+def _precio_con_corte(pack: "PaquetePM", r) -> str:
+    """30-12 (IA2 H13): la ficha trae el precio de su último latido; VENDIDAS y CAJA usan el de mercado al armar el
+    packet (0522.HK: US$10,12 en una sección y US$9,86 en otra). Si difieren >1%, se muestran los dos con su origen."""
+    base = _usd(r.precio)
+    m = (pack.precios_corte or {}).get(str(r.ticker).upper())
+    if r.precio and m and abs(m / r.precio - 1) > 0.01:
+        return f"{base} (ficha, último latido; mercado al corte {_usd(m)}, {m / r.precio - 1:+.1%})"
+    return base
+
+
 def _usd(x) -> str:
     """IA1 H3 = IA2 4.3 (23-12): los precios de la ficha están en US$ (también los de extranjeras, convertidos). Sin la
     moneda el PM escribió el gatillo de AG1.DE (US$16,14) como €16,14."""
@@ -369,6 +404,20 @@ def _linea_cartera_adelante(pack: PaquetePM) -> list[str]:
 
 _MEMORIA_DIAS = 21          # nombres sin posición: los decididos en las últimas 3 semanas (esperas y rechazos vigentes)
 _MEMORIA_MAX_OTROS = 24
+
+
+def _solapamientos(exposiciones) -> list[str]:
+    """Pares de supuestos (sin el idiosincrático) que comparten nombres: 'cadena_semis + ai_datacenter_capex: ICHR,
+    MKSI'. 30-12 (IA2 H8): AI capex y cadena semis se solapaban y el PM podía sumar −3,3% y −2,2% como independientes."""
+    fs = [(getattr(e, "factor", None), set(getattr(e, "tickers", None) or [])) for e in (exposiciones or [])
+          if getattr(e, "factor", None) not in (None, "idiosincratico")]
+    out = []
+    for i in range(len(fs)):
+        for j in range(i + 1, len(fs)):
+            comun = sorted(fs[i][1] & fs[j][1])
+            if comun:
+                out.append(f"{fs[i][0]} + {fs[j][0]}: {', '.join(comun)}")
+    return out
 
 
 def _memoria_a_mostrar(pack: PaquetePM) -> list[dict]:
@@ -435,14 +484,20 @@ def render_packet(pack: PaquetePM) -> str:
     L += _render_plan_anterior(pack.plan_anterior)
     L.append("MESA DE ASIGNACIÓN — todo lo que compite por el próximo dólar (ordenado por retorno esperado; es "
              "INFORMACIÓN, vos decidís 'EN LUGAR DE QUÉ'. ret_esp (anual) y downside son unidades distintas: "
-             "NO los dividas, juzgá los dos. La CANASTA ETF es el BENCHMARK del mandato —la vara— NO algo que el "
+             "NO los dividas, juzgá los dos. ret_esp es el CAGR del valor esperado; el promedio de los CAGR por "
+             "escenario y la parte del E[V] que aporta el bull dicen cuánto depende de la cola. La CANASTA ETF es el BENCHMARK del mandato —la vara— NO algo que el "
              "código compre por vos; lo que no desplegás en nombres queda en CAJA, tu decisión justificada):")
     for f in mesa_asignacion(pack):
         marca = "" if (f.get("vigente", True) or f.get("estado") in ("beta", "—")) \
             else f" ⚠ficha {f.get('estado')} (valuación vieja, no la rankees arriba)"
+        dist = ""
+        if f.get("cagr_promedio") is not None:
+            dist = f" · promedio de CAGR {f['cagr_promedio']:.1%}"
+            if f.get("bull_share") is not None:
+                dist += f" · el bull aporta {f['bull_share']:.0%} del E[V]"
         L.append(f"- {f['ticker']} [{f['uso']}] peso {f['peso']:.1%} · ret_esp "
                  f"{f['ret_esp'] if f['ret_esp'] is not None else '—'} · downside "
-                 f"{f['downside'] if f['downside'] is not None else '—'}{marca}")
+                 f"{f['downside'] if f['downside'] is not None else '—'}{dist}{marca}")
     L.append("")
     if any(getattr(r, "contexto_sectorial_legacy", False)
            for r in (pack.posiciones + pack.banca_en_zona + pack.radar)):
@@ -491,7 +546,7 @@ def render_packet(pack: PaquetePM) -> str:
         L.append("\nFICHAS VIGENTES QUE NO TENÉS (ordenadas por retorno esperado; la zona y el gatillo son datos de la "
                  "ficha, no una orden):")
         for r in candidatas:
-            L.append(f"- {r.ticker} [zona {r.zona or '—'}] precio {_usd(r.precio)} · gatillo {_usd(r.gatillo_compra)} · "
+            L.append(f"- {r.ticker} [zona {r.zona or '—'}] precio {_precio_con_corte(pack, r)} · gatillo {_usd(r.gatillo_compra)} · "
                      f"ret_esp {r.retorno_esperado if r.retorno_esperado is not None else '—'} · "
                      f"bear {r.perdida_bear if r.perdida_bear is not None else '—'}"
                      + (f" · tesis de {r.fecha_deep}" if r.fecha_deep else "")
@@ -517,7 +572,7 @@ def render_packet(pack: PaquetePM) -> str:
         for r in pack.fichas_no_comprables:
             dist = (f" ({(r.precio / r.gatillo_compra - 1) * 100:+.0f}% del gatillo)"
                     if (r.precio and r.gatillo_compra) else "")
-            L.append(f"- {r.ticker} [{r.estado_tesis}/{r.zona or '—'}] precio {_usd(r.precio)}"
+            L.append(f"- {r.ticker} [{r.estado_tesis}/{r.zona or '—'}] precio {_precio_con_corte(pack, r)}"
                      f" vs compra {_usd(r.gatillo_compra)}{dist} · ret_esp "
                      f"{r.retorno_esperado if r.retorno_esperado is not None else '—'} · bear "
                      f"{r.perdida_bear if r.perdida_bear is not None else '—'}"
@@ -571,7 +626,18 @@ def render_packet(pack: PaquetePM) -> str:
                 tks = getattr(e, "tickers", None) or (e[2] if isinstance(e, (list, tuple)) and len(e) > 2 else [])
                 perd = getattr(e, "perdida", None)
                 perd_txt = f" · si falla: −{perd:.1%} del NAV" if isinstance(perd, (int, float)) else ""
+                if factor == "idiosincratico":
+                    # 30-12 (IA2 H8): no es UN supuesto — cada nombre falla por su cuenta; sumarlos como un shock
+                    # común (−5,6% el 28-12) mezclaba CSU.TO, DLO y SAVE.PA como si cayeran juntos.
+                    pn = getattr(e, "perdidas_nombre", None) or {}
+                    peor = max(pn.items(), key=lambda kv: kv[1]) if pn else None
+                    perd_txt = (f" · no es un supuesto común (cada nombre falla por su cuenta; no sumar): peor caso "
+                                f"individual −{peor[1]:.1%} del NAV ({peor[0]})" if peor else " · no es un supuesto común")
                 L.append(f"  · {factor}: {peso:.0%}{perd_txt} ({', '.join(tks)})")
+            sol = _solapamientos(pack.exposicion_supuestos)
+            if sol:
+                L.append("  Solapamiento (un nombre que carga dos supuestos no cae dos veces: esas pérdidas no se suman): "
+                         + "; ".join(sol))
         if pack.correlaciones:
             L.append("  Correlación empírica de retornos (pares que se mueven JUNTOS — diversificación aparente):")
             for c in pack.correlaciones:

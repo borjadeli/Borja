@@ -15,7 +15,7 @@ from datetime import date
 from pathlib import Path
 
 PATH = Path(__file__).resolve().parent.parent.parent / "data" / "overrides_fichas.json"
-CAMPOS = ("acciones", "deuda_neta", "caja")
+CAMPOS = ("acciones", "deuda_neta", "caja", "factores_carga")   # 30-12: cargas de factor (dependencia económica)
 CAMPOS_ESC = ("dividends", "senior_claims")
 
 

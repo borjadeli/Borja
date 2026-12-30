@@ -240,3 +240,64 @@ def test_prompts_sin_neutralidad_tematica_y_con_mandato():
         txt = (raiz / nombre).read_text(encoding="utf-8")
         assert "power-law" in txt, nombre
         assert "no es ventaja ni desventaja" not in txt and "no es por sí misma ventaja" not in txt, nombre
+
+
+# ---------------------------------------------------------------- B5: riesgo conjunto
+
+def test_riesgo_idiosincratico_no_se_suma_y_se_marca_el_solapamiento():
+    """IA2 H8 (28-12): cinco nombres 'idiosincráticos' sumados como un shock de −5,6%; AI capex y semis solapados
+    sumados como pérdidas independientes."""
+    from backend.agentes.auditoria_cartera import mapa_exposicion, perdida_por_factor, perdidas_por_nombre
+    pesos = {"CSU.TO": 0.095, "DLO": 0.05, "ICHR": 0.02, "MKSI": 0.015, "SMCI": 0.019}
+    cargas = {"CSU.TO": {"idiosincratico": 1.0}, "DLO": {"idiosincratico": 1.0, "emergentes_latam": 0.5},
+              "ICHR": {"cadena_semis": 1.0, "ai_datacenter_capex": 0.5}, "MKSI": {"cadena_semis": 1.0,
+              "ai_datacenter_capex": 0.5}, "SMCI": {"ai_datacenter_capex": 1.0}}
+    bears = {"CSU.TO": -0.10, "DLO": -0.47, "ICHR": -0.60, "MKSI": -0.55, "SMCI": -0.62}
+    exp = mapa_exposicion(pesos, cargas)
+    perd, pn = perdida_por_factor(pesos, cargas, bears), perdidas_por_nombre(pesos, cargas, bears)
+    for e in exp:
+        e.perdida, e.perdidas_nombre = perd.get(e.factor), pn.get(e.factor, {})
+    txt = render_packet(PaquetePM(as_of="2026-12-30", data_cutoff="2026-12-30", equity=1e5, caja_pct=0.6,
+                                  etf_pct=0.0, exposicion_supuestos=exp))
+    linea = [x for x in txt.splitlines() if "· idiosincratico:" in x][0]
+    assert "no es un supuesto común" in linea and "peor caso individual −2.4% del NAV (DLO)" in linea
+    assert "si falla" not in linea
+    assert "Solapamiento" in txt and "ai_datacenter_capex + cadena_semis: ICHR, MKSI" in txt
+
+
+# ---------------------------------------------------------------- B4: validar_ips por nombre
+
+def test_validar_ips_devuelve_peso_retorno_bear_y_costo_por_nombre():
+    from backend.agentes.runner_semanal import tabla_por_nombre
+    t = tabla_por_nombre({"CSU.TO": 0.095, "VLX.L": 0.02, "NUEVO": 0.01},
+                         {"CSU.TO": (0.142, -0.10), "VLX.L": (0.131, -0.45)})
+    assert [f["ticker"] for f in t["por_nombre"]] == ["CSU.TO", "VLX.L", "NUEVO"]
+    assert t["por_nombre"][0]["costo_bear_nav"] == 0.0095 and t["por_nombre"][1]["costo_bear_nav"] == 0.009
+    r = t["resumen_por_nombre"]
+    assert r["invertido"] == 0.125 and r["costo_bear_total_nav"] == 0.0185 and r["sin_ficha"] == ["NUEVO"]
+    assert abs(r["ret_esp_aporte_nav"] - (0.095 * 0.142 + 0.02 * 0.131)) < 1e-4
+
+
+# ---------------------------------------------------------------- B10: distribución en la mesa
+
+def test_mesa_muestra_promedio_de_cagr_y_parte_del_bull():
+    """IA2 H10: IREN 15,3% de CAGR del E[V] pero 0,9% de promedio de CAGR; el bull aporta 51,7% del E[V]."""
+    from backend.agentes.packet_pm import _distribucion
+    f = NS(puente=NS(precio=13.74, horizonte=3, e_v=21.06, valor_accion={"bull": 72.57, "base": 18.70, "bear": 2.34}),
+           escenarios=[NS(nombre="bull", prob=0.15), NS(nombre="base", prob=0.50), NS(nombre="bear", prob=0.35)])
+    d = _distribucion(f)
+    assert abs(d["bull_share"] - 0.517) < 0.002 and abs(d["cagr_promedio"] - 0.0093) < 0.002
+    sin_probs = NS(puente=f.puente, escenarios=[])
+    assert _distribucion(sin_probs) == {}
+
+
+# ---------------------------------------------------------------- B8: precio con su origen
+
+def test_precio_de_la_ficha_y_de_mercado_al_corte():
+    from backend.agentes.packet_pm import _precio_con_corte
+    pack = PaquetePM(as_of="2026-12-28", data_cutoff="2026-12-28", equity=1e5, caja_pct=0.6, etf_pct=0.0,
+                     precios_corte={"0522.HK": 9.86, "DLO": 12.95})
+    assert _precio_con_corte(pack, NS(ticker="0522.HK", precio=10.12)) == \
+        "US$10.12 (ficha, último latido; mercado al corte US$9.86, -2.6%)"
+    assert _precio_con_corte(pack, NS(ticker="DLO", precio=12.94)) == "US$12.94"     # <1%: uno solo
+    assert _precio_con_corte(pack, NS(ticker="ON", precio=50.0)) == "US$50.00"        # sin precio de mercado

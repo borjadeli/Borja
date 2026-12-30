@@ -24,6 +24,7 @@ class ExposicionFactor:
     peso: float                       # suma de pesos de la cartera expuestos a ese factor
     tickers: list[str] = field(default_factory=list)
     perdida: float | None = None      # D3 (re-audit): pérdida del NAV si FALLA el supuesto = Σ peso·carga·|bear|
+    perdidas_nombre: dict[str, float] = field(default_factory=dict)   # 30-12 (IA2 H8): el aporte de cada nombre
 
 
 def exposicion_ponderada(pesos: dict[str, float], cargas: dict[str, dict[str, float]]) -> dict[str, float]:
@@ -94,6 +95,22 @@ def mapa_exposicion(pesos: dict[str, float], cargas: dict[str, dict[str, float]]
             e.peso = round(e.peso + w * inten, 6)
             e.tickers.append(tk.upper())
     return sorted((e for e in acc.values() if e.peso > umbral + 1e-9), key=lambda e: -e.peso)
+
+
+def perdidas_por_nombre(pesos: dict[str, float], cargas: dict[str, dict[str, float]],
+                        bears: dict[str, float]) -> dict[str, dict[str, float]]:
+    """{factor: {ticker: peso·carga·|bear|}} — el desglose de `perdida_por_factor` (30-12, IA2 H8: el factor
+    idiosincrático no es un shock común y no se suma; y un nombre que carga dos supuestos no cae dos veces)."""
+    acc: dict[str, dict[str, float]] = {}
+    for tk, w in pesos.items():
+        bear = bears.get(tk.upper())
+        if w <= 0 or bear is None:
+            continue
+        for f, s in (cargas.get(tk.upper(), {}) or {}).items():
+            inten = max(0.0, min(1.0, s))
+            if inten > 0:
+                acc.setdefault(f, {})[tk.upper()] = w * inten * abs(bear)
+    return acc
 
 
 def perdida_por_factor(pesos: dict[str, float], cargas: dict[str, dict[str, float]],

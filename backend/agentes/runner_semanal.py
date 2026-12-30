@@ -323,7 +323,7 @@ class RunnerSemanal:
                                     exposicion_supuestos=exposicion, correlaciones=correlaciones,
                                     track_decisiones=track, dossiers=dossiers, novedades=self._novedades,
                                     caja_info=self._caja_info, vendidas=vendidas, pedidos_deep=pedidos,
-                                    plan_anterior=self._plan_anterior())
+                                    plan_anterior=self._plan_anterior(), precios_corte=precios)
             return render_packet(pack)
         except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio
             # Fix 0 (spec Parte C §0): el except mudo dejaba al PM decidir CIEGO sin que nadie se enterara.
@@ -346,12 +346,15 @@ class RunnerSemanal:
         """D3 (doc 95 §3): exposición por SUPUESTO (reusa factores_carga) + PÉRDIDA por supuesto (Σ peso·carga·|bear|,
         re-audit IA1⊕IA2 — cuantifica el control que reemplaza al per-nombre) + correlación empírica 60/120d de las
         tenencias (reusa la serie de precios ajustados). Puro best-effort: si no hay cargas/serie, listas vacías."""
-        from backend.agentes.auditoria_cartera import correlacion_pares, mapa_exposicion, perdida_por_factor
+        from backend.agentes.auditoria_cartera import (correlacion_pares, mapa_exposicion, perdida_por_factor,
+                                                       perdidas_por_nombre)
         exposicion = mapa_exposicion(pesos, cargas) if cargas else []
         if exposicion and bears:                       # adjunta la pérdida del NAV si falla cada supuesto
             perd = perdida_por_factor(pesos, cargas, bears)
+            por_nombre = perdidas_por_nombre(pesos, cargas, bears)
             for e in exposicion:
                 e.perdida = perd.get(e.factor)
+                e.perdidas_nombre = por_nombre.get(e.factor, {})
         correlaciones: list = []
         tenidas = [tk for tk, w in pesos.items() if w > 0]
         if session is not None and len(tenidas) >= 2:
@@ -553,10 +556,25 @@ class RunnerSemanal:
             # IA1 H11 (23-12): validar_ips corre el MISMO gate que la orden real, en seco (no registra nada).
             c = self._candado_inputs() if self.candado_on else (None, None, {}, {})
             _ciego([t for t, w in pesos.items() if w > pesos_actual.get(t, pesos_actual.get(t.upper(), 0.0)) + 1e-9])
-            return _gate_en_seco(self.decision, pesos, pesos_actual, contexto=contexto, flags=flags, hoy=hoy,
-                                 cargas=cargas_por_ticker, comprable=c[0], pipeline_fresco=self.pipeline_fresco,
-                                 admis=c[1], clase=c[3], verifs=verifs, nav=_equity, precios=precios,
-                                 ciego=dict(ciego_vered))
+            r = _gate_en_seco(self.decision, pesos, pesos_actual, contexto=contexto, flags=flags, hoy=hoy,
+                              cargas=cargas_por_ticker, comprable=c[0], pipeline_fresco=self.pipeline_fresco,
+                              admis=c[1], clase=c[3], verifs=verifs, nav=_equity, precios=precios,
+                              ciego=dict(ciego_vered))
+            r.update(tabla_por_nombre(r.get("pesos_autorizados") or {}, _puentes()))
+            return r
+
+        _cache_puentes: dict = {}
+
+        def _puentes() -> dict:
+            if not _cache_puentes:
+                try:
+                    from backend.agentes.ficha_store import StoreFichas
+                    for tk_f, f in StoreFichas().todos().items():
+                        if getattr(f, "puente", None) is not None:
+                            _cache_puentes[tk_f.upper()] = (f.puente.retorno_esperado, f.puente.perdida_bear)
+                except Exception:  # noqa: BLE001 — la tabla es contexto del dry-run
+                    _log.warning("validar_ips: no pude leer los puentes de las fichas", exc_info=True)
+            return _cache_puentes
 
         # 29-12: cuánto del NAV es UNA acción de cada tenencia (CSU.TO = 1,9%: el 11% que eligió dos veces no existía).
         _lote = ({t: precios[t.upper()] / _equity for t in pesos_actual if (precios.get(t.upper()) or 0) > 0}
@@ -710,6 +728,26 @@ def _completar_cargas_desde_fichas(cargas_por_ticker: dict) -> None:
                 cargas_por_ticker[tk.upper()] = dict(fc)
     except Exception:  # noqa: BLE001 — si no se puede, el gate igual es fail-closed para aumentos sin cargas
         _log.warning("no pude completar las cargas de factor desde las fichas", exc_info=True)
+
+
+def tabla_por_nombre(pesos: dict[str, float], puentes: dict) -> dict:
+    """30-12 (IA2 H8): lo que la cartera autorizada implica, por nombre — peso, retorno esperado y pérdida bear de la
+    ficha, y cuánto del NAV cuesta ese bear (peso × |bear|) — más el total. Datos, no un tope."""
+    filas, ret_pond, costo_total, sin_ficha = [], 0.0, 0.0, []
+    for t, w in sorted(pesos.items(), key=lambda kv: -kv[1]):
+        ret, bear = puentes.get(t.upper(), (None, None))
+        costo = round(w * abs(bear), 4) if isinstance(bear, (int, float)) else None
+        filas.append({"ticker": t, "peso": round(w, 4), "ret_esp": ret, "bear": bear, "costo_bear_nav": costo})
+        if isinstance(ret, (int, float)):
+            ret_pond += w * ret
+        else:
+            sin_ficha.append(t)
+        costo_total += costo or 0.0
+    return {"por_nombre": filas,
+            "resumen_por_nombre": {"invertido": round(sum(pesos.values()), 4),
+                                   "ret_esp_aporte_nav": round(ret_pond, 4),
+                                   "costo_bear_total_nav": round(costo_total, 4),
+                                   **({"sin_ficha": sin_ficha} if sin_ficha else {})}}
 
 
 def _gate_en_seco(orq, pesos: dict[str, float], cartera: dict[str, float], *, contexto, flags, hoy, cargas, comprable,

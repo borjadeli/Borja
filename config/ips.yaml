@@ -129,6 +129,7 @@ taxonomia_factores:                   # ~8 drivers; el Analista elige de acá (1
   - cadena_semis                     # suministro/demanda de semiconductores
   - espacio_lanzamiento              # cadencia de lanzamientos / contratos espaciales
   - regulatorio_salud                # política/regulación de salud (ACA, subsidios, risk-adjustment, morbilidad) — agrupa aseguradoras de salud
+  - emergentes_latam                 # 30-12 (IA2 H8): macro, moneda y flujos de Brasil/LatAm — un banco brasileño y un procesador de pagos regional caen juntos con el real aunque el Analista los haya marcado idiosincráticos
   - idiosincratico                   # doc 99: "sin driver compartido con el resto del universo" — EXENTO del cap (no correlaciona). Para no-cuello genuinamente idiosincráticos; NO es un comodín para esquivar el cap
 
 # --- Reglas de riesgo que ANTES eran "juicio del auditor" y ahora son números (doc 55 §4.4) ---

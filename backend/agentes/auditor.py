@@ -176,6 +176,9 @@ class Auditor:
         payload, _fuentes, meta = self.ag.agentico(
             system=_PROMPT, user=user, tools=[WEB_SEARCH_TOOL, EMITIR_AUDITORIA_TOOL],
             emisor="emitir_auditoria", max_tokens=max_tokens)
+        from backend.agentes import registro_corridas            # 30-12 (A6): input completo + salida + fuentes web
+        registro_corridas.guardar("auditor", system=_PROMPT, user=user, salida=payload, meta=meta,
+                                  herramientas=[{"tool": "web_search", "fuentes": _fuentes}])
         # IA2 (doc 101): el Auditor NO debe aprobar en SILENCIO por truncación/no-emisión. En Opus 5.5 el thinking
         # comparte el tope de tokens; si la respuesta se corta, `agentico` devuelve None. Antes `payload or {}` lo
         # volvía "sin objeciones" (que se lee como 'todo OK') → el Auditor se auto-silenciaba. Fail-safe: una

@@ -55,3 +55,10 @@ def _aislar_universo_ingesta(monkeypatch):
             s.commit()
     monkeypatch.setattr(ing, "_SCOPE_UNIVERSO", _scope)
     return _scope
+
+
+@pytest.fixture(autouse=True)
+def _aislar_registro_corridas(monkeypatch, tmp_path):
+    """30-12 (A6): el registro de cada llamada del PM y del Auditor va a tmp en los tests, nunca a data/corridas."""
+    import backend.agentes.registro_corridas as rc
+    monkeypatch.setattr(rc, "RAIZ", tmp_path / "corridas_llm")

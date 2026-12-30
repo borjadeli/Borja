@@ -153,7 +153,7 @@ class IPS:
         if turnover is not None:
             tmax = float(self._g("turnover_max_semana", 1.0))
             if turnover > tmax + 1e-9:
-                v.append(Violacion("turnover_max_semana", f"{turnover:.1%} > {tmax:.1%}",
+                v.append(Violacion("turnover_max_semana", f"rotación de la semana {turnover:.1%} > {tmax:.1%}",
                                    holgura=round(tmax - turnover, 6), tipo="agregada"))
         return v
 

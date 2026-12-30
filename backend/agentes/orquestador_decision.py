@@ -561,7 +561,9 @@ class OrquestadorDecision:
         # la canasta no es churn de tesis).
         caja_cand = round(1.0 - sum(cand.values()), 6)
         ops_sesiones = self.ledger.sesiones_ops_en_semana(hoy) + (1 if (hay_reduccion or ok) else 0)
-        rot = _rotacion(cartera, cand, excluir=_parking)
+        # 30-12 (A5): la rotación de esta corrida + la ya autorizada en la semana (el tope es SEMANAL).
+        rot = round(_rotacion(cartera, cand, excluir=_parking)
+                    + self.ledger.rotacion_en_semana(hoy, excluir=_parking), 6)
         glob = [v for v in self.ips.validar(cand, contexto, caja=caja_cand, ops_semana=ops_sesiones,
                                             turnover=rot)
                 if v.tipo == "agregada" and v.regla not in _GRUPO_REGLAS]

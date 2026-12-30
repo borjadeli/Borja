@@ -301,3 +301,40 @@ def test_precio_de_la_ficha_y_de_mercado_al_corte():
         "US$10.12 (ficha, último latido; mercado al corte US$9.86, -2.6%)"
     assert _precio_con_corte(pack, NS(ticker="DLO", precio=12.94)) == "US$12.94"     # <1%: uno solo
     assert _precio_con_corte(pack, NS(ticker="ON", precio=50.0)) == "US$50.00"        # sin precio de mercado
+
+
+# ---------------------------------------------------------------- A6: registro de cada llamada
+
+def test_registro_guarda_input_herramientas_y_salida(tmp_path):
+    import gzip
+    import json
+    from backend.agentes import registro_corridas as rc
+    llamadas = []
+    hs = rc.envolver_manejadores({"validar_ips": lambda e: '{"admisible": true}'}, llamadas)
+    assert hs["validar_ips"]({"pesos": {"ON": 0.02}}) == '{"admisible": true}'
+    meta = AgentMeta(agent="pm", prompt_version="pm_v1", model="claude-opus-5-5", cost_usd=1.23)
+    p = rc.guardar("pm", system="SYS", user=[{"type": "text", "text": "PAQUETE"}, {"type": "text", "text": "instr"}],
+                   salida={"operar_ahora": True}, meta=meta, herramientas=llamadas, raiz=tmp_path)
+    reg = json.loads(gzip.open(p, "rt", encoding="utf-8").read())
+    assert reg["user"] == "PAQUETE\ninstr" and reg["modelo"] == "claude-opus-5-5" and reg["costo_usd"] == 1.23
+    assert reg["herramientas"][0]["tool"] == "validar_ips" and reg["herramientas"][0]["entrada"] == {"pesos": {"ON": 0.02}}
+    assert reg["salida"] == {"operar_ahora": True} and len(reg["system_sha256"]) == 64
+    assert rc.guardar("pm", system="x", user=object(), salida=None, raiz=tmp_path) is None   # nunca tumba la decisión
+
+
+# ---------------------------------------------------------------- A5: rotación semanal
+
+def test_rotacion_se_acumula_en_la_semana(tmp_path):
+    """El IPS dice turnover_max_semana (25%) y el gate lo medía por corrida. Ahora suma lo ya autorizado en la semana."""
+    ips = IPS({**_ips().cfg, "turnover_max_semana": 0.25})
+    ld = LedgerDecisiones(path=tmp_path / "ld.jsonl")
+    ld.registrar_cartera(ciclo="2026-12-28", operar_ahora=True, razon_timing="r", cartera_previa={"A": 0.20},
+                         cartera_deseada={"B": 0.20}, cartera_autorizada={"B": 0.20}, caja_final=0.8,
+                         deeps_pedidos=[], clip="none")
+    assert ld.rotacion_en_semana(date.today()) == 0.20
+    orq = OrquestadorDecision(ips, ld)
+    # otra rotación de 10% en la misma semana: 20% + 10% = 30% > 25% → el aumento no pasa
+    res = orq.procesar(_dec([_acc("B", "recortar", 0.10), _acc("C", "comprar", 0.10)]),
+                       cartera_actual={"B": 0.20}, caja_actual=0.80, contexto=_ctx("B", "C"), ciclo="2026-12-30")
+    assert "C" not in res.pesos_finales and res.pesos_finales.get("B") == 0.10
+    assert any("rotación de la semana" in (h.detalle or "") for h in res.holguras)

@@ -411,6 +411,23 @@ class LedgerDecisiones:
                   and d.ciclo != excluir_ciclo}
         return len(ciclos)
 
+    def rotacion_en_semana(self, hoy: date, *, excluir: set[str] | None = None) -> float:
+        """30-12 (IA2, A5): rotación ya autorizada en la SEMANA ISO de `hoy` — Σ por corrida que operó de
+        min(Σaumentos, Σreducciones) entre la cartera previa y la autorizada. El IPS dice `turnover_max_semana` y el
+        gate lo medía por corrida: tres corridas en la semana podían rotar 25% cada una."""
+        wk = hoy.isocalendar()[:2]
+        ex = {t.upper() for t in (excluir or set())}
+        total = 0.0
+        for c in self.carteras():
+            if not c.operar_ahora or c.ts.date().isocalendar()[:2] != wk:
+                continue
+            prev, aut = c.cartera_previa or {}, c.cartera_autorizada or {}
+            tks = (set(prev) | set(aut)) - ex
+            inc = sum(max(0.0, aut.get(t, 0.0) - prev.get(t, 0.0)) for t in tks)
+            dec = sum(max(0.0, prev.get(t, 0.0) - aut.get(t, 0.0)) for t in tks)
+            total += min(inc, dec)
+        return round(total, 6)
+
     def pendientes(self, hoy: date | None = None) -> list[RegistroDecision]:
         """Falsadores VENCIDOS (fecha_limite <= hoy) y aún sin resolver — insumo del monitor de eventos."""
         hoy = hoy or date.today()

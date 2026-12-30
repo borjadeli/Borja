@@ -291,10 +291,14 @@ class PM:
         if memos:
             tools.insert(1, LEER_MEMO_TOOL)
             manejadores["leer_memo"] = self._handler_leer_memo(memos)
+        from backend.agentes import registro_corridas
+        llamadas: list = []
         payload, meta = self.ag.conversacion_tools(
             system=_PROMPT, user=user, tools=tools, emisor="emitir_decision",
-            manejadores=manejadores, max_tokens=max_tokens,
+            manejadores=registro_corridas.envolver_manejadores(manejadores, llamadas), max_tokens=max_tokens,
         )
+        # 30-12 (A6, IA1+IA2): el input completo, las herramientas y la salida de esta llamada, para reconstruirla.
+        registro_corridas.guardar("pm", system=_PROMPT, user=user, salida=payload, meta=meta, herramientas=llamadas)
         if payload is None:                         # no emitió ni tras el empujón → NO_ACTION explícito
             return PMDecision(meta=meta, acciones=[], respuestas_flags=[], operar_ahora=False,
                               razon_timing="el PM no emitió una decisión (sin acción)")

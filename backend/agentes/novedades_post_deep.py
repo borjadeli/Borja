@@ -25,6 +25,16 @@ _RUIDO = re.compile(
     r"|price target (raised|lowered|cut)|rating (reiterated|upgraded|downgraded)|gets (a )?(downgrade|upgrade)"
     r"|stock price forecast|should you buy|top .{0,40}competitors|stockinvest|stock trades (flat|higher|lower))",
     re.I)
+# 30-12 (IA2 H12): un titular que solo describe el movimiento del precio (HIMS, USAR el 28-12) no dice qué supuesto
+# cambió: el precio ya está en la ficha. Se saca de las novedades (si trae el porqué, el porqué viene en otro titular).
+_SOLO_PRECIO = re.compile(
+    r"(\b(shares?|stock)\s+(is\s+|are\s+)?(jump|jumps|jumped|soar|soars|soared|surge|surges|surged|rall(y|ies|ied)"
+    r"|climb|climbs|climbed|rise|rises|rose|gain|gains|gained|fall|falls|fell|drop|drops|dropped|plunge|plunges"
+    r"|plunged|slide|slides|slid|sink|sinks|sank|tumble|tumbles|tumbled|crater|craters|cratered|slump|slumps|slumped"
+    r"|skyrocket|skyrockets|skyrocketed|(trading\s+)?(up|down|higher|lower))\b"
+    r"|\bwhy\s+.{1,60}\s+stock\s+(is|was|has been)\b|\bstock\s+(is\s+)?(soaring|sinking|falling|rising|plunging|jumping)\b"
+    r"|\b\d+(\.\d+)?%\s+(higher|lower|gain|drop|jump|plunge)\b|\b(52-week|all-time)\s+(high|low)\b)",
+    re.I)
 _FORMS = ("8-K", "6-K", "10-Q", "10-K", "20-F", "40-F", "S-3", "424B5", "SC 13D", "SC 13D/A")
 MAX_TITULARES = 2                # IA1 H10 (23-12): de 196 novedades, 8 eran filings — filings primero, 2 titulares
 MAX_FILINGS = 6                  # revisión 2026-12-21: una ficha con deep viejo no debe llenar el packet de 8-K/424B5
@@ -41,12 +51,33 @@ def _iso(x) -> str | None:
     return (x.date() if hasattr(x, "date") else x).isoformat()
 
 
+def _nombra(titulo: str, ticker: str, alias: list[str], fuente: str) -> bool:
+    """`nombra_empresa`, pero un ticker de ≤3 letras suelto no alcanza (ENS, HBM, ON son también palabras o siglas de
+    otras cosas): hace falta el nombre o la forma de ticker — "(ENS)", "$ENS", "NYSE: ENS"."""
+    from backend.agentes.noticias_monitor import _PREFIJO_BOLSA, _palabras, nombra_empresa
+    base = ticker.upper().split(".")[0]
+    if len(base) > 3 or not alias:
+        return nombra_empresa(titulo, ticker, alias, fuente=fuente)
+    t = titulo.rsplit(" - ", 1)[0] if (fuente == "Google News" and " - " in titulo) else titulo
+    texto = " " + " ".join(_palabras(t)) + " "
+    if any(f" {a} " in texto for a in alias):
+        return True
+    e = re.escape(base)
+    return bool(re.search(rf"\({e}\)|\${e}\b|{_PREFIJO_BOLSA}\s*:\s*{e}\b", t))
+
+
 def novedades_post_deep(fichas: dict, *, news_fn, filings_fn, hoy: date | None = None,
-                        max_titulares: int = MAX_TITULARES, max_filings: int = MAX_FILINGS) -> dict[str, list[str]]:
+                        max_titulares: int = MAX_TITULARES, max_filings: int = MAX_FILINGS,
+                        nombres: dict[str, list[str]] | None = None) -> dict[str, list[str]]:
     """{TICKER: [líneas]} con lo publicado DESPUÉS del corte del deep de cada ficha. `news_fn(ticker, nombre)` →
     NewsItem; `filings_fn(ticker)` → RecentFiling (inyectables). Best-effort por nombre: un fallo de red en uno no
-    tumba al resto. Solo devuelve los nombres que TIENEN novedades."""
+    tumba al resto. Solo devuelve los nombres que TIENEN novedades.
+    `nombres` ({TICKER: [nombres]}, de `noticias_monitor.cargar_nombres`): 30-12 (IA2 H12) un titular que no nombra a
+    la empresa (ni ticker ni nombre) se descarta — HBM recibía noticias de memoria HBM y ENS de otra empresa. Sin
+    `nombres` para un ticker, no se filtra por emisor (criterio anterior)."""
+    from backend.agentes.noticias_monitor import _norm_titulo, alias_empresa
     hoy = hoy or date.today()
+    nombres = {str(k).upper(): v for k, v in (nombres or {}).items()}
     out: dict[str, list[str]] = {}
     for tk, f in (fichas or {}).items():
         tku, ref = tk.upper(), _ref(f)
@@ -67,13 +98,22 @@ def novedades_post_deep(fichas: dict, *, news_fn, filings_fn, hoy: date | None =
             pass
         try:
             vistos, tit = set(), []
-            for it in news_fn(tku, getattr(f, "nombre", None)) or []:
+            ns = list(nombres.get(tku) or [])
+            alias = alias_empresa(ns) if ns else None
+            for it in news_fn(tku, getattr(f, "nombre", None) or (ns[0] if ns else None)) or []:
                 titulo = (getattr(it, "titulo", "") or "").strip()
+                fuente = getattr(it, "fuente", "") or ""
                 fiso = _iso(getattr(it, "publicado", None))
-                clave = titulo.lower()[:60]
+                # dedupe (IA2 H12: IREN y SMCI repetidos): sin el " - Fuente" de Google News y sin puntuación
+                sin_fuente = titulo.rsplit(" - ", 1)[0] if (fuente == "Google News" and " - " in titulo) else titulo
+                clave = _norm_titulo(sin_fuente)[:70]
                 # el MISMO día del corte se incluye: la comparación es por fecha y el deep pudo cerrarse antes de la
                 # noticia (ERO: comunicado 11:00 UTC, dossier 12:00 UTC del 21-12 → "<= ref" lo descartaba).
                 if not titulo or _RUIDO.search(titulo) or clave in vistos or (ref and fiso and fiso < ref):
+                    continue
+                if _SOLO_PRECIO.search(sin_fuente):
+                    continue
+                if alias is not None and not _nombra(titulo, tku, alias, fuente):
                     continue
                 vistos.add(clave)
                 cat = getattr(it, "categoria", None)
@@ -90,8 +130,14 @@ def novedades_reales(fichas: dict, *, dias_noticias: int = 30, dias_filings: int
                      max_titulares: int = MAX_TITULARES, max_filings: int = MAX_FILINGS) -> dict[str, list[str]]:
     """El caller real (red, $0, sin LLM): RSS Yahoo+Google (`news.get_news_for_ticker`) + submissions de EDGAR."""
     from backend.services import edgar, news
+    nombres = None
+    try:
+        from backend.agentes.noticias_monitor import cargar_nombres
+        nombres = cargar_nombres([str(t).upper() for t in (fichas or {})])
+    except Exception:  # noqa: BLE001 — sin nombres, no se filtra por emisor (criterio anterior)
+        nombres = None
     return novedades_post_deep(
         fichas,
         news_fn=lambda t, n: news.get_news_for_ticker(t, n, dias=dias_noticias, limit=100),
         filings_fn=lambda t: edgar.get_recent_filings(t, tipos=_FORMS, dias=dias_filings),
-        max_titulares=max_titulares, max_filings=max_filings)
+        max_titulares=max_titulares, max_filings=max_filings, nombres=nombres)

@@ -149,6 +149,8 @@ def alias_empresa(nombres) -> list[str]:
         cands = [" ".join(w)]
         if len(w) > 1 and len(w[0]) >= 4 and w[0] not in _PRIMERA_GENERICA:
             cands.append(w[0])
+        if len(w) > 1 and len(w[0]) <= 3 and len(w[1]) >= 4:
+            cands.append(w[0] + w[1][:4])     # 30-12: marcas contraídas ("ON Semiconductor" → "onsemi")
         for c in cands:
             if c not in out:
                 out.append(c)

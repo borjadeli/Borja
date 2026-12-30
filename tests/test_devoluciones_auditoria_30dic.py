@@ -338,3 +338,43 @@ def test_rotacion_se_acumula_en_la_semana(tmp_path):
                        cartera_actual={"B": 0.20}, caja_actual=0.80, contexto=_ctx("B", "C"), ciclo="2026-12-30")
     assert "C" not in res.pesos_finales and res.pesos_finales.get("B") == 0.10
     assert any("rotación de la semana" in (h.detalle or "") for h in res.holguras)
+
+
+# ---------------------------------------------------------------- B11: noticias
+
+def test_novedades_filtran_emisor_duplicados_y_titulares_de_precio():
+    """IA2 H12: HBM con noticias de memoria HBM, ENS de otra empresa, titulares repetidos de IREN y titulares que
+    solo describen la cotización (HIMS)."""
+    from datetime import datetime
+    from backend.agentes.novedades_post_deep import novedades_post_deep
+    pub = datetime(2026, 12, 27, 12, 0)
+    it = lambda t, fuente="Yahoo": NS(titulo=t, publicado=pub, fuente=fuente, categoria=None)   # noqa: E731
+    news = {"HBM": [it("Samsung ramps HBM4 output for Nvidia"), it("Hudbay Minerals closes Copper World financing")],
+            "ENS": [it("ENS Ltd bags order from Indian Railways"), it("EnerSys completes Bren-Tronics acquisition")],
+            "IREN": [it("IREN signs Microsoft Horizon 2 contract", "Google News"),
+                     it("IREN signs Microsoft Horizon 2 contract - Reuters", "Google News")],
+            "HIMS": [it("Hims & Hers shares plunge 12% on Tuesday"), it("Why Hims & Hers stock is soaring today"),
+                     it("Hims & Hers launches weight-loss program in Canada")]}
+    fichas = {tk: NS(fecha_deep="2026-12-20", conocido_hasta=None, nombre=None) for tk in news}
+    nombres = {"HBM": ["Hudbay Minerals Inc."], "ENS": ["EnerSys"], "IREN": ["IREN Limited"],
+               "HIMS": ["Hims & Hers Health, Inc."]}
+    out = novedades_post_deep(fichas, news_fn=lambda t, n: news[t], filings_fn=lambda t: [], nombres=nombres,
+                              max_titulares=5)
+    assert [x.split(" ", 1)[1] for x in out["HBM"]] == ["Hudbay Minerals closes Copper World financing"]
+    assert [x.split(" ", 1)[1] for x in out["ENS"]] == ["EnerSys completes Bren-Tronics acquisition"]
+    assert len(out["IREN"]) == 1
+    assert [x.split(" ", 1)[1] for x in out["HIMS"]] == ["Hims & Hers launches weight-loss program in Canada"]
+    # sin nombres para un ticker: no se filtra por emisor (criterio anterior)
+    sin = novedades_post_deep({"HBM": fichas["HBM"]}, news_fn=lambda t, n: news[t], filings_fn=lambda t: [])
+    assert len(sin["HBM"]) == 2
+
+
+def test_ticker_corto_suelto_no_alcanza_y_onsemi_cuenta():
+    from backend.agentes.noticias_monitor import alias_empresa
+    from backend.agentes.novedades_post_deep import _nombra
+    al_on = alias_empresa(["ON Semiconductor Corp"])
+    assert "onsemi" in al_on
+    assert _nombra("onsemi wins SiC supply deal with Vitesco", "ON", al_on, "Yahoo")
+    assert not _nombra("Turn ON the lights: grid stocks to watch", "ON", al_on, "Yahoo")
+    assert _nombra("EnerSys (ENS) beats estimates", "ENS", alias_empresa(["EnerSys"]), "Yahoo")
+    assert _nombra("NYSE: HBM files technical report", "HBM", alias_empresa(["Hudbay Minerals Inc."]), "Yahoo")

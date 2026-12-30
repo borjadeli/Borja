@@ -243,6 +243,10 @@ def _emitir_dossier_schema() -> dict:
             "description": "dilución acumulada al terminal como FRACCIÓN (0.35 = 35%, 0.08 = 8%). NO en porcentaje. "
                 "null = NO la cuantificaste (términos del convertible/emisión desconocidos) — NO pongas 0: 0 significa "
                 "'no hay dilución', null significa 'no lo sé' (re-audit doc 101 IA1 6.3: la ficha marca el hueco)."},
+        # 30-12 (IA1 H5 + IA2 H10/H12): la cola que el bull promedia y el historial de quien asigna el capital, en una
+        # línea cada uno, para que lleguen a la vista del PM (en el memo quedaban en prosa).
+        "desenlace_excepcional": {"type": ["string", "null"]},
+        "historial_capital": {"type": ["string", "null"]},
         "conviccion_0_1": {"type": "number"},
     })
 

@@ -155,6 +155,13 @@ def _render_dossiers(dossiers: list[tuple[Dossier, VerificationReport]],
         cats = getattr(d, "catalizadores", None) or []
         notas_txt = ("\n- Catalizadores: " + "; ".join(f"{c.fecha_esperada or 's/f'} {c.descripcion}" for c in cats)
                      if cats else "")
+        # 30-12 (IA1 H5 + IA2 H10/H12): la cola que el bull promedia (NO suma al valor esperado de la ficha) y el
+        # historial de quien asigna el capital. Antes quedaban solo en la prosa del memo.
+        de, hc = (getattr(d, "desenlace_excepcional", None) or "").strip(), (getattr(d, "historial_capital", None) or "").strip()
+        if de:
+            notas_txt += f"\n- Desenlace excepcional (ya contado en el bull lo que diga; no suma al E[V]): {de}"
+        if hc:
+            notas_txt += f"\n- Historial de quien asigna el capital: {hc}"
         out.append(
             f"### {d.ticker}  [{v.veredicto.upper()}]  (convicción analista {d.conviccion_0_1:.2f})"
             f"{marca_legacy}\n"

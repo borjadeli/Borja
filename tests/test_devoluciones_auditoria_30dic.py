@@ -206,3 +206,37 @@ def test_ciega_compara_contra_el_balance_reportado_sin_los_ajustes_del_analista(
     sin_aj = referencia_de_ficha(NS(caja=100.0, deuda_neta=50.0, acciones=1, instrumentos=[], tesis_resumen="",
                                     ajustes_balance=[]))
     assert sin_aj["deuda_total"] == 150.0 and sin_aj["caja"] == 100.0
+
+
+# ---------------------------------------------------------------- E1 + E5: cola e historial llegan al PM
+
+def test_dossier_lleva_desenlace_e_historial_y_el_pm_los_ve():
+    from backend.agentes.analista import EMITIR_DOSSIER_TOOL
+    from backend.agentes.pm import _render_dossiers
+    from backend.agentes.schemas import Dossier
+    props = EMITIR_DOSSIER_TOOL["input_schema"]["properties"]
+    assert "desenlace_excepcional" in props and "historial_capital" in props     # también llega al goteo (schema_dossier.json)
+    base = {"meta": {"agent": "analista", "prompt_version": "analista_v1_sector-x", "model": "m"}, "ticker": "IREN",
+            "negocio_y_posicion": "n", "valuacion_que_exige_el_precio": "v",
+            "bull": {"tesis": "b", "supuestos": ["a"], "contraste_con_calculadoras": "c"},
+            "bear": {"tesis": "r", "supuestos": ["a"], "contraste_con_calculadoras": "c"},
+            "falsador": {"afirmacion": "f", "fecha_limite": "2027-06-30", "que_lo_mataria": "x"},
+            "conviccion_0_1": 0.4}
+    viejo = Dossier.model_validate(base)
+    assert viejo.desenlace_excepcional is None and viejo.historial_capital is None   # dossiers anteriores validan
+    d = Dossier.model_validate({**base, "desenlace_excepcional": "1.600 MW a US$19M/MW → ~US$81/acc con 520M acciones",
+                                "historial_capital": "Horizon 1 entregado 3 meses tarde; FCF/acción negativo"})
+    v = NS(veredicto="pass")
+    txt = _render_dossiers([(d, v)])
+    assert "Desenlace excepcional (ya contado en el bull lo que diga; no suma al E[V]): 1.600 MW" in txt
+    assert "Historial de quien asigna el capital: Horizon 1" in txt
+    assert "Desenlace excepcional" not in _render_dossiers([(viejo, v)])
+
+
+def test_prompts_sin_neutralidad_tematica_y_con_mandato():
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parent.parent / "prompts"
+    for nombre in ("pm_v1.md", "analista_metodo.md", "analista_v1.md"):
+        txt = (raiz / nombre).read_text(encoding="utf-8")
+        assert "power-law" in txt, nombre
+        assert "no es ventaja ni desventaja" not in txt and "no es por sí misma ventaja" not in txt, nombre

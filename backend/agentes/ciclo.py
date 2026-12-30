@@ -21,11 +21,18 @@ class ResultadoCiclo:
     pm_resultado: object | None = None
 
 
-def razones_despertar(*, cambios_zona, deeps_hechos, salidas) -> list[str]:
-    """Doc 85 §3: el PM corre (además del semanal) si algo cambió — zona de una posición, un nombre que entró a
-    COMPRA, un deep pedido que terminó, o una regla de salida que se disparó. 'No hacer nada' sigue siendo válido."""
+def razones_despertar(*, cambios_zona, deeps_hechos, salidas, tenencias: set[str] | None = None) -> list[str]:
+    """Doc 85 §3: el PM corre (además del semanal) si algo cambió — zona de una posición, un deep que terminó en
+    COMPRA, o una regla de salida que se disparó. 'No hacer nada' sigue siendo válido.
+    30-12 (operador: "no tiene sentido correrlo tanto"): con `tenencias`, un cambio de zona solo despierta si es de una
+    TENENCIA. Que un nombre del universo cruce de zona por precio (el 29-12: ZETA, EQT, 034020.KS, ELIX.L) lo ve el
+    comité del domingo o la próxima corrida que despierte por otra causa; la zona es información, no una orden.
+    `tenencias=None` = criterio anterior (todo cambio de zona)."""
+    ten = None if tenencias is None else {t.upper() for t in tenencias}
     r: list[str] = []
     for c in (cambios_zona or []):
+        if ten is not None and str(c.get("ticker") or "").upper() not in ten:
+            continue
         z = (c.get("zona") or "").upper()
         if z == "COMPRA":
             r.append(f"{c.get('ticker')} entró a COMPRA")
@@ -55,7 +62,8 @@ def motivo_cupo_renovado(*, fecha_ultimo_pm: date | None, sesiones_previas: int,
             f"semana sí")
 
 
-def correr_ciclo(*, poller_fn, latido_fn, drenar_fn, pm_fn=None, forzar_pm: bool = False) -> ResultadoCiclo:
+def correr_ciclo(*, poller_fn, latido_fn, drenar_fn, pm_fn=None, forzar_pm: bool = False,
+                 tenencias_fn=None) -> ResultadoCiclo:
     """Encadena las etapas (inyectables) y decide el despertar. `poller_fn()`→{en_revision,eventos,salidas};
     `latido_fn()`→[cambios_zona]; `drenar_fn()`→[deeps_hechos]; `pm_fn(motivos)`→resultado (opcional). `forzar_pm`
     = corrida semanal (despierta aunque no haya motivo). El PM corre DESPUÉS del drenaje (fichas frescas)."""
@@ -63,8 +71,15 @@ def correr_ciclo(*, poller_fn, latido_fn, drenar_fn, pm_fn=None, forzar_pm: bool
     res.poller = poller_fn() or {}
     res.cambios_zona = latido_fn() or []
     res.deeps_hechos = drenar_fn() or []
+    ten = None
+    if tenencias_fn is not None:
+        try:
+            ten = set(tenencias_fn() or [])
+        except Exception:  # noqa: BLE001 — sin la lista de tenencias, criterio anterior (despierta de más, no de menos)
+            ten = None
     res.motivos_despertar = razones_despertar(
-        cambios_zona=res.cambios_zona, deeps_hechos=res.deeps_hechos, salidas=res.poller.get("salidas") or [])
+        cambios_zona=res.cambios_zona, deeps_hechos=res.deeps_hechos, salidas=res.poller.get("salidas") or [],
+        tenencias=ten)
     if pm_fn is not None and (forzar_pm or res.motivos_despertar):
         res.desperto_pm = True
         res.pm_resultado = pm_fn(res.motivos_despertar)

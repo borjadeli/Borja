@@ -360,7 +360,12 @@ def correr(drenar_presupuesto: float = 6.0, con_drenaje: bool = True, despertar_
                        cubierto_fn=cubierto_fn_real(), fichas_politica=_fichas_politica())
             return r.corridos
 
-        res = correr_ciclo(poller_fn=_poller, latido_fn=_latido, drenar_fn=_drenar, pm_fn=None)
+        def _tenencias():
+            from ops.poller import _posiciones as _pos_t
+            return _pos_t()
+
+        res = correr_ciclo(poller_fn=_poller, latido_fn=_latido, drenar_fn=_drenar, pm_fn=None,
+                           tenencias_fn=_tenencias)   # 30-12: cambios de zona solo de tenencias despiertan al PM
         PipelineEstado().marcar("ciclo_diario")
 
         # AUTO-EJECUCIÓN: SOLO tier A catastrófico (SALIDA_TOTAL por quiebra/restatement). r10: tier B/C despiertan

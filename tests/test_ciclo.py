@@ -109,3 +109,25 @@ def test_sesiones_previas_excluyen_el_ciclo_de_la_corrida(tmp_path):
     hoy = date.today()
     assert ld.sesiones_ops_en_semana(hoy) == 3
     assert ld.sesiones_ops_en_semana(hoy, excluir_ciclo="2026-12-27") == 2
+
+
+def test_30dic_cambio_de_zona_solo_despierta_si_es_tenencia():
+    """Operador 30-12 ("no tiene sentido correrlo tanto"): el 29-12 despertó por ZETA/EQT/034020.KS/ELIX.L cruzando de
+    zona por precio, sin tenerlas. Con la lista de tenencias, solo cuenta el cambio de zona de una posición; el deep que
+    termina en COMPRA y las reglas de salida despiertan igual."""
+    cambios = [{"ticker": "ZETA", "zona": "COMPRA"}, {"ticker": "eqt", "zona": "RECORTE"},
+               {"ticker": "IREN", "zona": "SALIDA"}]
+    deeps = [{"ticker": "ELIX.L", "zona": "COMPRA"}]
+    r = razones_despertar(cambios_zona=cambios, deeps_hechos=deeps, salidas=[], tenencias={"iren", "CSU.TO"})
+    assert r == ["IREN entró a SALIDA", "deep de ELIX.L → COMPRA"]
+    assert len(razones_despertar(cambios_zona=cambios, deeps_hechos=[], salidas=[])) == 3   # sin lista: como antes
+
+
+def test_30dic_correr_ciclo_usa_las_tenencias_y_si_fallan_despierta_de_mas():
+    base = dict(poller_fn=lambda: {"salidas": []}, latido_fn=lambda: [{"ticker": "ZETA", "zona": "COMPRA"}],
+                drenar_fn=lambda: [])
+    assert correr_ciclo(**base, tenencias_fn=lambda: {"IREN"}).motivos_despertar == []
+
+    def _rompe():
+        raise RuntimeError("paper db no disponible")
+    assert correr_ciclo(**base, tenencias_fn=_rompe).motivos_despertar == ["ZETA entró a COMPRA"]

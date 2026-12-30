@@ -44,8 +44,9 @@ def _rep(ticker, motivos, numeros_ok=None):
 def test_texto_distingue_pass_con_numeros_de_pass_documental():
     hims = _rep("HIMS", ["XBRL: coincide (8.9e8 ≈ 8.9e8)"] * 3 + ["procedencia trazable (primaria_regulatoria)"] * 5)
     ero = _rep("ERO", ["procedencia trazable (primaria_regulatoria)"] * 8)
-    assert texto_verificacion(resumen_verificacion(hims)) == "PASS · 3/8 números vs filing"
-    assert texto_verificacion(resumen_verificacion(ero)) == "PASS · solo documental (0/8 números contrastados)"
+    assert texto_verificacion(resumen_verificacion(hims)) == "admisión técnica PASS · cobertura numérica 3/8 vs filing"
+    assert texto_verificacion(resumen_verificacion(ero)) == \
+        "admisión técnica PASS · cobertura numérica: ninguna (0/8; solo documental)"
 
 
 def test_reporte_viejo_de_extranjera_sin_sec_no_cuenta_como_filing():
@@ -53,7 +54,7 @@ def test_reporte_viejo_de_extranjera_sin_sec_no_cuenta_como_filing():
                  numeros_ok={1: False})
     res = resumen_verificacion(viejo)
     assert (res["vs_filing"], res["vs_mercado"], res["contradicen"]) == (0, 1, 1)
-    assert texto_verificacion(res) == ("PASS · 0 números vs filing, 1/3 solo vs dato de mercado · 1 no coincide "
+    assert texto_verificacion(res) == ("admisión técnica PASS · cobertura numérica: 0 vs filing, 1/3 solo vs dato de mercado · 1 no coincide "
                                        "(c1: XBRL: difiere: claim 2 vs XBRL 3)")
 
 

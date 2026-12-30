@@ -294,14 +294,17 @@ def texto_verificacion(r: dict | None) -> str:
     if not r or not r.get("veredicto"):
         return ""
     v = str(r["veredicto"]).upper()
+    # 30-12 (IA2 H6, B9): "PASS · 0 números vs filing" se leía como más confianza de la que hay. El veredicto es la
+    # admisión técnica (formato, fuentes, sin contradicción grave); la cobertura numérica va aparte y con su nombre.
     if r.get("vs_filing"):
-        txt = f"{v} · {r['vs_filing']}/{r['claims']} números vs filing"
+        txt = f"admisión técnica {v} · cobertura numérica {r['vs_filing']}/{r['claims']} vs filing"
         if r.get("vs_mercado"):
             txt += f" (+{r['vs_mercado']} vs dato de mercado)"
     elif r.get("vs_mercado"):
-        txt = f"{v} · 0 números vs filing, {r['vs_mercado']}/{r['claims']} solo vs dato de mercado"
+        txt = (f"admisión técnica {v} · cobertura numérica: 0 vs filing, {r['vs_mercado']}/{r['claims']} solo vs dato "
+               f"de mercado")
     else:
-        txt = f"{v} · solo documental (0/{r['claims']} números contrastados)"
+        txt = f"admisión técnica {v} · cobertura numérica: ninguna (0/{r['claims']}; solo documental)"
     if r.get("contradicen"):
         det = r.get("contradicen_detalle") or []
         txt += f" · {r['contradicen']} no coincide{'n' if r['contradicen'] > 1 else ''}"

@@ -108,8 +108,15 @@ def _render_decision(decision: PMDecision, traza: dict[str, dict] | None = None)
         L = [f"    por qué ese tamaño: {a.por_que_ese_tamano}",
              f"    falsador: {a.falsador.afirmacion} (límite {a.falsador.fecha_limite}) · qué me haría vender: "
              f"{a.que_me_haria_vender}"]
+        qm = (getattr(a.falsador, "que_lo_mataria", "") or "").strip()
+        if qm and qm not in (a.falsador.afirmacion or ""):     # 30-12 (IA1 H1): el umbral puede estar acá
+            L.append(f"    lo que mataría la tesis: {qm}")
         if tz.get("ret_esp") is not None or tz.get("bear") is not None:
             L.append(f"    ficha: retorno esperado {_pct(tz.get('ret_esp'))}/a · bear {_pct(tz.get('bear'))}")
+        # 30-12 (IA1 H7 = IA2 H4): las mismas líneas ⚖ que ve el PM (instrumentos YA incluidos en el valor por escenario y
+        # ajustes del balance). Sin ellas el 28-12 trató el aumento del autorizado de SMCI como una emisión nueva.
+        for lp in (tz.get("lineas_puente") or []):
+            L.append(f"    ⚖ {lp}")
         if tz.get("red_flags"):
             L.append(f"    red flags del dossier: {', '.join(tz['red_flags'])}")
         if tz.get("catalizadores"):

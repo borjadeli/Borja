@@ -78,6 +78,11 @@ class RegistroDecision(BaseModel):
     # su propia condición de venta ni lo que mataría la tesis. None = legacy.
     falsador_que_lo_mataria: str | None = None
     que_me_haria_vender: str | None = None
+    # 30-12 (IA1 H1): el porqué del tamaño también se tiraba (salvo en compras fuera de zona). Y el motivo por el que el
+    # gate no autorizó lo pedido (IA2 H2: el 24 y el 29-12 ON quedó en 0% sin causa en el ledger; fue la verificación
+    # ciega). None = legacy / sin diferencia.
+    por_que_ese_tamano: str | None = None
+    motivo_gate: str | None = None
     # P0.2 (doc 91) — falsador ESTRUCTURADO del dossier (fuente de verdad, correctamente firmado: lo escribió el
     # Analista con {metrica,operador,umbral,consecuencia,vara_externa}). El PM NO lo reescribe → no se invierte el
     # signo. La resolución ex-post debe evaluar ESTE predicado, no el texto libre del PM. None = legacy.
@@ -132,6 +137,7 @@ class RegistroCartera(BaseModel):
     auditoria_inicial: list[ObjecionRegistrada] = Field(default_factory=list)
     auditoria_final: list[ObjecionRegistrada] = Field(default_factory=list)
     demoradas: list[str] = Field(default_factory=list)                  # compras demoradas 1 ciclo por el Auditor
+    motivos_gate: dict[str, str] = Field(default_factory=dict)          # 30-12: por qué no pasó lo pedido, por nombre
 
 
 class ResolucionFalsador(BaseModel):
@@ -210,7 +216,7 @@ class LedgerDecisiones:
                             auditoria: AuditReport | None = None, bull: dict | None = None,
                             fuera_de_zona: bool = False, zona_al_entrar: str | None = None,
                             reevaluado: bool = False, falsador_dossier: dict | None = None,
-                            estado_ficha: str | None = None) -> str:
+                            estado_ficha: str | None = None, motivo_gate: str | None = None) -> str:
         """Append de una decisión del PM. Devuelve `decision_id`. `peso_resultante` = objetivo si no hubo clip.
 
         La convicción (P tesis se sostiene, insumo del Brier) la lleva la propia `PMAccion`. `bull` = snapshot
@@ -227,7 +233,8 @@ class LedgerDecisiones:
             falsador_fecha_limite=accion.falsador.fecha_limite,
             falsador_que_lo_mataria=(getattr(accion.falsador, "que_lo_mataria", "") or "").strip() or None,
             que_me_haria_vender=(getattr(accion, "que_me_haria_vender", "") or "").strip() or None,
-            falsador_dossier=falsador_dossier,
+            por_que_ese_tamano=(getattr(accion, "por_que_ese_tamano", "") or "").strip() or None,
+            motivo_gate=motivo_gate, falsador_dossier=falsador_dossier,
             conviccion_0_1=accion.conviccion_0_1, precio=precio, dossier_hash=accion.dossier_hash,
             zona_al_entrar=zona_al_entrar, fuera_de_zona=fuera_de_zona,
             justificacion_zona=(accion.por_que_ese_tamano if fuera_de_zona else None),
@@ -244,7 +251,8 @@ class LedgerDecisiones:
                           deeps_pedidos: list[str] | None = None, clip: str = "none",
                           restricciones: list[str] | None = None, metodo_version: str = "",
                           auditoria_inicial: AuditReport | None = None, auditoria_final: AuditReport | None = None,
-                          demoradas: list[str] | None = None) -> RegistroCartera:
+                          demoradas: list[str] | None = None,
+                          motivos_gate: dict[str, str] | None = None) -> RegistroCartera:
         """B5: persiste la decisión a nivel CARTERA (razon_timing + plan + deeps) de una sesión del PM."""
         prev = {t.upper(): float(w) for t, w in (cartera_previa or {}).items() if w}
         reg = RegistroCartera(
@@ -256,7 +264,8 @@ class LedgerDecisiones:
             deeps_pedidos=[t.upper() for t in (deeps_pedidos or [])], clip=clip,
             restricciones=list(restricciones or []), metodo_version=metodo_version,
             auditoria_inicial=_objeciones(auditoria_inicial), auditoria_final=_objeciones(auditoria_final),
-            demoradas=[t.upper() for t in (demoradas or [])])
+            demoradas=[t.upper() for t in (demoradas or [])],
+            motivos_gate={t.upper(): str(m) for t, m in (motivos_gate or {}).items() if m})
         self._append(reg)
         return reg
 
@@ -333,7 +342,7 @@ class LedgerDecisiones:
                 m.pop("_fals_umbral", None)             # el falsador de la ESPERA ("esperar fue un error si…") no es
                 m.pop("vender", None)                   # el de la posición que se abre ahora
             m["ultima"] = {"ciclo": d.ciclo, "accion": d.accion, "tesis": d.tesis,
-                           "conviccion": d.conviccion_0_1, "ejecutada": d.ejecutada}
+                           "conviccion": d.conviccion_0_1, "ejecutada": d.ejecutada, "motivo_gate": d.motivo_gate}
             resuelto = d.decision_id in resueltos
             vencido = False
             if d.falsador_fecha_limite and not resuelto:

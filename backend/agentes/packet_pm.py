@@ -63,6 +63,7 @@ class PaquetePM:
     caja_info: dict = field(default_factory=dict)                        # IA2 #8: rendimiento + costo de oportunidad
     vendidas: list = field(default_factory=list)                         # IA1 §11: vendidos + condición + novedades
     pedidos_deep: list = field(default_factory=list)                     # tus SOLICITAR_DEEP recientes y qué pasó
+    plan_anterior: dict = field(default_factory=dict)                    # 30-12: la última decisión de cartera (ledger)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -141,7 +142,8 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      data_cutoff: str | None = None, exposicion_supuestos=None,
                      correlaciones=None, track_decisiones=None, dossiers: dict | None = None,
                      novedades: dict | None = None, caja_info: dict | None = None,
-                     vendidas: list | None = None, pedidos_deep: list | None = None) -> PaquetePM:
+                     vendidas: list | None = None, pedidos_deep: list | None = None,
+                     plan_anterior: dict | None = None) -> PaquetePM:
     """Arma el packet. `fichas`: {ticker: Ficha}. `posiciones`: {ticker: peso} del ledger. `scores`: FilaScore
     de P1 (oportunidades ficha-less). `dossiers`: {ticker: {fecha, veredicto}} del cache del comité → los que YA
     se analizaron pero NO son ficha viva comprable, para que el PM pida SOLICITAR_DEEP. TODO con un solo corte."""
@@ -154,6 +156,7 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                      equity=round(equity, 2), caja_pct=round(caja_pct, 4), etf_pct=etf_pct,
                      concentraciones=concentraciones or {},
                      decisiones_previas=list(decisiones_previas or []), presupuesto=presupuesto or {},
+                     plan_anterior=dict(plan_anterior or {}),
                      exposicion_supuestos=list(exposicion_supuestos or []),
                      correlaciones=list(correlaciones or []),
                      track_decisiones=list(track_decisiones or []),
@@ -212,7 +215,9 @@ def construir_packet(*, fichas: dict, posiciones: dict[str, float], caja_pct: fl
                                                 f"abrir (fail-closed); hace falta un deep con la plantilla nueva"})
             else:
                 pack.banca_en_zona.append(_resumen_de_ficha(f, peso=0.0))
-        elif zona in ("MANTENER", "RECORTE"):
+        elif zona in ("MANTENER", "RECORTE", "SALIDA"):
+            # 30-12 (IA2 H13): SALIDA es una zona (información), no un candado — el gate solo exige VIGENTE + datos
+            # limpios. Antes iba a FICHAS NO COMPRABLES ("el candado NO deja abrir"), que era falso (034020.KS).
             pack.radar.append(_resumen_de_ficha(f, peso=0.0))
     # RADAR ordenado por RETORNO ESPERADO (auditoría tanda 4, IA1: ordenar por cercanía al gatillo anclaba la atención
     # del PM en el precio de entrada de la ficha antes de juzgar; operador 23-12). Sin retorno, al fondo.
@@ -362,10 +367,72 @@ def _linea_cartera_adelante(pack: PaquetePM) -> list[str]:
             f"+ {caja * 100:.1f} pp de la caja); si todas las tenencias fueran al bear: {bear:.1%} del NAV."]
 
 
+_MEMORIA_DIAS = 21          # nombres sin posición: los decididos en las últimas 3 semanas (esperas y rechazos vigentes)
+_MEMORIA_MAX_OTROS = 24
+
+
+def _memoria_a_mostrar(pack: PaquetePM) -> list[dict]:
+    """30-12 (IA1 H2 = IA2 H8): la memoria cortaba en 12 nombres; con 9-10 tenencias quedaban 2-3 lugares y el 28-12 el
+    PM no vio sus esperas de SAVE.PA y WATR.L (era su plan del 27-12). Ahora: TODAS las tenencias + los nombres sin
+    posición decididos en las últimas 3 semanas (el ledger ya viene ordenado: tenencias primero, recientes después)."""
+    tenencias = {r.ticker.upper() for r in pack.posiciones}
+    try:
+        hoy = date.fromisoformat(str(pack.as_of)[:10])
+    except ValueError:
+        hoy = date.today()
+    out, otros = [], 0
+    for d in pack.decisiones_previas:
+        tk = str(d.get("ticker", "")).upper()
+        if tk in tenencias:
+            out.append(d)
+            continue
+        ciclo = str((d.get("ultima") or {}).get("ciclo") or "")[:10]
+        try:
+            reciente = (hoy - date.fromisoformat(ciclo)).days <= _MEMORIA_DIAS
+        except ValueError:
+            reciente = True     # ciclo que no es fecha (id de evento) o formato legacy: no se puede fechar, se muestra
+        if reciente and otros < _MEMORIA_MAX_OTROS:
+            out.append(d)
+            otros += 1
+    return out
+
+
+def _render_plan_anterior(p: dict) -> list[str]:
+    """30-12 (IA1 H2 = IA2 H8, hallazgo 3 de E.9): el PM no veía su plan de la corrida anterior → el 28-12 SAVE.PA pasó
+    de primera compra del plan a caja sin dato nuevo. Se muestra la última decisión de cartera del ledger: qué quería
+    cambiar, qué autorizó el gate (y por qué no lo demás) y lo que escribió de timing/caja. Continuidad, no orden."""
+    if not p:
+        return []
+    prev, des = p.get("cartera_previa") or {}, p.get("cartera_deseada") or {}
+    aut, mot = p.get("cartera_autorizada") or {}, p.get("motivos_gate") or {}
+    ts = str(p.get("ts") or "")[:16].replace("T", " ")
+    L = [f"TU PLAN DE LA CORRIDA ANTERIOR ({p.get('ciclo')}, {ts} UTC) — continuidad, NO una orden: si hoy lo cambiás, "
+         "decí qué dato o qué razonamiento nuevo lo cambia, y aplicá esa misma vara a los nombres comparables."]
+    cambios = [t for t in sorted(set(prev) | set(des)) if abs(des.get(t, 0.0) - prev.get(t, 0.0)) > 1e-4]
+    if not p.get("operar_ahora", True):
+        L.append("  decidiste NO operar en esa corrida.")
+    elif cambios:
+        L.append("  querías: " + ", ".join(f"{t} {prev.get(t, 0.0):.1%}→{des.get(t, 0.0):.1%}" for t in cambios))
+        paso = [t for t in cambios if abs(aut.get(t, 0.0) - des.get(t, 0.0)) <= 1e-4]
+        if paso:
+            L.append("  el gate autorizó: " + ", ".join(f"{t} {aut.get(t, 0.0):.1%}" for t in paso))
+        for t in cambios:
+            if t not in paso:
+                L.append(f"  NO pasó: {t} {des.get(t, 0.0):.1%} → quedó {aut.get(t, 0.0):.1%} "
+                         f"({mot.get(t, 'sin causa registrada')})")
+    else:
+        L.append("  no cambiaste pesos.")
+    rt = (p.get("razon_timing") or "").strip()
+    if rt:
+        L.append(f"  lo que escribiste (timing y caja): «{rt[:1500]}{'…' if len(rt) > 1500 else ''}»")
+    return L + [""]
+
+
 def render_packet(pack: PaquetePM) -> str:
     """Texto compacto del packet para el prompt del PM (sin volcar dossiers crudos)."""
     L = [f"PAQUETE DE DECISIÓN — corte {pack.data_cutoff} (una sola foto)",
          f"Equity ${pack.equity:,.0f} · caja {pack.caja_pct:.0%} · ETFs heredados {pack.etf_pct:.0%}", ""]
+    L += _render_plan_anterior(pack.plan_anterior)
     L.append("MESA DE ASIGNACIÓN — todo lo que compite por el próximo dólar (ordenado por retorno esperado; es "
              "INFORMACIÓN, vos decidís 'EN LUGAR DE QUÉ'. ret_esp (anual) y downside son unidades distintas: "
              "NO los dividas, juzgá los dos. La CANASTA ETF es el BENCHMARK del mandato —la vara— NO algo que el "
@@ -518,7 +585,7 @@ def render_packet(pack: PaquetePM) -> str:
     if pack.decisiones_previas:
         L.append("\nMEMORIA POR NOMBRE (tu historial — continuidad, NO una orden; podés cambiar de opinión "
                  "diciendo QUÉ cambió):")
-        for d in pack.decisiones_previas[:12]:
+        for d in _memoria_a_mostrar(pack):
             orig, ult, fals = d.get("original") or {}, d.get("ultima") or {}, d.get("falsador") or {}
             if orig or ult:                                       # formato Capa 1 (memoria enriquecida)
                 L.append(f"- {d.get('ticker')}:")
@@ -527,7 +594,9 @@ def render_packet(pack: PaquetePM) -> str:
                 if ult:
                     ejec = ("" if ult.get("ejecutada", True) or ult.get("accion") not in
                             ("comprar", "aumentar", "recortar", "vender")       # caja/mantener no operan
-                            else " [NO ejecutada — el gate la frenó; NO es una orden pendiente]")
+                            else " [NO ejecutada — el gate la frenó"
+                            + (f": {str(ult['motivo_gate'])[:160]}" if ult.get("motivo_gate") else "")
+                            + "; NO es una orden pendiente]")
                     L.append(f"    última ({ult.get('ciclo', '?')}): {ult.get('accion')}{ejec} · conv "
                              f"{ult.get('conviccion')} · {str(ult.get('tesis', ''))[:140]}")
                 desp = d.get("despues") or {}

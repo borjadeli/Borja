@@ -100,10 +100,14 @@ def depurar(queue, fichas: dict, *, hoy: date | None = None) -> list[dict]:
     return fuera
 
 
-def pedidos_recientes(queue, *, origen: str = "PM", dias: int = 14, hoy: date | None = None) -> list[dict]:
+def pedidos_recientes(queue, *, origen: str = "PM", dias: int = 14, hoy: date | None = None,
+                      estado_actual: dict[str, str] | None = None) -> list[dict]:
     """Los pedidos de `origen` creados en los últimos `dias`, con su estado y resultado: así el PM ve qué pasó con
-    lo que pidió (antes no lo veía y volvía a pedir lo mismo, o creía que un deep estaba en camino)."""
+    lo que pidió (antes no lo veía y volvía a pedir lo mismo, o creía que un deep estaba en camino).
+    `estado_actual` {TK: estado de la ficha HOY}: el resultado guarda el estado al terminar el deep; el 28-12 el PM leía
+    "DLO … ficha EN_REVISION" cuando ya estaba VIGENTE (IA2 H13). Se muestra el de hoy."""
     hoy = hoy or date.today()
+    estado_actual = {t.upper(): e for t, e in (estado_actual or {}).items() if e}
     out = []
     for r in getattr(queue, "_reqs", []) or []:
         if origen not in (r.origen or []):
@@ -112,9 +116,9 @@ def pedidos_recientes(queue, *, origen: str = "PM", dias: int = 14, hoy: date | 
         if d is None or d > dias:
             continue
         res = r.resultado or {}
+        est = estado_actual.get(str(r.ticker).upper()) or res.get("estado_ficha")
         detalle = (res.get("sin_motivo_de_deep") or res.get("cubierto_por") or res.get("cancelado_por")
-                   or res.get("no_comprable") or ("ficha " + str(res.get("estado_ficha")) if res.get("estado_ficha")
-                                                  else ""))
+                   or res.get("no_comprable") or (f"ficha {est} (hoy)" if est else ""))
         out.append({"ticker": r.ticker, "creado": str(r.creado)[:10], "estado": r.estado, "detalle": str(detalle)[:220]})
     return sorted(out, key=lambda x: x["creado"], reverse=True)          # lo más reciente primero (el packet recorta)
 
@@ -125,5 +129,6 @@ def pedidos_pm_real() -> list[dict]:
     from backend.agentes.ficha_store import StoreFichas
     from backend.agentes.research_queue import ResearchQueue
     q = ResearchQueue()
-    depurar(q, {tk.upper(): f for tk, f in StoreFichas().todos().items()})
-    return pedidos_recientes(q)
+    fichas = {tk.upper(): f for tk, f in StoreFichas().todos().items()}
+    depurar(q, fichas)
+    return pedidos_recientes(q, estado_actual={tk: getattr(f, "estado", None) for tk, f in fichas.items()})

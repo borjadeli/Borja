@@ -215,14 +215,45 @@ def verificar_ciego(ticker: str, referencia: dict, *, extraer_fn, cutoff: str | 
 
 # --------------------------------------------------------------------------- integración al flujo de decisión (F3)
 
-def referencia_de_ficha(ficha) -> dict:
-    """Arma la `referencia` para el canal ciego desde una ficha (lo que el dossier cree hoy). deuda_total
-    (bruta) = deuda_neta + caja; n_instrumentos = tamaño del inventario; premisa = resumen de la tesis."""
+def _balance_reportado(ficha) -> tuple[float | None, float | None]:
+    """(caja, deuda bruta) de la FOTO REPORTADA: la ficha guarda el balance económico, con los `ajustes_balance` del
+    Analista ya aplicados (adquisición comprometida, caja pagada después del cierre, descuentos de deuda…). El canal
+    ciego extrae del filing, que no los tiene → hay que deshacerlos antes de comparar.
+    30-12 (corrida 29-12): ON dio FAIL (ficha $10.205M vs 10-Q $4.505M) porque la ficha suma la compra de Synaptics
+    ($5.700M, `pasivo_tipo_deuda`) y $41,7M de descuento. Deshechos: $4.463M = la deuda contable del 10-Q. Inverso
+    exacto de `ficha.aplicar_ajustes_balance` (solo los ajustes APLICADOS)."""
     caja = getattr(ficha, "caja", None)
     dn = getattr(ficha, "deuda_neta", None)
+    if dn is None or caja is None:
+        return caja, None
+    bruta = dn + caja
+    for a in getattr(ficha, "ajustes_balance", None) or []:
+        if not a.get("aplicado", True):
+            continue
+        tipo, m = a.get("tipo"), float(a.get("monto_usd") or 0.0)
+        con_acciones = float(a.get("acciones") or 0.0) > 0
+        if tipo == "caja_no_disponible":              # deuda_neta +m, caja −m → la bruta no cambia
+            caja += m
+        elif tipo == "caja_adicional":
+            if con_acciones:                          # emisión posterior: deuda_neta −m, caja +m → bruta igual
+                caja -= m
+            else:                                     # deuda_neta −m sin tocar la caja
+                bruta += m
+        elif tipo in ("activo_no_operativo", "deuda_ya_cancelada"):
+            bruta += m
+        elif tipo == "pasivo_tipo_deuda":
+            bruta -= m
+    return caja, bruta
+
+
+def referencia_de_ficha(ficha) -> dict:
+    """Arma la `referencia` para el canal ciego desde una ficha (lo que el dossier cree hoy), en la base del FILING:
+    caja y deuda bruta de la foto reportada (sin los ajustes del Analista, que van declarados aparte con su fuente);
+    n_instrumentos = tamaño del inventario; premisa = resumen de la tesis."""
+    caja, bruta = _balance_reportado(ficha)
     return {
         "caja": caja,
-        "deuda_total": (dn + caja) if (dn is not None and caja is not None) else None,
+        "deuda_total": bruta,
         "acciones_basicas": getattr(ficha, "acciones", None),
         "n_instrumentos": len(getattr(ficha, "instrumentos", []) or []),
         "premisa": (getattr(ficha, "tesis_resumen", "") or "")[:200],

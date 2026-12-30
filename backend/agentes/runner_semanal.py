@@ -168,6 +168,27 @@ class RunnerSemanal:
             _log.warning("no pude computar comprable (candado fail-closed): %s", e)
             return {}, {}, {}, {}
 
+    def _plan_anterior(self) -> dict:
+        """30-12 (IA1 H2 = IA2 H8): la última decisión de cartera del ledger, para que el PM vea su propio plan."""
+        try:
+            c = self.decision.ledger.ultima_cartera()
+            if c is None:
+                return {}
+            plan = c.model_dump(mode="json")
+            if not plan.get("motivos_gate") and self.alertas_path and Path(self.alertas_path).exists():
+                # registros anteriores al 30-12 no guardaban el motivo: se toma de las alertas de esa corrida
+                alertas = json.loads(Path(self.alertas_path).read_text(encoding="utf-8")) or []
+                des, aut = plan.get("cartera_deseada") or {}, plan.get("cartera_autorizada") or {}
+                for tk in des:
+                    if abs(des[tk] - aut.get(tk, 0.0)) > 1e-4:
+                        propias = [a[len(tk) + 1:].strip() for a in alertas if str(a).startswith(f"{tk}:")]
+                        if propias:
+                            plan.setdefault("motivos_gate", {})[tk] = propias[-1][:240]
+            return plan
+        except Exception:  # noqa: BLE001 — contexto; sin el plan el PM decide igual (y queda en el log)
+            _log.warning("no pude leer el plan anterior del ledger", exc_info=True)
+            return {}
+
     def _guardar_alertas(self, alertas: list[str]) -> None:
         if not self.alertas_path:
             return
@@ -300,7 +321,8 @@ class RunnerSemanal:
                                     tickers_etf=tickers_parking(self.decision.ips.cfg), as_of=hoy,
                                     exposicion_supuestos=exposicion, correlaciones=correlaciones,
                                     track_decisiones=track, dossiers=dossiers, novedades=self._novedades,
-                                    caja_info=self._caja_info, vendidas=vendidas, pedidos_deep=pedidos)
+                                    caja_info=self._caja_info, vendidas=vendidas, pedidos_deep=pedidos,
+                                    plan_anterior=self._plan_anterior())
             return render_packet(pack)
         except Exception:  # noqa: BLE001 — el packet es contexto; si falla el PM decide igual, PERO NO en silencio
             # Fix 0 (spec Parte C §0): el except mudo dejaba al PM decidir CIEGO sin que nadie se enterara.
@@ -499,13 +521,41 @@ class RunnerSemanal:
         # 3. PM decide (con las ops ya usadas en la semana para su dry-run y las alertas previas).
         _ultima = {}                       # la última propuesta del PM = la que el gate/Auditor acaba de revisar
 
+        # 3bis. Verificación CIEGA (F3, doc 83 §4): solo sobre lo que el PM quiere COMPRAR/AUMENTAR. El canal ciego
+        # re-extrae la evidencia primaria SIN ver el dossier; si no reconcilia (FAIL) el gate bloquea el aumento.
+        # 30-12 (IA2 H9; corrida 29-12): antes corría DESPUÉS de que el PM emitía → validar_ips le decía "autorizado" y
+        # el gate real bloqueaba ON por la ciega: el PM escribió "validadas sin recortes" y nunca lo supo. Y un nombre
+        # nuevo de la re-decisión no pasaba por la ciega. Ahora: UN cache por corrida, que llenan validar_ips, la
+        # decisión y las re-decisiones (cada ticker se verifica una vez). Fail-open ante error (no tumba el ciclo); la
+        # AUSENCIA de verificación no es PASS (no desbloquea nada: el gate solo frena los FAIL explícitos).
+        ciego_vered: dict[str, str] = {}
+        self.decision._ciego_notas = getattr(self.decision, "_ciego_notas", None) or {}
+
+        def _ciego(tickers) -> dict[str, str]:
+            nuevos = sorted({t.upper() for t in (tickers or [])} - set(ciego_vered))
+            if self.verif_ciego_fn is not None and nuevos:
+                try:
+                    from backend.agentes.ficha_store import StoreFichas
+                    vcs = self.verif_ciego_fn(nuevos, StoreFichas().todos(), hoy.isoformat())
+                    for tk, vc in vcs.items():
+                        ciego_vered[tk.upper()] = vc.veredicto
+                        self.decision._ciego_notas[tk.upper()] = "; ".join(
+                            f"{d.campo}: {d.nota}" for d in vc.discrepancias if d.tipo != "incompleta")
+                        if vc.veredicto != "PASS":
+                            _log.warning("verificación ciega %s = %s: %s", tk, vc.veredicto,
+                                         "; ".join(f"{d.campo}({d.severidad})" for d in vc.discrepancias))
+                except Exception as e:  # noqa: BLE001 — la verificación ciega no debe tumbar el ciclo
+                    _log.warning("verificación ciega falló (fail-open): %s", e)
+            return ciego_vered
+
         def _validar_gate(pesos: dict[str, float]) -> dict:
-            # IA1 H11 (23-12): validar_ips corre el MISMO gate que la orden real, en seco (no registra nada). Sin la
-            # verificación ciega (corre después, solo sobre lo que el PM compra).
+            # IA1 H11 (23-12): validar_ips corre el MISMO gate que la orden real, en seco (no registra nada).
             c = self._candado_inputs() if self.candado_on else (None, None, {}, {})
+            _ciego([t for t, w in pesos.items() if w > pesos_actual.get(t, pesos_actual.get(t.upper(), 0.0)) + 1e-9])
             return _gate_en_seco(self.decision, pesos, pesos_actual, contexto=contexto, flags=flags, hoy=hoy,
                                  cargas=cargas_por_ticker, comprable=c[0], pipeline_fresco=self.pipeline_fresco,
-                                 admis=c[1], clase=c[3], verifs=verifs, nav=_equity, precios=precios)
+                                 admis=c[1], clase=c[3], verifs=verifs, nav=_equity, precios=precios,
+                                 ciego=dict(ciego_vered))
 
         # 29-12: cuánto del NAV es UNA acción de cada tenencia (CSU.TO = 1,9%: el 11% que eligió dos veces no existía).
         _lote = ({t: precios[t.upper()] / _equity for t in pesos_actual if (precios.get(t.upper()) or 0) > 0}
@@ -540,27 +590,9 @@ class RunnerSemanal:
         _encolados_pm: set[str] = set()
         self._encolar_solicitudes(getattr(decision, "solicitudes_deep", None) or [], _encolados_pm)
 
-        # 3bis. Verificación CIEGA (F3, doc 83 §4): solo sobre los nombres que el PM quiere COMPRAR/AUMENTAR
-        # (trigger por decisión de capital). El canal ciego re-extrae la evidencia primaria SIN ver el dossier;
-        # si no reconcilia (FAIL) el gate bloquea el aumento. Fail-open ante error (no tumba el ciclo); la
-        # AUSENCIA de verificación no es PASS (no desbloquea nada: el gate solo frena los FAIL explícitos).
-        ciego_vered: dict[str, str] = {}
-        if self.verif_ciego_fn is not None:              # opt-in: solo si el caller real lo cableó (gasta LLM+red)
-            try:
-                aumentos = [a.ticker for a in decision.acciones if a.accion in ("comprar", "aumentar")]
-                if aumentos:
-                    from backend.agentes.ficha_store import StoreFichas
-                    vcs = self.verif_ciego_fn(aumentos, StoreFichas().todos(), hoy.isoformat())
-                    ciego_vered = {tk: vc.veredicto for tk, vc in vcs.items()}
-                    self.decision._ciego_notas = {   # lo que NO es dato faltante: eventos e interpretación
-                        tk: "; ".join(f"{d.campo}: {d.nota}" for d in vc.discrepancias if d.tipo != "incompleta")
-                        for tk, vc in vcs.items()}
-                    for tk, vc in vcs.items():
-                        if vc.veredicto != "PASS":
-                            _log.warning("verificación ciega %s = %s: %s", tk, vc.veredicto,
-                                         "; ".join(f"{d.campo}({d.severidad})" for d in vc.discrepancias))
-            except Exception as e:  # noqa: BLE001 — la verificación ciega no debe tumbar el ciclo
-                _log.warning("verificación ciega falló (fail-open): %s", e)
+        # 3bis. Verificación ciega de lo que la decisión compra (lo que ya pasó por validar_ips sale del cache).
+        if decision is not None:
+            _ciego([a.ticker for a in decision.acciones if a.accion in ("comprar", "aumentar")])
 
         # 3ter. CANDADO (F1, doc 85): comprable = ficha VIGENTE en zona COMPRA + datos limpios (lo computa el store).
         # Se consulta AL MOMENTO DEL GATE (no del packet). pipeline_fresco = dead-man's-switch (opt-in vía caller).
@@ -591,6 +623,7 @@ class RunnerSemanal:
         traza: dict[str, dict] = {}
         try:
             from backend.agentes.ficha_store import StoreFichas as _SFt
+            from backend.agentes.packet_pm import _lineas_puente
             _estados = {tk.upper(): getattr(f, "estado", None) for tk, f in _SFt().todos().items()}
             _cache = getattr(self.research, "cache", None)
             for tk, e in ((_cache.todos() if _cache is not None else {}) or {}).items():
@@ -612,7 +645,10 @@ class RunnerSemanal:
                 if getattr(f, "estado", None) == "VIGENTE" and getattr(f, "puente", None) is not None:
                     traza.setdefault(tku.upper(), {}).update(
                         ret_esp=f.puente.retorno_esperado, bear=f.puente.perdida_bear,
-                        zona=getattr(getattr(f, "latido", None), "zona", None), clase=getattr(f, "clase_d4", None))
+                        zona=getattr(getattr(f, "latido", None), "zona", None), clase=getattr(f, "clase_d4", None),
+                        # 30-12 (IA1 H7 = IA2 H4): las líneas ⚖ que ve el PM (instrumentos YA incluidos por escenario,
+                        # ajustes del balance). Sin ellas el Auditor trató el autorizado de SMCI como emisión nueva.
+                        lineas_puente=_lineas_puente(f))
             for tku in hashes:                                  # lo de ESTE ciclo manda sobre el cache
                 traza.setdefault(tku, {})["hash"] = hashes[tku]
             for tku in verifs:
@@ -632,7 +668,7 @@ class RunnerSemanal:
             hoy=hoy, precios=precios, dossier_hash_por_ticker=hashes, verif_por_ticker=verifs,
             comprable_por_ticker=comprable_tk, pipeline_fresco=self.pipeline_fresco,
             admisible_duro_por_ticker=admis_duro_tk, nav_usd=_equity,
-            flags_por_ticker=flags, ciego_por_ticker=ciego_vered,
+            flags_por_ticker=flags, ciego_por_ticker=ciego_vered, verif_ciego_fn=_ciego,
             clasif_por_ticker=clasif_por_ticker, bull_por_ticker=bull_por_ticker,
             cargas_por_ticker=cargas_por_ticker,
             factores_por_ticker={tk: [f for f, c in cg.items() if c and c > 0] for tk, cg in cargas_por_ticker.items()},
@@ -676,7 +712,8 @@ def _completar_cargas_desde_fichas(cargas_por_ticker: dict) -> None:
 
 
 def _gate_en_seco(orq, pesos: dict[str, float], cartera: dict[str, float], *, contexto, flags, hoy, cargas, comprable,
-                  pipeline_fresco, admis, clase, verifs, nav, precios: dict[str, float] | None = None) -> dict:
+                  pipeline_fresco, admis, clase, verifs, nav, precios: dict[str, float] | None = None,
+                  ciego: dict[str, str] | None = None) -> dict:
     """validar_ips = el gate real (IA1 H11, 23-12). Arma las órdenes que llevan de `cartera` a `pesos` y corre
     `OrquestadorDecision._gate` (lectura pura: no registra ni ejecuta). Devuelve lo que se autorizaría."""
     from backend.agentes.schemas import AgentMeta, Falsador, PMAccion, PMDecision
@@ -695,8 +732,8 @@ def _gate_en_seco(orq, pesos: dict[str, float], cartera: dict[str, float], *, co
                      respuestas_flags=[], operar_ahora=True, razon_timing="validar_ips")
     orq._nav_usd = nav
     orq._precios_usd = {t.upper(): p for t, p in (precios or {}).items()}   # acciones enteras, igual que la orden real
-    r = orq._gate(dec, dict(cartera), contexto, flags or {}, hoy, None, cargas, comprable, pipeline_fresco, admis,
-                  clase or {}, verifs)
+    r = orq._gate(dec, dict(cartera), contexto, flags or {}, hoy, {t.upper(): v for t, v in (ciego or {}).items()},
+                  cargas, comprable, pipeline_fresco, admis, clase or {}, verifs)
     return {"pesos_autorizados": {t: round(w, 4) for t, w in sorted(r.pesos_finales.items())},
             "caja_autorizada": round(r.caja_final, 4), "clip": r.clip, "rechazo_agregado": r.no_action,
             "recortes_y_bloqueos": list(r.alertas)}

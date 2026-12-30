@@ -256,10 +256,24 @@ def test_a9_objecion_alta_a_la_caja_en_inaccion_vuelve_al_pm(tmp_path):
     assert res.caja_final == 0.91                # nada ejecutado
 
 
-def test_a9_objecion_media_a_la_caja_NO_vuelve_al_pm(tmp_path):
-    # A9: en inacción, SOLO una objeción ALTA dispara la reconsideración (una media se loguea pero no gasta otra
-    # llamada al PM — se acota el costo).
+def test_a9_objecion_media_a_la_caja_vuelve_al_pm_igual_que_al_operar(tmp_path):
+    # 30-12 (IA2 H9): en inacción una objeción MEDIA también vuelve al PM (mismo umbral que la rama de operar). Antes
+    # solo una ALTA: una omisión material tenía menos chance de corregir una espera que una compra.
     obj = AuditObjecion(tipo="coherencia", detalle="caja alta, menor", severidad="media")
+    orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
+    llamado = {"n": 0}
+
+    def _reeval(objs):
+        llamado["n"] += 1
+        return _decision([], operar=False)
+
+    res = orq.procesar(_decision([], operar=False), cartera_actual={}, caja_actual=0.91,
+                       contexto=_ctx(), ciclo="c", reevaluar_auditor_fn=_reeval)
+    assert llamado["n"] == 1 and res.reevaluado_por_auditor is True
+
+
+def test_a9_objecion_baja_a_la_caja_NO_vuelve_al_pm(tmp_path):
+    obj = AuditObjecion(tipo="coherencia", detalle="detalle menor", severidad="baja")
     orq = _orq(tmp_path, auditor=_FakeAuditor([obj]))
     llamado = {"n": 0}
 

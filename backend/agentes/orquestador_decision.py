@@ -182,7 +182,8 @@ class OrquestadorDecision:
                  clase_por_ticker: dict[str, str] | None = None,
                  falsador_dossier_por_ticker: dict[str, dict] | None = None,
                  filings_nuevos: dict[str, bool] | None = None,
-                 traza_por_ticker: dict[str, dict] | None = None) -> ResultadoDecision:
+                 traza_por_ticker: dict[str, dict] | None = None,
+                 verif_ciego_fn=None) -> ResultadoDecision:
         hoy = hoy or date.today()
         self._nav_usd = nav_usd           # NAV en USD para el límite pct_adv_max (lo lee `_gate`)
         # TRAZA (auditoría tanda 2, IA1 P0.3 / IA2 #6): hash + veredicto + estado de la ficha + convicción del Analista
@@ -199,6 +200,15 @@ class OrquestadorDecision:
         verifs = {t.upper(): v for t, v in (verif_por_ticker or {}).items()}
         flags = {t.upper(): list(f) for t, f in (flags_por_ticker or {}).items()}
         ciego = {t.upper(): v for t, v in (ciego_por_ticker or {}).items()}   # F3: veredicto del Verificador ciego
+
+        def _ciego_de(dec) -> dict[str, str]:
+            # 30-12 (IA2 H9): un nombre que aparece recién en la re-decisión también pasa por la ciega (antes el 2º gate
+            # reusaba el dict de la 1ª propuesta y el nombre nuevo entraba sin esa verificación).
+            if verif_ciego_fn is not None and dec is not None:
+                nuevos = [a.ticker for a in dec.acciones if a.accion in _AUMENTOS and a.ticker.upper() not in ciego]
+                if nuevos:
+                    ciego.update({t.upper(): v for t, v in (verif_ciego_fn(nuevos) or {}).items()})
+            return ciego
         # F1/doc 85 — EL CANDADO: `comprable` = ficha VIGENTE en zona COMPRA con datos limpios (lo computa el
         # store de fichas). `pipeline_fresco` = el dead-man's-switch (si el poller no corrió, no se confía en
         # NINGUNA vigencia → fail-closed para compras). Se consulta AL MOMENTO DEL GATE, no del packet.
@@ -237,11 +247,13 @@ class OrquestadorDecision:
                 # media+ al PM pero la de INACCIÓN no → el PM recibía una objeción material a su caja sin tener que
                 # responderla. Ahora una objeción ALTA a la caja MATERIAL le vuelve UNA vez (bounded, +1 llamada): el
                 # PM puede MANTENER la caja (por escrito) o decidir DEPLOYAR (pasa por el MISMO gate, con `verifs`).
-                if any(o.severidad == "alta" for o in objs) and reevaluar_auditor_fn is not None:
+                # 30-12 (IA2 H9): mismo umbral que la rama de operar (MEDIA o ALTA). Antes solo una ALTA le volvía: una
+                # omisión material de igual calidad tenía menos chance de corregir una espera que una compra.
+                if objs and reevaluar_auditor_fn is not None:
                     nueva = reevaluar_auditor_fn(res.auditoria.objeciones)
                     if nueva is not None and nueva.operar_ahora:
                         aud1 = res.auditoria
-                        res = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable,
+                        res = self._gate(nueva, cartera, contexto, flags, hoy, _ciego_de(nueva), cargas, comprable,
                                          pipeline_fresco, admis_duro, clase_tk, verifs)
                         res.reevaluado_por_auditor = True
                         res.auditoria_inicial = aud1
@@ -259,7 +271,7 @@ class OrquestadorDecision:
             self._registrar(res, decision, cartera, precios, hashes, verifs, ciclo, bull=bull_por_ticker, zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
             return res
 
-        res = self._gate(decision, cartera, contexto, flags, hoy, ciego, cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
+        res = self._gate(decision, cartera, contexto, flags, hoy, _ciego_de(decision), cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
 
         # 1d: re-propuesta UNA vez con las holguras exactas; si no hay válida, NO_ACTION sobre esos aumentos.
         if res.no_action and repropuesta_fn is not None:
@@ -275,7 +287,7 @@ class OrquestadorDecision:
                                 zonas=zonas_por_ticker, fals_dossier=fals_dossier, contexto=contexto)
                 return res
             if nueva is not None:
-                res2 = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
+                res2 = self._gate(nueva, cartera, contexto, flags, hoy, _ciego_de(nueva), cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
                 res, decision = res2, nueva
 
         # El Auditor cuestiona la decisión que pasó el gate.
@@ -299,7 +311,7 @@ class OrquestadorDecision:
                 # P0-gate-2 (triangulación núcleo): el re-gate post-Auditor DEBE usar el MISMO contexto de autorización
                 # que las otras rondas — faltaba `verifs` → la re-evaluación corría sin la autoridad de verificación
                 # (un FAIL podía dejar de bloquear en la 2ª vuelta). Todos los caminos aplican el mismo contexto.
-                res = self._gate(nueva, cartera, contexto, flags, hoy, ciego, cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
+                res = self._gate(nueva, cartera, contexto, flags, hoy, _ciego_de(nueva), cargas, comprable, pipeline_fresco, admis_duro, clase_tk, verifs)
                 decision = nueva
                 res.reevaluado_por_auditor = True
                 # re-auditar la decisión REVISADA (queda en el ledger; NO vuelve a loopear aunque objete). La 1ª
@@ -639,6 +651,7 @@ class OrquestadorDecision:
         zonas = zonas or {}
         fals_dossier = fals_dossier or {}   # P0.2: falsador estructurado del dossier por ticker (fuente de verdad)
         fuera = set(getattr(res, "entradas_fuera_de_zona", []) or [])
+        motivos = _motivos_gate(res, decision, cartera)
         for i, a in enumerate(decision.acciones):
             tk = a.ticker.upper()
             resultante = res.pesos_finales.get(tk, 0.0)
@@ -657,7 +670,7 @@ class OrquestadorDecision:
                 auditoria=res.auditoria if i == 0 else None, bull=bull.get(tk),
                 fuera_de_zona=(tk in fuera), zona_al_entrar=zonas.get(tk),
                 reevaluado=getattr(res, "reevaluado_por_auditor", False),
-                falsador_dossier=fals_dossier.get(tk))
+                falsador_dossier=fals_dossier.get(tk), motivo_gate=motivos.get(tk))
             self._id_append(res, did)
             res.decision_id_por_ticker[tk] = did    # link fill↔decisión (I2/I3): el último gana si un tk se repite
         # B5 (triangulación 2026-12-09 + directiva 'la caja se justifica igual que una empresa'): persistir la
@@ -671,7 +684,7 @@ class OrquestadorDecision:
             metodo_version=str(self.ips.cfg.get("metodo_version", "")),
             auditoria_inicial=getattr(res, "auditoria_inicial", None) or getattr(res, "auditoria", None),
             auditoria_final=(getattr(res, "auditoria", None) if getattr(res, "auditoria_inicial", None) else None),
-            demoradas=list(getattr(res, "demoradas", []) or []))
+            demoradas=list(getattr(res, "demoradas", []) or []), motivos_gate=motivos)
         # HOOK EN SOMBRA (doc 91 §8.ter): corre P1 en sombra y lo registra append-only. NO toca autoridad ni `res`.
         # Gated por el flag del IPS; best-effort (un fallo del logger NO afecta la decisión ya registrada arriba).
         if self.ips.cfg.get("hook_sombra_p1"):
@@ -682,6 +695,37 @@ class OrquestadorDecision:
     @staticmethod
     def _id_append(res: ResultadoDecision, did: str) -> None:
         res.decision_ids.append(did)
+
+
+_BLOQUEO = ("no se abre", "NO se abre", "bloque", "recortado", "no es ejecutable", "fail-closed", "inadmisible",
+            "FAIL", "candado")
+
+
+def _motivos_gate(res, decision, cartera: dict[str, float]) -> dict[str, str]:
+    """30-12 (IA2 H2; corridas 24 y 29-12): por qué no se autorizó lo que el PM pidió, por nombre. El 29-12 el PM pidió
+    ON 2% y quedó en 0% con `restricciones=[]` y `clip=none` en el ledger: la causa (verificación ciega FAIL) solo vivía
+    en el archivo de alertas. Se guarda la alerta del gate de ESE nombre (la de bloqueo si hay), la demora del Auditor
+    o la regla agregada del IPS. Solo donde lo autorizado difiere de lo pedido."""
+    if not decision.operar_ahora:
+        return {}
+    obj, fin = res.pesos_objetivo or {}, res.pesos_finales or {}
+    out: dict[str, str] = {}
+    for a in decision.acciones:
+        tk = a.ticker.upper()
+        if a.accion in _CONSERVAN or abs(obj.get(tk, 0.0) - fin.get(tk, 0.0)) <= 1e-4:
+            continue
+        if tk in (getattr(res, "demoradas", None) or []):
+            out[tk] = "demorada un ciclo por una objeción ALTA del Auditor"
+            continue
+        propias = [x[len(tk) + 1:].strip() for x in (res.alertas or []) if x.startswith(f"{tk}:")]
+        bloqueo = [x for x in propias if any(k in x for k in _BLOQUEO)]
+        if bloqueo or propias:
+            out[tk] = (bloqueo or propias)[-1][:240]
+        elif getattr(res, "holguras", None):
+            out[tk] = "límite agregado del IPS: " + ", ".join(sorted({h.regla for h in res.holguras}))
+        else:
+            out[tk] = "sin causa registrada"
+    return out
 
 
 def _flag_no_resuelto(ticker: str, flags: list[str], respuestas) -> bool:
